@@ -19,6 +19,8 @@ if [[ -r /run/thorlog.bootdir ]]; then d=$L/$(cat /run/thorlog.bootdir)
 else n=$(cat "$L/bootcount" 2>/dev/null); [[ $n =~ ^[0-9]+$ ]] || n=0; n=$((n+1)); echo "$n" > "$L/bootcount"
      rm -rf "$L/boot-$((n-10))"; d=$L/boot-$n; fi
 mkdir -p "$d"
+# devices_deferred lives in debugfs (normally mounted by sys-kernel-debug.mount)
+mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
 dump() {
   dmesg -T > "$d/dmesg.txt" 2>&1 || dmesg > "$d/dmesg.txt" 2>&1
   journalctl -b -o short-monotonic --no-pager 2>&1 | tail -n 40000 > "$d/journal.txt"
@@ -30,6 +32,21 @@ dump() {
     echo "--- remoteproc"; for r in /sys/class/remoteproc/*; do [[ -e $r/state ]] && echo "$r $(cat "$r"/name) $(cat "$r"/state)"; done
     echo "--- lsblk"; lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTUUID,MOUNTPOINTS 2>&1
   } > "$d/state.txt" 2>&1
+  # display-handoff summary (linux-scout findings F2/F3/F5)
+  { echo "time: $(date -Is)  uptime: $(cut -d' ' -f1 /proc/uptime)"
+    echo "--- /proc/cmdline"; cat /proc/cmdline
+    echo "--- /sys/firmware/efi: $([[ -d /sys/firmware/efi ]] && echo present || echo absent)"
+    for r in /sys/firmware/devicetree/base/reserved-memory/splash_region*; do
+      [[ -e $r/reg ]] || continue; echo "--- $r/reg"; hexdump -C "$r/reg"
+    done
+    echo "--- ls /dev/fb* /dev/dri"; ls -l /dev/fb* /dev/dri 2>&1
+    echo "--- /sys/kernel/debug/devices_deferred"; cat /sys/kernel/debug/devices_deferred 2>&1
+    echo "--- ADSP guard"; ls -l /etc/modprobe.d/qualcomm-adsp-nofw.conf 2>&1
+    echo "--- lsmod | grep q6v5_pas"; lsmod 2>&1 | grep q6v5_pas
+    echo "--- /proc/iomem"; cat /proc/iomem
+    echo "--- dmesg | grep -iE efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth"
+    dmesg | grep -iE 'efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth'
+  } > "$d/display.txt" 2>&1
   sync -f "$d" 2>/dev/null || sync
 }
 case "${1:-run}" in

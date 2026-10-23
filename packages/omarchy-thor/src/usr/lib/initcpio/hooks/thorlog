@@ -5,7 +5,7 @@
 #   - which must be /dev/mmcblkNp1 (SD; internal storage is UFS = /dev/sd*), and
 #   - whose disk's p2 carries the root PARTUUID (same card as the root).
 # Anything else: no mount, no write. Layout on the ESP:
-#   /thor-logs/bootcount, /thor-logs/boot-N/initramfs-{info,dmesg,state}.txt (last 10 boots)
+#   /thor-logs/bootcount, /thor-logs/boot-N/initramfs-{info,dmesg,state,display}.txt (last 10 boots)
 # mkinitcpio's init drops to its emergency shell when the root cannot be mounted
 # (/usr/lib/initcpio/init: "Failed to mount the real root device." -> launch_interactive_shell);
 # in that case this logger keeps rewriting dmesg every 3 s. The systemd part is
@@ -33,7 +33,27 @@ thorlog_dump() {
       echo "--- /sys/class/graphics"; ls /sys/class/graphics 2>&1
       echo "--- deferred probes"; cat /sys/kernel/debug/devices_deferred 2>&1
     } > "$1/initramfs-state.txt" 2>&1
+    thorlog_display > "$1/initramfs-display.txt" 2>&1
     sync
+}
+
+# display-handoff summary (linux-scout findings F2/F3/F5)
+thorlog_display() {
+    local r
+    echo "uptime: $(cat /proc/uptime)"
+    echo "--- /proc/cmdline"; cat /proc/cmdline
+    echo "--- /sys/firmware/efi: $([ -d /sys/firmware/efi ] && echo present || echo absent)"
+    for r in /sys/firmware/devicetree/base/reserved-memory/splash_region*; do
+        [ -e "$r/reg" ] || continue
+        echo "--- $r/reg"; hexdump -C "$r/reg"
+    done
+    echo "--- ls /dev/fb* /dev/dri"; ls -l /dev/fb* /dev/dri 2>&1
+    echo "--- /sys/kernel/debug/devices_deferred"; cat /sys/kernel/debug/devices_deferred 2>&1
+    echo "--- ADSP guard"; ls -l /etc/modprobe.d/qualcomm-adsp-nofw.conf 2>&1
+    echo "--- lsmod | grep q6v5_pas"; lsmod 2>&1 | grep q6v5_pas
+    echo "--- /proc/iomem"; cat /proc/iomem
+    echo "--- dmesg | grep -iE efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth"
+    dmesg | grep -iE 'efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth'
 }
 
 thorlog_loop() {

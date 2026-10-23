@@ -47,7 +47,12 @@ ESP_MIB=${ESP_MIB:-1024}
 #  - console=ttyMSM0,115200n8: ROCKNIX has console=tty0 only (UART not reachable anyway)
 #  - panic=30: not in ROCKNIX; a panic now stays on screen instead of a silent reboot loop
 #  + log_buf_len=4M printk.devkmsg=on: whole boot fits in dmesg for /boot/thor-logs
-CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime log_buf_len=4M printk.devkmsg=on console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+#  Image e (fixes-6):
+#  + video=efifb:off: like ROCKNIX (raw Image from ABL, no EFI screen_info), Linux never binds
+#    efifb/fbcon to U-Boot's GOP over the live splash buffer; msm DRM is the first fb.
+#    efifb honours it: drivers/video/fbdev/efifb.c:377 `fb_get_options("efifb", &option)`
+#    returns 1 -> -ENODEV; drivers/video/fbdev/core/fb_cmdline.c:48-49 `"off"` -> enabled = false.
+CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
 rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"
