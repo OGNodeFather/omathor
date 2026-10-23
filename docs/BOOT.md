@@ -174,6 +174,21 @@ On the Thor, a blacklisted ADSP means no audio, no battery reporting and no DP a
 boot by `/usr/lib/tmpfiles.d/thor-adsp.conf` (`L+`, owned by omarchy-thor). So any write to it is discarded,
 and if it gets deleted or replaced, the next boot restores it.
 
+## Sleep, lid and sticks (fixes-7)
+
+* **Sleep is off**, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so
+  we'll disable it."). This kernel has none of Thorch's SM8550 s2idle/wake patches.
+  `/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf` sets all `Allow*=no`. The file name is the one
+  Omarchy tests (`/usr/bin/omarchy-sleep-disabled`), so the menu hides Suspend.
+* **Lid**: `/etc/systemd/logind.conf.d/30-thor-lid.conf` sets `HandleLidSwitch*=ignore`. The lid input device is
+  `gpio-keys-lid`, because gpio_keys.c falls back to `pdev->name` when there is no `label`, so Omarchy's
+  `switch:*:Lid Switch` binds never fire. `omarchy-thor-sync` adds `switch:on:gpio-keys-lid` ->
+  `omarchy-system-lid-close` and `switch:off:gpio-keys-lid` -> `omarchy-hyprland-monitor-clamshell` to its
+  managed block in `~/.config/hypr/bindings.lua`. The boot logs record `hyprctl devices`.
+* **Sticks**: `kernel/dts-patches/0001-...-set-gamepad-axis-range.patch` (Thorch dts-patches/0007) sets
+  `&gamepad { axis-range = <1024>; }`, because the rsinput default range of 1408 gives only about 73% deflection.
+  `scripts/build-kernel.sh` applies kernel/dts-patches after the ROCKNIX dts rsync.
+
 ## Safety: why this cannot write the Thor's internal storage
 
 * AYN's U-Boot applies EFI **capsules** found in `\EFI\UpdateCapsule\` to the internal
