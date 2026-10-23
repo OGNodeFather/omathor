@@ -36,8 +36,10 @@ scripts fetch them and check their hashes.
 * Checked at build time: GPT, ESP type, fixed PARTUUIDs, filesystems (fsck), UKI sections
   (`.linux .initrd .dtb .cmdline .osrel .uname`, no `.dtbauto`), embedded DTB model
   "AYN Thor" and byte-equal to the built DTB, `root=PARTUUID` of p2, no `EFI/UpdateCapsule`,
-  no fwupd. Optional: `scripts/qemu-uki-test.sh` boots the UKI under QEMU + edk2 as far as
-  the Linux EFI stub (not a Thor test; the real firmware is U-Boot).
+  no fwupd. Optional: `scripts/qemu-uki-test.sh` boots the unmodified UKI under QEMU + edk2:
+  removable-media path, then systemd-stub -> Linux EFI stub (Thor DT installed, initrd) ->
+  ExitBootServices, with `efi=debug` passed from the UEFI Shell because the EFI stub is silent
+  by default (not a Thor test; the real firmware is U-Boot).
 * **Unverified:** that the Thor's internal `loader` partition really holds AYN's U-Boot and
   that it behaves like the public `ayn-sm8550` source; the display after U-Boot hands over
   (`docs/BOOT.md`, "open risks"); boot-text rotation.
