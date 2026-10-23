@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=8
+pkgrel=9
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -29,6 +29,12 @@ package_omarchy-thor() {
            # (the same upstream files ROCKNIX ships, devices/SM8550/config/kernel-firmware.dat)
            # and the freedreno GL/GBM + turnip Vulkan drivers Hyprland renders with
            'linux-firmware-qcom' 'mesa' 'vulkan-freedreno')
+  # The Thor boots only the UKI mkuki writes to the microSD (U-Boot EFI, efi=noruntime).
+  # A stock kernel, Limine, or a UEFI firmware updater has no business on it: with these
+  # conflicts any "pacman -S --noconfirm" (omarchy-update, migrations, Menu > Update >
+  # Firmware) stops at the conflict question (default No) and changes nothing.
+  conflicts=('fwupd' 'fwupd-efi' 'linux' 'linux-aarch64' 'linux-omarchy' 'linux-t2'
+             'limine' 'limine-mkinitcpio-hook' 'limine-snapper-sync')
   optdepends=('inputplumber: controller remapping (Setup > AYN Thor > Controller)'
               'wvkbd: on-screen keyboard (thor-osk)'
               'evtest: thor-start-gamepad-tester')

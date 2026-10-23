@@ -80,9 +80,15 @@ install -m644 "$R/usr/share/omarchy-thor/hypr/thor.lua" "$R/etc/skel/.config/hyp
 C runuser -u omarchy -- env HOME=/home/omarchy XDG_RUNTIME_DIR=/tmp omarchy-thor-sync --force
 C runuser -u omarchy -- env HOME=/home/omarchy XDG_RUNTIME_DIR=/tmp omarchy-thor-sync --force | grep -qx 'omarchy-thor-sync: up to date'
 rm -rf "$R/home/omarchy/.local/state/omarchy-thor/backup"
+# The image is a fresh install, so mark every shipped Omarchy migration done, as the
+# ISO does (omarchy-provision-user --first-install). Otherwise the first update replays
+# all of them on a new install and the login toast keeps asking to run them.
+C runuser -u omarchy -- bash -c 'd=$HOME/.local/state/omarchy/migrations; mkdir -p "$d"; for m in /usr/share/omarchy/migrations/*.sh; do [[ -f $m ]] && touch "$d/${m##*/}"; done'
+n=$(ls "$R/usr/share/omarchy/migrations/"*.sh | wc -l); m=$(ls "$R/home/omarchy/.local/state/omarchy/migrations/" | wc -l)
+(( n > 0 && m >= n )) || { echo "migration markers: $m of $n"; exit 1; }
 
 # 6. Safety checks for the UEFI boot path: no firmware updater, no capsule staging
-for p in fwupd fwupd-efi; do ! C pacman -Q "$p" >/dev/null 2>&1 || { echo "$p must not be installed"; exit 1; }; done
+for p in fwupd fwupd-efi linux linux-aarch64 linux-omarchy limine limine-mkinitcpio-hook; do ! C pacman -Q "$p" >/dev/null 2>&1 || { echo "$p must not be installed"; exit 1; }; done
 [[ ! -e $R/boot/EFI/UpdateCapsule ]] || { echo "EFI/UpdateCapsule present"; exit 1; }
 rm -f "$R/boot/KERNEL" "$R/boot/KERNEL.previous"   # ABL-only artefact of images a/b
 
