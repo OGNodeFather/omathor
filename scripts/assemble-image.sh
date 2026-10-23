@@ -95,6 +95,16 @@ arch-chroot "$R" mkinitcpio -p thor
 # The display driver is a module now (PR #9); without it in the initramfs the screens never start.
 arch-chroot "$R" lsinitcpio /boot/initramfs-thor.img > "$W/initramfs.list"
 grep -q '/msm\.ko' "$W/initramfs.list" || { echo "initramfs lacks msm.ko"; exit 1; }
+# Adreno 740 firmware: msm requests it at the first DRM open (msm_drv.c load_gpu), so the
+# in-kernel fbdev client's open inside the initramfs fails ("failed to load a740_sqe.fw",
+# harmless) and the first userspace open (Hyprland) loads it from the real root. ROCKNIX and
+# Thorch (966d360d "fix(thor): align GPU init and power") keep it out of the initramfs on
+# purpose; so do we. Fail the build if the root lacks it or the initramfs gained it.
+for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn; do
+  found=0; for x in "$R/usr/lib/firmware/$f" "$R/usr/lib/firmware/$f.zst" "$R/usr/lib/firmware/$f.xz"; do [[ -f $x ]] && found=1; done
+  [[ $found == 1 ]] || { echo "rootfs lacks GPU firmware $f (linux-firmware-qcom)"; exit 1; }
+done
+! grep -qE 'a740_sqe|gmu_gen70200|a740_zap' "$W/initramfs.list" || { echo "GPU firmware in the initramfs (ROCKNIX/Thorch keep it root-only)"; exit 1; }
 arch-chroot "$R" env THOR_UKI_BUILD=1 /usr/lib/thor/mkuki
 U=$R/boot/EFI/BOOT/BOOTAA64.EFI
 rm -rf "$R/boot/EFI/thor"   # no ".previous" on a fresh image

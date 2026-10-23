@@ -163,6 +163,18 @@ the initramfs starts. pstore/ramoops is not enabled: the Thor DT has no ramoops 
 the Sony SM8550 one (0xffd00000) overlaps the Thor's `llcc_lpi_region@ff800000`; EFI pstore
 would write EFI variables (forbidden).
 
+## GPU firmware (Adreno 740)
+msm wants `qcom/a740_sqe.fw`, `qcom/gmu_gen70200.bin` (`a6xx_catalog.c`, chip 0x43050a01) and
+the zap shader `qcom/sm8550/a740_zap.mbn` (Thor DT `zap-shader { firmware-name }`). All three come
+from Arch Linux ARM `linux-firmware-qcom`, the same upstream files ROCKNIX ships for the Thor
+(`devices/SM8550/config/kernel-firmware.dat`). msm loads them at the first DRM open
+(`msm_drv.c` `load_gpu`). The in-kernel fbdev client opens DRM inside the initramfs, so one
+`Direct firmware load for qcom/a740_sqe.fw failed with error -2` / `failed to load a740_sqe.fw`
+there is expected and harmless: the display keeps working and the GPU is retried, and loaded, when
+Hyprland opens the card from the real root. ROCKNIX and Thorch (966d360d, "fix(thor): align GPU
+init and power") keep this firmware out of the initramfs on purpose, and `assemble-image.sh`
+enforces the same. `sudo thor-selftest` reports whether the GPU came up.
+
 ## Safe mode (console instead of the desktop)
 
 If the screens light up with boot text but go black when the desktop starts, put the card in
