@@ -1,0 +1,9 @@
+# omarchy-thor: let group thor drive the stick RGB LEDs without root, the way
+# 90-thor-backlight.rules opens the panel backlights to group video.
+# Multicolor groups (leds-group-multicolor over the HTR3212 channels, named
+# rgb:l1..l4 / rgb:r1..r4 by the Thor device tree) and, as a fallback for kernels
+# without the multicolor group driver, the raw HTR3212 channels (l:r1, r:b4 ...).
+# The fan PWM is deliberately not opened up: thor-fancontrol owns pwm1 and
+# keeps the 85 C guard; users steer it through /var/lib/thor-fan/mode.
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="rgb:[lr][1-4]", DRIVERS=="leds_group_multicolor", RUN+="/usr/bin/chgrp thor /sys%p/brightness /sys%p/multi_intensity", RUN+="/usr/bin/chmod 0664 /sys%p/brightness /sys%p/multi_intensity"
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="[lr]:[rgb][1-4]", DRIVERS=="htr3212", RUN+="/usr/bin/chgrp thor /sys%p/brightness", RUN+="/usr/bin/chmod 0664 /sys%p/brightness"

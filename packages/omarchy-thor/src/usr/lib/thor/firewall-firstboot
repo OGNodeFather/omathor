@@ -1,0 +1,9 @@
+#!/bin/bash
+# Omarchy's install/config/firewall.sh needs a live netfilter (iptables-nft);
+# the image is built in a qemu-user chroot where nf_tables netlink is not
+# available ("iptables: Failed to initialize nft: Protocol not supported"), so
+# the build only sets ENABLED=yes + enables ufw.service, and the rule setup
+# (deny incoming, LocalSend 53317, ufw-docker rules) runs here once on device.
+set -euo pipefail
+bash /usr/share/omarchy/install/config/firewall.sh
+mkdir -p /var/lib/thor && touch /var/lib/thor/firewall.done

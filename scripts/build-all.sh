@@ -2,6 +2,7 @@
 # Full build, in order. Run as root (fetch + kernel are run as $SUDO_USER when available).
 # Result: $OMATHOR_OUT/$NAME.img + .sha256 (raw, uncompressed; flash with Etcher).
 # IMAGE_B=1 (default) includes finalize-rootfs-4.sh (on-screen keyboard).
+# Works on x86_64 (cross kernel + qemu-user chroot) and natively on aarch64 (build-mac.sh VM).
 set -euo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 source "$here/lib/env.sh"
@@ -14,6 +15,7 @@ bash "$here/finalize-rootfs.sh"
 bash "$here/finalize-rootfs-2.sh"
 bash "$here/finalize-rootfs-3.sh"
 [[ ${IMAGE_B:-1} = 1 ]] && bash "$here/finalize-rootfs-4.sh"
+bash "$here/finalize-rootfs-5.sh"   # omarchy-thor + thor-extra-firmware packages, UEFI boot tool (mkuki)
 export NAME=${NAME:-thor-omarchy-$(date +%Y%m%d)}
 bash "$here/assemble-image.sh"
 W=${W:-$B/img-work}

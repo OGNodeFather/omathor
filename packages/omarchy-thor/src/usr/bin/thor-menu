@@ -1,0 +1,52 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# thor-menu: user-side helpers behind the Setup > AYN Thor menu (omarchy-thor).
+#   thor-menu ctl ARGS...          run thor-ctl ARGS, notify only when it fails
+#   thor-menu fan-manual           ask for a fan speed (0-100 %)
+#   thor-menu rgb-custom           ask for a colour (R G B or #rrggbb)
+#   thor-menu brightness SCREEN STEP    top|bottom, +N% | N%- | N%
+#   thor-menu bar-lights           JSON for the thor.rgb bar widget
+set -u
+notify() { omarchy-notification-send "$1" "${2:-}" -g "${3:-󰮂}" >/dev/null 2>&1 || notify-send "$1" "${2:-}" || true; }
+
+ctl() {
+  local out
+  if out=$(thor-ctl "$@" 2>&1); then return 0; fi
+  notify "AYN Thor: change failed" "${out:-thor-ctl $*}" ""
+  return 1
+}
+
+case ${1:-} in
+  ctl) shift; ctl "$@" ;;
+  fan-manual)
+    v=$(omarchy-menu-input "Fan speed in % (0-100)") || exit 0
+    v=${v//[[:space:]%]/}
+    if [[ $v =~ ^(100|[1-9]?[0-9])$ ]]; then ctl fan-mode manual "$v"
+    else notify "AYN Thor" "Fan speed must be a number from 0 to 100." "󰈐"; exit 1; fi ;;
+  rgb-custom)
+    v=$(omarchy-menu-input "Colour: R G B (0-255 each) or #rrggbb") || exit 0
+    v=${v,,}; v=${v//,/ }
+    if [[ $v =~ ^[[:space:]]*#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})[[:space:]]*$ && $v == *'#'* ]]; then
+      ctl rgb-color $((16#${BASH_REMATCH[1]})) $((16#${BASH_REMATCH[2]})) $((16#${BASH_REMATCH[3]}))
+    else
+      read -r r g b extra <<<"$v"
+      b8='^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
+      if [[ -z ${extra:-} && ${r:-x} =~ $b8 && ${g:-x} =~ $b8 && ${b:-x} =~ $b8 ]]; then ctl rgb-color "$r" "$g" "$b"
+      else notify "AYN Thor" "Enter three numbers 0-255 (e.g. 255 128 0) or #ff8000." "󰏘"; exit 1; fi
+    fi ;;
+  brightness)
+    [[ ${2:-} == top || ${2:-} == bottom ]] || exit 2
+    exec thor-brightness --screen "$2" "${3:-}" ;;
+  bar-lights)
+    m=$(thor-ctl get rgb-mode 2>/dev/null) || m=unknown
+    c=$(thor-ctl get rgb-color 2>/dev/null) || c="?"
+    br=$(thor-ctl get rgb-brightness 2>/dev/null) || br="?"
+    case $m in
+      off) g="󰌭"; d="off" ;;
+      battery) g="󰌬"; d="battery level" ;;
+      static) g="󰌬"; d="static $c" ;;
+      *) g="󰌭"; d=$m ;;
+    esac
+    printf '{"text":"%s","tooltip":"Stick lights: %s, brightness %s/255 | click: Stick Lights menu"}\n' "$g" "$d" "$br" ;;
+  *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

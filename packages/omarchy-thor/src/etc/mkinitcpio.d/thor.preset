@@ -1,0 +1,7 @@
+# mkinitcpio preset for the AYN Thor kernel (ROCKNIX SM8550 patch set, built by
+# build-kernel.sh). The kernel is not a pacman package, so this preset names its
+# release directly. mkinitcpio's pacman hook rebuilds every preset (-P) when
+# mkinitcpio/systemd change, which keeps this initramfs current.
+ALL_kver="7.2.0-thor-omarchy+"
+PRESETS=('default')
+default_image="/boot/initramfs-thor.img"

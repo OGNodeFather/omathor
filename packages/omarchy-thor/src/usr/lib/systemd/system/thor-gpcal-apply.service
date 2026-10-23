@@ -1,0 +1,11 @@
+[Unit]
+Description=Thor: apply saved GPcal stick/trigger calibration to rsinput
+ConditionPathExists=/etc/thor/gpcal.sh
+ConditionPathExists=/sys/module/rsinput/parameters
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /etc/thor/gpcal.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -113,9 +113,15 @@ hr "Gamepad calibration (GPcal)"
 hr "Debug report"
 [[ -f /boot/thor-debug-report.txt ]] && ok "/boot/thor-debug-report.txt ($(stat -c %y /boot/thor-debug-report.txt | cut -d. -f1)) - readable from the SD card on a Mac" || info "no /boot/thor-debug-report.txt yet"
 
-hr "Boot (/boot/KERNEL for the stock ABL)"
-if [ -f /boot/KERNEL ] && [ "$(head -c 8 /boot/KERNEL)" = "ANDROID!" ]; then ok "/boot/KERNEL is an Android boot image"; else bad "/boot/KERNEL missing or not ANDROID!"; fi
-if [ /boot/KERNEL -nt /boot/initramfs-thor.img ] || [ ! /boot/initramfs-thor.img -nt /boot/KERNEL ]; then ok "/boot/KERNEL not older than initramfs-thor.img"; else bad "/boot/KERNEL older than initramfs (run: sudo /usr/local/lib/thor/mkabl-kernel)"; fi
+hr "Boot (stock UEFI mode: AYN U-Boot -> EFI/BOOT/BOOTAA64.EFI = Thor UKI)"
+U=/boot/EFI/BOOT/BOOTAA64.EFI
+if [ -f $U ] && [ "$(head -c 2 $U)" = "MZ" ]; then ok "$U is a PE/EFI image ($(stat -c %s $U) bytes)"; else bad "$U missing or not an EFI image (run: sudo /usr/lib/thor/mkuki)"; fi
+if [ $U -nt /boot/initramfs-thor.img ] || [ ! /boot/initramfs-thor.img -nt $U ]; then ok "UKI not older than initramfs-thor.img"; else bad "UKI older than initramfs (run: sudo /usr/lib/thor/mkuki)"; fi
+if have ukify && [ -f $U ]; then s=$(ukify inspect $U 2>/dev/null | sed -n 's/^\(\.[a-z0-9]*\):.*/\1/p' | tr '\n' ' '); [[ " $s " == *" .dtb "* && " $s " != *" .dtbauto "* ]] && ok "UKI sections: $s" || bad "UKI sections unexpected: $s"; fi
+[ -d /sys/firmware/efi ] && ok "booted via UEFI (/sys/firmware/efi present)" || info "not booted via UEFI"
+grep -qw 'efi=noruntime' /proc/cmdline && ok "efi=noruntime (no EFI runtime services, no variable or capsule writes)" || bad "efi=noruntime missing from the cmdline"
+[ -e /boot/EFI/UpdateCapsule ] && bad "/boot/EFI/UpdateCapsule exists - delete it (U-Boot would flash internal storage)" || ok "no EFI/UpdateCapsule on the card"
+grep -q '^AYN Thor' /proc/device-tree/model 2>/dev/null && ok "device tree: $(tr -d '\0' </proc/device-tree/model)" || bad "device tree model is '$(tr -d '\0' </proc/device-tree/model 2>/dev/null)', expected AYN Thor"
 findmnt -n -o SOURCE,FSTYPE /boot >/dev/null 2>&1 && ok "/boot mounted ($(findmnt -n -o SOURCE,FSTYPE /boot | tr '\n' ' '))" || bad "/boot not mounted"
 
 grep -q '^DisableSandboxFilesystem' /etc/pacman.conf && ok "pacman.conf has DisableSandboxFilesystem (no Landlock in kernel)" || bad "pacman.conf lacks DisableSandboxFilesystem (run: sudo systemctl start thor-pacman-sandbox)"

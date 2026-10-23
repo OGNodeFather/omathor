@@ -1,0 +1,215 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# thor-ctl: the single privileged entry point for AYN Thor settings (omarchy-thor).
+#
+# Read-only (any user, no sudo):
+#   thor-ctl status                     summary of fan, lights, controller, screens
+#   thor-ctl get KEY                    print one value
+#   thor-ctl is KEY VALUE               exit 0 when KEY currently equals VALUE
+#       KEY: fan-profile fan-mode fan-speed rgb-mode rgb-color rgb-brightness
+#            inputplumber remap
+# Changes (re-executes itself through `sudo -n`; /etc/sudoers.d/50-thor-ctl lets
+# wheel members run exactly these argument lists without a password):
+#   thor-ctl fan-profile quiet|moderate|aggressive    curve profile, back to automatic
+#   thor-ctl fan-mode auto | fan-mode manual 0-100    (no sudo needed: group thor)
+#   thor-ctl rgb-mode battery|static|off
+#   thor-ctl rgb-color R G B                           0-255 each; switches to static
+#   thor-ctl rgb-brightness 0-255
+#   thor-ctl inputplumber on|off
+#   thor-ctl remap rocknix|upstream
+#   thor-ctl pacman-sandbox                            keep DisableSandboxFilesystem
+#   thor-ctl debug-report                              write /boot/thor-debug-report.txt
+#
+# Every argument is checked against a fixed allowlist both before and after the
+# sudo re-exec, and hardware.conf (which thor-rgb, thor-fancontrol and
+# thor-hw-defaults source as root) is only ever written with validated tokens.
+set -euo pipefail
+export PATH=/usr/bin
+export LC_ALL=C
+
+CONF=/etc/thor/hardware.conf
+FAN_STATE=/var/lib/thor-fan/mode
+IP_DEV=/etc/inputplumber/devices.d/02-ayn-thor-controller.yaml
+IP_CAP=/etc/inputplumber/capability_maps.d/ayn_mcu.yaml
+IP_SRC=/usr/share/thor/inputplumber
+SELF=/usr/bin/thor-ctl
+
+BYTE='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+PCT='(100|[1-9]?[0-9])'
+
+die() { printf 'thor-ctl: %s\n' "$*" >&2; exit 2; }
+usage() { sed -n '3,22p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+# ---- reading (never sources the file) ------------------------------------
+conf_get() { # KEY DEFAULT
+  local v
+  v=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1)
+  v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+  printf '%s\n' "${v:-$2}"
+}
+fan_mode_raw() { head -c 32 "$FAN_STATE" 2>/dev/null | head -n1 || true; }
+
+get() {
+  case $1 in
+    fan-profile) conf_get THORCH_FAN_PROFILE moderate ;;
+    fan-mode) local m; m=$(fan_mode_raw); [[ $m == manual\ * ]] && echo manual || echo auto ;;
+    fan-speed) local m; m=$(fan_mode_raw); [[ $m == manual\ * ]] && echo "${m#manual }" || echo "" ;;
+    rgb-mode) conf_get THORCH_RGB_MODE battery ;;
+    rgb-color) echo "$(conf_get THORCH_RGB_STATIC_R 0) $(conf_get THORCH_RGB_STATIC_G 128) $(conf_get THORCH_RGB_STATIC_B 255)" ;;
+    rgb-brightness) conf_get THORCH_RGB_BRIGHTNESS 255 ;;
+    inputplumber) [[ $(systemctl is-enabled inputplumber.service 2>/dev/null) == enabled ]] && echo on || echo off ;;
+    remap) [[ -f $IP_DEV ]] && echo rocknix || echo upstream ;;
+    *) die "unknown key: $1" ;;
+  esac
+}
+
+status() {
+  echo "fan:        mode $(get fan-mode)$( [[ $(get fan-mode) == manual ]] && echo " $(get fan-speed)%"), profile $(get fan-profile), daemon $(systemctl is-active thor-fancontrol 2>/dev/null || true)"
+  if command -v thor-fan >/dev/null; then thor-fan bar 2>/dev/null | sed -n 's/.*"tooltip":"\([^"]*\)".*/            \1/p' || true; fi
+  echo "lights:     mode $(get rgb-mode), colour $(get rgb-color), brightness $(get rgb-brightness)/255"
+  echo "controller: InputPlumber $(get inputplumber) ($(systemctl is-active inputplumber 2>/dev/null || true)), remap profile $(get remap)"
+  local d n
+  for d in ae96000.dsi.0:top ae94000.dsi.0:bottom; do
+    n=/sys/class/backlight/${d%%:*}
+    [[ -r $n/brightness ]] && echo "screen ${d##*:}: $(( $(cat "$n/brightness") * 100 / $(cat "$n/max_brightness") ))% (${d%%:*})"
+  done
+  echo "keyboard:   $(thor-osk status 2>/dev/null || true)"
+}
+
+# ---- validation (the allowlist; also what sudoers enumerates) -------------
+valid() {
+  local a="$*"
+  [[ $a =~ ^fan-profile\ (quiet|moderate|aggressive)$ ]] && return 0
+  [[ $a =~ ^fan-mode\ auto$ ]] && return 0
+  [[ $a =~ ^fan-mode\ manual\ $PCT$ ]] && return 0
+  [[ $a =~ ^rgb-mode\ (battery|static|off)$ ]] && return 0
+  [[ $a =~ ^rgb-color\ $BYTE\ $BYTE\ $BYTE$ ]] && return 0
+  [[ $a =~ ^rgb-brightness\ $BYTE$ ]] && return 0
+  [[ $a =~ ^inputplumber\ (on|off)$ ]] && return 0
+  [[ $a =~ ^remap\ (rocknix|upstream)$ ]] && return 0
+  [[ $a == pacman-sandbox ]] && return 0
+  [[ $a == debug-report ]] && return 0
+  return 1
+}
+
+as_root() {
+  (( EUID == 0 )) && return 0
+  # -l with a command only reports whether this exact argument list is allowed;
+  # -n never prompts. -N leaves the sudo timestamp alone (as Omarchy's own
+  # sudo-no-update wrapper does), so a passwordless Thor action never extends
+  # an authenticated sudo session.
+  if sudo -n -l "$SELF" "$@" >/dev/null 2>&1; then
+    exec sudo -n -N "$SELF" "$@"
+  fi
+  die "not permitted: $* (needs group wheel, see /etc/sudoers.d/50-thor-ctl)"
+}
+
+# ---- writing ------------------------------------------------------------
+# Replace (or append) KEY=VALUE lines in hardware.conf atomically, keeping
+# every comment and unrelated line. Values reaching here are already validated.
+conf_set() { # KEY=VALUE...
+  local tmp kv
+  exec {lock}>/run/thor-ctl.lock
+  flock "$lock"
+  tmp=$(mktemp /etc/thor/.hardware.conf.XXXXXX)
+  cp -p "$CONF" "$tmp" 2>/dev/null || : >"$tmp"
+  for kv in "$@"; do
+    if grep -q "^${kv%%=*}=" "$tmp"; then
+      sed -i "s/^${kv%%=*}=.*/$kv/" "$tmp"
+    else
+      printf '%s\n' "$kv" >>"$tmp"
+    fi
+  done
+  chmod 0644 "$tmp"; chown root:root "$tmp"
+  mv -f "$tmp" "$CONF"
+}
+
+# Written in place so the file keeps root:thor 0664 (tmpfiles); thor-fancontrol
+# reads at most one short line from it on every tick.
+fan_state_write() { printf '%s\n' "$1" >"$FAN_STATE"; }
+
+rgb_apply() {
+  case $(get rgb-mode) in
+    battery) systemctl restart thor-rgb-battery.service ;;
+    static) systemctl stop thor-rgb-battery.service || true; thor-rgb apply-config ;;
+    off) systemctl stop thor-rgb-battery.service || true; thor-rgb off ;;
+  esac
+}
+
+unhide_raw() {
+  rm -f /run/udev/rules.d/*-inputplumber-hide-*
+  udevadm control --reload
+  udevadm trigger --subsystem-match=input --action=add
+}
+
+pacman_sandbox() {
+  local conf=/etc/pacman.conf
+  if [[ -r /sys/kernel/security/lsm ]] && grep -qw landlock /sys/kernel/security/lsm; then
+    echo "kernel has Landlock; pacman sandbox left as configured"; return 0
+  fi
+  if grep -q '^DisableSandboxFilesystem' "$conf"; then echo "pacman.conf already has DisableSandboxFilesystem"; return 0; fi
+  grep -q '^\[options\]' "$conf" || die "$conf has no [options] section"
+  sed -i '/^\[options\]/a DisableSandboxFilesystem' "$conf"
+  logger -t thor-ctl "added DisableSandboxFilesystem to $conf (kernel has no Landlock)" 2>/dev/null || true
+  echo "added DisableSandboxFilesystem to $conf"
+}
+
+# ---- dispatch -----------------------------------------------------------
+(( $# )) || usage
+case $1 in
+  status) status; exit 0 ;;
+  get) (( $# == 2 )) || usage; get "$2"; exit 0 ;;
+  is) (( $# == 3 )) || usage; [[ $(get "$2") == "$3" ]]; exit ;;
+  -h|--help|help) usage ;;
+esac
+
+valid "$@" || die "refused: $*"
+
+case $1 in
+  fan-mode)
+    # The mode file is group-writable for group thor (tmpfiles), so this works
+    # without root for members; root via sudo otherwise.
+    v=auto; [[ $2 == manual ]] && v="manual $((10#$3))"
+    if [[ -w $FAN_STATE ]] || (( EUID == 0 )); then fan_state_write "$v"; echo "fan mode: $v"; exit 0; fi
+    as_root "$@" ;;
+  *) as_root "$@" ;;
+esac
+
+# ---- root from here on, arguments already validated -----------------------
+valid "$@" || die "refused: $*"
+case $1 in
+  fan-profile)
+    conf_set "THORCH_FAN_PROFILE=$2"
+    fan_state_write auto
+    systemctl try-restart thor-fancontrol.service
+    echo "fan profile: $2 (automatic)" ;;
+  rgb-mode)
+    conf_set "THORCH_RGB_MODE=$2"; rgb_apply; echo "lights: $2" ;;
+  rgb-color)
+    conf_set "THORCH_RGB_STATIC_R=$((10#$2))" "THORCH_RGB_STATIC_G=$((10#$3))" "THORCH_RGB_STATIC_B=$((10#$4))" "THORCH_RGB_MODE=static"
+    rgb_apply; echo "lights: static $2 $3 $4" ;;
+  rgb-brightness)
+    conf_set "THORCH_RGB_BRIGHTNESS=$((10#$2))"; rgb_apply; echo "lights brightness: $2/255" ;;
+  inputplumber)
+    if [[ $2 == on ]]; then
+      systemctl enable --now inputplumber.service
+      systemctl restart thor-inputplumber-guard.service || true
+    else
+      systemctl disable --now inputplumber.service
+      unhide_raw
+    fi
+    echo "InputPlumber: $2" ;;
+  remap)
+    if [[ $2 == rocknix ]]; then
+      install -Dm644 "$IP_SRC/02-ayn-thor-controller.yaml" "$IP_DEV"
+      install -Dm644 "$IP_SRC/ayn_mcu.yaml" "$IP_CAP"
+    else
+      rm -f "$IP_DEV" "$IP_CAP"
+    fi
+    if systemctl is-active --quiet inputplumber.service; then systemctl restart inputplumber.service; fi
+    echo "remap profile: $2" ;;
+  pacman-sandbox) pacman_sandbox ;;
+  debug-report)
+    systemctl start thor-debug-report.service
+    echo "written: /boot/thor-debug-report.txt (readable from the SD card's ROCKNIX partition)" ;;
+esac

@@ -1,0 +1,7 @@
+# omarchy-thor: managed (omarchy-thor-sync refreshes this file; delete this line to keep your own version)
+# Runs at every login (omarchy-hook post-boot): keeps this user's Setup > AYN Thor
+# menu, Thor bar widgets and Hyprland bits in step with the omarchy-thor package.
+# Opt out per part in ~/.config/omarchy-thor/sync.conf (see omarchy-thor-sync --help).
+if [[ -x /usr/bin/omarchy-thor-sync ]]; then
+  /usr/bin/omarchy-thor-sync --quiet
+fi

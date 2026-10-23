@@ -1,57 +1,102 @@
 #!/bin/bash
-# Assemble the AYN Thor Omarchy microSD image from build/rootfs.
-# Layout follows Thorch scripts/build-image.sh (thorch-os/thorch @82e7472e,
-# lines 129-135 and 709-771), which in turn matches ROCKNIX's ABL-boot layout:
-#   p1: FAT32 label ROCKNIX, GPT type EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
-#       ("Microsoft basic data"), name "system", attr LegacyBIOSBootable,
-#       first LBA 32768 (16 MiB), 512 MiB, holds /boot incl. /KERNEL
-#   p2: ext4 root, name "storage", Linux root (ARM64) type
-#       b921b045-1df0-41c3-af44-4c6f280d3fae (Thorch uses generic "linux";
-#       the discoverable-partitions type is a harmless refinement)
-# The stock ABL Linux mode loads /KERNEL (Android boot image v0) from that FAT.
+# Assemble the AYN Thor Omarchy microSD image from $B/rootfs (image "c" and later).
+#
+# Boot path: the Thor's STOCK fastboot menu boot mode "UEFI" (older firmware calls it
+# "Loader"). The stock ABL starts AYN's U-Boot 2025.01 from the internal "loader"
+# partition (github.com/AYNTechnologies/u-boot, branch ayn-sm8550, board/qualcomm/ayn.env:
+# bootcmd = bootefi bootmgr). Its EFI boot manager auto-creates a boot option per disk,
+# removable media (the microSD) first, and loads \EFI\BOOT\BOOTAA64.EFI from any FAT
+# partition it finds. That file is our Unified Kernel Image (systemd-stub + Linux +
+# initramfs + THOR device tree + cmdline), built by /usr/lib/thor/mkuki (omarchy-thor).
+# Nothing is flashed and nothing is written to internal storage. See docs/BOOT.md.
+#
+# The stock ABL does NOT read /KERNEL from a FAT labelled ROCKNIX (that is ROCKNIX-ABL,
+# a replacement ABL), so images a/b could not boot on a stock Thor; /KERNEL is gone.
+#
+# Layout:
+#   p1: FAT32 label OMARCHYBOOT, GPT type EFI System (C12A7328-F81F-11D2-BA4B-00A0C93EC93B),
+#       name "esp", first LBA 32768 (16 MiB), 1 GiB, mounted at /boot:
+#       EFI/BOOT/BOOTAA64.EFI (UKI), Image, initramfs-thor.img, dtbs/qcom/*.dtb,
+#       dtb/qcom/sm8550-ayn-{odin2,thor}.dtb (Thor DT under the names U-Boot's
+#       distro-FDT lookup tries; only a fallback, the UKI installs the Thor DT itself)
+#   p2: ext4 root, name "storage", type Linux root (ARM64) b921b045-1df0-41c3-af44-4c6f280d3fae
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"
 R=$B/rootfs
-W=${W:-$B/img-work}   # image "b" was assembled with W=$B/img-work-b NAME=thor-omarchy-20261023b
-OUT=$OMATHOR_OUT
+W=${W:-$B/img-work}
 NAME=${NAME:-thor-omarchy-$(date +%Y%m%d)}
-# Fixed identifiers (recorded in BUILD.md) so the image is reproducible.
+# Fixed identifiers (recorded in docs) so the image is reproducible.
 P1_UUID=6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71
 P2_UUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46
 DISK_GUID=c4e1a7d2-0b3f-4e58-9a6c-7d8e2f1b0a35
 ROOT_FS_UUID=8e5b1c3a-2d4f-4a6e-b7c9-0f1e2d3c4b5a
 FAT_ID=7E0A2026
-CMDLINE="panic=30 audit=0 quiet rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 console=tty0 console=ttyMSM0,115200n8 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+FAT_LABEL=OMARCHYBOOT
+ESP_MIB=${ESP_MIB:-1024}
+# Thorch/ROCKNIX Thor cmdline + root, with these changes for the UEFI path:
+#  + clk_ignore_unused pd_ignore_unused: keep the display/IO clocks and power domains
+#    that firmware left on until their drivers load (Armbian ayn-odin2.csc GRUB/EFI
+#    cmdline and Armbian's Thor LinuxLoader.cfg; Omarchy qualcomm/kernel-params.sh)
+#  + arm64.nopauth: Armbian uses it on every SM8550 EFI/GRUB board incl. its Thor config
+#    (packages/bsp/ayn-thor/LinuxLoader.cfg); Omarchy sets it for all Snapdragons
+#  + efi=noruntime: no EFI runtime services, so Linux can never set U-Boot variables or
+#    stage a capsule (U-Boot writes capsules to internal UFS); Armbian ayn-odin2.csc
+#  - quiet: first boot through an untested path; kernel messages stay visible on screen
+#  console=tty0 is now LAST so /dev/console (systemd status, emergency shell) is the
+#  display; ttyMSM0 (UART, not reachable without opening the device) stays as extra.
+CMDLINE="panic=30 audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime console=ttyMSM0,115200n8 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
-rm -rf "$W"; mkdir -p "$W/boot" "$OUT"
+rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"
 
 echo "== cmdline + fstab"
 install -d -m755 "$R/etc/thor"
 printf '%s\n' "$CMDLINE" > "$R/etc/thor/kernel-cmdline"
 cat > "$R/etc/fstab" <<FSTAB
 # <file system> <dir> <type> <options> <dump> <pass>
-# AYN Thor Omarchy microSD (thor-omarchy). p1 = FAT "ROCKNIX" (/boot, holds the
-# stock-ABL /KERNEL), p2 = ext4 root. Internal UFS is never mounted.
+# AYN Thor Omarchy microSD. p1 = FAT32 EFI system partition "${FAT_LABEL}" (/boot, holds
+# the UKI EFI/BOOT/BOOTAA64.EFI), p2 = ext4 root. Internal UFS is never mounted.
 PARTUUID=${P2_UUID}  /      ext4  rw,noatime  0 1
 PARTUUID=${P1_UUID}  /boot  vfat  rw,noatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
 FSTAB
 
-echo "== /boot/KERNEL"
-/usr/bin/python3 "$R/usr/local/lib/thor/mkabl-kernel" --image "$R/boot/Image" \
-  --initramfs "$R/boot/initramfs-thor.img" --dtb-dir "$R/boot/dtbs/qcom" \
-  --cmdline-file "$R/etc/thor/kernel-cmdline" --output "$R/boot/KERNEL" \
-  --patch-level "$(date +%Y-%m)"
-rm -f "$R/boot/KERNEL.previous"
+echo "== /boot cleanup (ABL-only leftovers) + U-Boot distro-FDT fallback copies"
+rm -f "$R/boot/KERNEL" "$R/boot/KERNEL.previous" "$R/boot/KERNEL.md5"
+rm -rf "$R/boot/EFI/UpdateCapsule"
+install -d "$R/boot/dtb/qcom"
+for n in sm8550-ayn-odin2.dtb sm8550-ayn-thor.dtb; do
+  install -m644 "$R/boot/dtbs/qcom/qcs8550-ayn-thor.dtb" "$R/boot/dtb/qcom/$n"; done
+
+echo "== UKI (/usr/lib/thor/mkuki inside the rootfs)"
+arch-chroot "$R" mkinitcpio -p thor
+arch-chroot "$R" env THOR_UKI_BUILD=1 /usr/lib/thor/mkuki
+U=$R/boot/EFI/BOOT/BOOTAA64.EFI
+rm -rf "$R/boot/EFI/thor"   # no ".previous" on a fresh image
+# Offline checks of the UKI with host tools (objdump/objcopy from binutils, fdtget)
+${KCROSS}objdump -h "$U" | tee "$W/uki-sections.txt"
+for s in .linux .initrd .dtb .cmdline .osrel .uname; do grep -q " $s " "$W/uki-sections.txt" || { echo "UKI lacks $s"; exit 1; }; done
+! grep -q ' \.dtbauto ' "$W/uki-sections.txt" || { echo "UKI has .dtbauto"; exit 1; }
+${KCROSS}objcopy -O binary --only-section=.dtb "$U" "$W/uki.dtb"
+${KCROSS}objcopy -O binary --only-section=.cmdline "$U" "$W/uki.cmdline"
+${KCROSS}objcopy -O binary --only-section=.linux "$U" "$W/uki.linux"
+[[ $(fdtget "$W/uki.dtb" / model) == "AYN Thor" ]] || { echo "UKI .dtb is not AYN Thor"; exit 1; }
+cmp <(head -c "$(stat -c %s "$R/boot/dtbs/qcom/qcs8550-ayn-thor.dtb")" "$W/uki.dtb") "$R/boot/dtbs/qcom/qcs8550-ayn-thor.dtb"
+tr -d '\0' <"$W/uki.cmdline" | grep -q "root=PARTUUID=${P2_UUID} " || { echo "UKI cmdline root mismatch"; exit 1; }
+[[ $(head -c2 "$W/uki.linux") == MZ ]] || { echo ".linux is not a PE kernel"; exit 1; }
+echo "UKI ok: $(stat -c %s "$U") bytes, model $(fdtget "$W/uki.dtb" / model), cmdline: $(tr -d '\0' <"$W/uki.cmdline")"
 
 echo "== FAT boot image"
-truncate -s 512M "$W/boot.img"
-mkfs.vfat -F 32 -n ROCKNIX -i "$FAT_ID" "$W/boot.img" >/dev/null
+truncate -s "${ESP_MIB}M" "$W/boot.img"
+mkfs.vfat -F 32 -n "$FAT_LABEL" -i "$FAT_ID" "$W/boot.img" >/dev/null
 mcopy -s -o -i "$W/boot.img" "$R"/boot/* ::/
 mdir -i "$W/boot.img" ::/
+mdir -i "$W/boot.img" ::/EFI/BOOT
+! mdir -i "$W/boot.img" ::/EFI/UpdateCapsule >/dev/null 2>&1 || { echo "UpdateCapsule on the ESP"; exit 1; }
+fsck.fat -n "$W/boot.img"
 
 echo "== ext4 root image (boot contents moved aside so /boot is an empty mountpoint)"
 mkdir -p "$W/boot-stash"
+shopt -s dotglob
 mv "$R"/boot/* "$W/boot-stash/"
 trap 'mv "$W"/boot-stash/* "$R/boot/" 2>/dev/null || true' EXIT
 used=$(du -sxb "$R" | cut -f1)
@@ -63,8 +108,9 @@ mv "$W"/boot-stash/* "$R/boot/"; trap - EXIT
 e2fsck -fn "$W/root.img"
 
 echo "== GPT image"
-first=32768; bsec=$((512*1024*1024/512)); rstart=$((first+bsec)); rsec=$((root_bytes/512))
+first=32768; bsec=$((ESP_MIB*1024*1024/512)); rstart=$((first+bsec)); rsec=$((root_bytes/512))
 total=$(( (rstart + rsec + 34) * 512 ))
+(( total < 31000000000 )) || { echo "image too big for a 32 GB card ($total bytes)"; exit 1; }
 IMG="$W/$NAME.img"
 truncate -s "$total" "$IMG"
 sfdisk "$IMG" <<SF
@@ -72,11 +118,12 @@ label: gpt
 label-id: ${DISK_GUID}
 unit: sectors
 first-lba: 34
-start=${first}, size=${bsec}, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, uuid=${P1_UUID}, name=system, attrs=LegacyBIOSBootable
+start=${first}, size=${bsec}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=${P1_UUID}, name=esp
 start=${rstart}, size=${rsec}, type=b921b045-1df0-41c3-af44-4c6f280d3fae, uuid=${P2_UUID}, name=storage
 SF
-dd if="$W/boot.img" of="$IMG" bs=512 seek=$first conv=notrunc,sparse status=none
-dd if="$W/root.img" of="$IMG" bs=512 seek=$rstart conv=notrunc,sparse status=none
+dd if="$W/boot.img" of="$IMG" bs=1M seek=$((first/2048)) conv=notrunc,sparse status=none
+dd if="$W/root.img" of="$IMG" bs=1M seek=$((rstart/2048)) conv=notrunc,sparse status=none
 sync
 sfdisk -d "$IMG"
+sgdisk -v "$IMG"
 echo "IMG=$IMG"

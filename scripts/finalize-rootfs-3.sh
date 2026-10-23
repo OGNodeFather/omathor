@@ -26,7 +26,7 @@ for f in xdg-terminals.list mimeapps.list brave-flags.conf; do
   install -Dm644 "$R/home/omarchy/.config/$f" "$R/etc/skel/.config/$f"; done
 C chown -R 1000:1000 /home/omarchy
 # 4. Overlay additions made after finalize-rootfs-2 (copied from $OVERLAY)
-for f in usr/local/lib/thor/mkabl-kernel usr/local/lib/thor/pacman-sandbox etc/initcpio/post/thor-abl-kernel usr/local/bin/thor-selftest; do
+for f in usr/local/lib/thor/pacman-sandbox usr/local/bin/thor-selftest; do
   install -Dm755 "$OVERLAY/$f" "$R/$f"; done
 install -Dm644 $OVERLAY/usr/lib/systemd/system/thor-pacman-sandbox.service "$R/usr/lib/systemd/system/thor-pacman-sandbox.service"
 install -Dm644 $OVERLAY/usr/share/doc/thor-omarchy/NOTICE "$R/usr/share/doc/thor-omarchy/NOTICE"

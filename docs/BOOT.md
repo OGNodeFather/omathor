@@ -1,0 +1,128 @@
+# How the card boots (image c onwards): stock "UEFI" boot mode -> AYN U-Boot -> UKI
+
+**Status: designed from source and public reports, NOT yet booted on a Thor.**
+Nobody has publicly shown a generic distro booting on a *stock* Thor this way
+(see "Evidence" below). Images a and b used a ROCKNIX-style `/KERNEL`. The stock ABL
+never reads that file; only the replacement ROCKNIX-ABL does. That is why those images
+returned to the fastboot menu.
+
+## Chain
+
+```
+stock AYN ABL, boot mode "UEFI" (older firmware: "Loader")
+  -> AYN U-Boot 2025.01 from the internal `loader` partition (read only, never written by us)
+     env: bootcmd=run do_boot; do_boot=bootefi bootmgr
+  -> auto-generated boot option for the removable SD card (tried before UFS)
+  -> \EFI\BOOT\BOOTAA64.EFI on the card = our UKI (systemd-stub, aarch64)
+       .linux   Image (arm64 kernel, EFI stub)     .initrd  initramfs-thor.img
+       .dtb     qcs8550-ayn-thor.dtb (fixed)       .cmdline /etc/thor/kernel-cmdline
+       .osrel / .uname
+  -> Linux 7.2.0-thor-omarchy+, root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 (card p2)
+```
+
+Source: AYNTechnologies/u-boot branch `ayn-sm8550` @5698f9a3
+(https://github.com/AYNTechnologies/u-boot/tree/ayn-sm8550):
+
+* `board/qualcomm/ayn.env`: `preboot=scsi scan; usb start;`, `do_boot=bootefi bootmgr`.
+  Pure EFI boot manager; no extlinux, no Android boot image.
+* `lib/efi_loader/efi_bootmgr.c` (`efi_bootmgr_update_media_device_boot_option`,
+  ~l.1108-1190): one `Boot####` per disk, removable media first. `try_load_from_media` /
+  `fill_default_file_path` (~l.310-335, 575-600) look for `/EFI/BOOT/BOOTAA64.EFI` on the
+  whole disk and every partition.
+* Auto-generated options carry only the `efi_guid_bootmenu_auto_generated` marker as optional
+  data, and that is not passed on as LoadOptions (~l.680). So the stub uses the UKI's
+  `.cmdline`, and there is no initrd path, so `efi_initrd_register` installs no LoadFile2
+  and the stub serves its own `.initrd`.
+* DT: `bootefi bootmgr` would otherwise hand Linux `$fdtfile` (derived from U-Boot's own
+  **Odin 2** DT: `qcom/sm8550-ayn-odin2.dtb`) or U-Boot's Odin 2 DT itself
+  (`lib/efi_loader/efi_fdt.c` l.85-125, `efi_helper.c` l.544-566). The UKI's fixed `.dtb`
+  replaces it. `.dtbauto` is deliberately **not** used: it matches on the firmware's
+  compatible, which says `ayn,odin2`. As a fallback the Thor DTB is also on the ESP as
+  `/dtb/qcom/sm8550-ayn-odin2.dtb` and `/dtb/qcom/sm8550-ayn-thor.dtb`.
+
+## Card layout (GPT)
+
+| # | Type | Name / label | Size | Contents |
+|---|---|---|---|---|
+| 1 | EFI System `C12A7328-…` | `esp` / FAT32 `OMARCHYBOOT` | 1 GiB | mounted at `/boot`: `EFI/BOOT/BOOTAA64.EFI` (UKI), `Image`, `initramfs-thor.img`, `dtbs/`, `dtb/qcom/` fallback copies |
+| 2 | Linux root arm64 `B921B045-…` | `storage` / ext4 | rest | Arch Linux ARM + Omarchy; grows to fill the card on first boot |
+
+Fixed IDs: p1 PARTUUID `6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71`, p2 PARTUUID
+`3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46`, disk GUID `c4e1a7d2-0b3f-4e58-9a6c-7d8e2f1b0a35`.
+
+## Kernel command line
+
+```
+panic=30 audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
+pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
+usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
+ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
+efi=noruntime console=ttyMSM0,115200n8 console=tty0 fbcon=rotate:1
+root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
+```
+
+* First part: Thorch/ROCKNIX's Thor cmdline (as images a/b), minus `quiet` so boot text shows.
+* `clk_ignore_unused pd_ignore_unused`: firmware leaves the display clocks/power domains on
+  for U-Boot's framebuffer; do not gate them before msm DRM takes over. Same in Armbian's
+  EFI/GRUB cmdline for this SoC (`armbian/build config/boards/ayn-odin2.csc`,
+  `GRUB_CMDLINE_LINUX_DEFAULT`) and Omarchy's Snapdragon drop-in
+  (`install/hardware/qualcomm/kernel-params.sh`).
+* `arm64.nopauth`: in both of those as well, and in Armbian's Thor LinuxLoader.cfg.
+* `efi=noruntime`: no EFI runtime services, so Linux cannot set EFI variables or stage
+  capsules through U-Boot (Armbian uses it on the same U-Boot path).
+* `console=tty0` last, so `/dev/console` and the fallback text console are on the screen.
+  `fbcon=rotate:1` follows Thorch/ROCKNIX; Armbian's Thor config uses `rotate:3`, so the
+  text may be upside down (cosmetic).
+
+## Safety: why this cannot write the Thor's internal storage
+
+* AYN's U-Boot applies EFI **capsules** found in `\EFI\UpdateCapsule\` to the internal
+  UFS `uefi_a` partition (`arch/arm/mach-snapdragon/capsule_update.c` l.162-215;
+  `CONFIG_EFI_CAPSULE_ON_DISK=y`). The image never contains that directory: the build,
+  `mkuki` and `thor-selftest` all check for it. The kernel has `EFI_CAPSULE_LOADER` off,
+  `efi=noruntime`, and fwupd is not installed.
+* EFI variables: U-Boot stores non-volatile variables in `ubootefi.var` on the first
+  ESP-type partition it registers (`efi_var_file.c`, `efi_variable.c` ~l.403). Only
+  non-volatile `SetVariable` calls write it. Our chain is just U-Boot + the stub. There is
+  no systemd-boot (which writes `LoaderSystemToken` etc.) and no runtime services, so we add
+  no variable writes of our own. Whatever U-Boot's own boot-option code does is stock
+  firmware behaviour in UEFI mode. If the Thor's UFS has an ESP-type partition, U-Boot may
+  already be writing there in UEFI mode whatever the card holds (not verified).
+* The kernel has `QCOM_QSEECOM_UEFISECAPP` off (TrustZone EFI variable store).
+* Linux side: internal UFS is read-only/hidden (udev rule, also in the initramfs);
+  `growroot` and `mkuki` refuse to act unless `/` or `/boot` is on the SD controller
+  `mmc@8804000`.
+
+## Why a UKI as BOOTAA64.EFI and nothing else
+
+* U-Boot only auto-loads `\EFI\BOOT\BOOTAA64.EFI`, so a second "fallback" loader could
+  never be reached without a menu.
+* systemd-boot/Limine/GRUB would add a menu (needs input working in U-Boot, which is
+  untested) and, for systemd-boot, EFI variable writes.
+* The same approach (ukify UKI with an embedded DTB at `/efi/boot/bootaa64.efi`) booted
+  Armbian on an SM8550 Odin 2 Mini (Clownacy, armbian/build issue #9570, 2026-09-01),
+  though through ROCKNIX-ABL's EFI rather than AYN U-Boot.
+
+## Keeping it up to date on the device
+
+`/usr/lib/thor/mkuki` (package `omarchy-thor`) rebuilds `/boot/EFI/BOOT/BOOTAA64.EFI` with
+`ukify` every time mkinitcpio regenerates `initramfs-thor.img` (post hook `thor-uki`). The
+previous UKI is kept as `/boot/EFI/thor/BOOTAA64.EFI.previous`. To edit the cmdline, change
+`/etc/thor/kernel-cmdline`, then run `sudo mkinitcpio -p thor`. Check with
+`sudo thor-selftest` (Boot section).
+
+## Evidence and open risks
+
+* Stock "Switch boot mode" = AYN U-Boot: mitanyan98 blog 2025-12-14 (Thor, "BOOT MODE -
+  Loader", U-Boot `=>` prompt), https://mitanyan98.hatenablog.com/entry/2025/12/14/004227.
+  Newer firmware labels it "UEFI": r/EmulationOnAndroid 2026-06-06,
+  https://www.reddit.com/r/EmulationOnAndroid/comments/1tyultj/ (Odin 2 Portal).
+* **Not verified on any specific unit:** that the `loader` partition holds U-Boot (if it is
+  empty, the Thor drops back to the fastboot menu and this route cannot work without
+  writing internal storage, which we won't do), and that AYN's Thor U-Boot matches the
+  public `ayn-sm8550` branch.
+* Display after ExitBootServices: the Renegade/Armbian LinuxLoader turns the display off
+  first (`DisableDisplayHW = true`) because mainline dispcc may fail to take over a running
+  display. U-Boot leaves it on. Worst case: Linux boots but the msm panels stay black;
+  simpledrm/efifb (both built in) should still show a console on one screen.
+* Boot-text rotation (`fbcon=rotate:1` vs Armbian's `3`) is unverified.

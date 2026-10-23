@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+# AYN Thor image: show the Omarchy (Quickshell) bar on the top panel only.
+# Omarchy 4.5's bar instantiates one BarPanel per screen (Bar.qml:
+# `Variants { model: Quickshell.screens ... BarPanel`) and has no per-screen
+# option in shell.json, so the BarPanel model is filtered to drop the bottom
+# panel (DSI-1, see ~/.config/hypr/thor.lua). Idempotent; re-run by the pacman
+# hook /usr/share/libalpm/hooks/thor-bar-top-only.hook after omarchy upgrades.
+import sys
+p = "/usr/share/omarchy/shell/plugins/bar/Bar.qml"
+s = open(p).read()
+old = """  Variants {
+    model: Quickshell.screens
+
+    delegate: Component {
+      BarPanel {"""
+new = """  Variants {
+    // thor: bar on the top panel only (bottom panel DSI-1 excluded)
+    model: Quickshell.screens.filter(s => s.name !== "DSI-1")
+
+    delegate: Component {
+      BarPanel {"""
+if new in s:
+    print("bar-top-only: already applied"); sys.exit(0)
+if old not in s:
+    print("bar-top-only: Bar.qml layout changed, NOT patched (bar shows on both panels)", file=sys.stderr); sys.exit(0)
+open(p, "w").write(s.replace(old, new, 1)); print("bar-top-only: applied")

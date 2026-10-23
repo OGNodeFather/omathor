@@ -1,0 +1,51 @@
+{
+  "comment": "Bar widgets that omarchy-thor-sync ensures in ~/.config/omarchy/shell.json (bar.layout.*). A widget whose id is already present anywhere in the layout is left alone, unless it is byte-for-byte one of the 'legacy' definitions shipped by earlier Thor images, which is upgraded in place. Missing widgets are inserted into bar.layout.right before 'anchor' (or appended).",
+  "anchor": "omarchy.bluetooth",
+  "widgets": [
+    {
+      "id": "thor.osk",
+      "type": "command",
+      "exec": "thor-osk bar",
+      "interval": 2,
+      "tooltip": "On-screen keyboard | click: show/hide, right-click: Screens menu",
+      "onClick": "thor-osk toggle",
+      "onRightClick": "omarchy-menu summon setup.thor.screens"
+    },
+    {
+      "id": "thor.rgb",
+      "type": "command",
+      "exec": "thor-menu bar-lights",
+      "interval": 10,
+      "tooltip": "Stick lights | click: Stick Lights menu",
+      "onClick": "omarchy-menu summon setup.thor.lights",
+      "onRightClick": "omarchy-menu summon setup.thor"
+    },
+    {
+      "id": "thor.thermal",
+      "type": "command",
+      "exec": "thor-fan bar",
+      "interval": 5,
+      "tooltip": "CPU temperature / fan | click: AYN Thor menu, right-click: Fan",
+      "onClick": "omarchy-menu summon setup.thor",
+      "onRightClick": "omarchy-menu summon setup.thor.fan"
+    }
+  ],
+  "legacy": [
+    {
+      "id": "thor.osk",
+      "type": "command",
+      "exec": "/usr/local/bin/thor-osk bar",
+      "interval": 2,
+      "tooltip": "On-screen keyboard (tap to show/hide)",
+      "onClick": "/usr/local/bin/thor-osk toggle"
+    },
+    {
+      "id": "thor.thermal",
+      "type": "command",
+      "exec": "/usr/local/bin/thor-fan bar",
+      "interval": 5,
+      "tooltip": "CPU temperature / fan",
+      "onClick": "xdg-terminal-exec -- bash -c 'thor-fan; read'"
+    }
+  ]
+}

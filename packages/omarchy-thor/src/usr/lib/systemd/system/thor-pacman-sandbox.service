@@ -1,0 +1,10 @@
+[Unit]
+Description=AYN Thor: keep pacman usable without Landlock (DisableSandboxFilesystem)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thor-ctl pacman-sandbox
+
+[Install]
+WantedBy=multi-user.target

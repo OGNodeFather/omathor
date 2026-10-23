@@ -26,6 +26,14 @@ $C --set-str INITRAMFS_SOURCE "" --set-str LOCALVERSION "-thor-omarchy" --disabl
    --enable IKCONFIG --enable IKCONFIG_PROC --enable RD_ZSTD --enable RD_GZIP --enable EFI --enable EFI_STUB \
    --set-str DEFAULT_HOSTNAME "omarchy-thor" \
    --enable FW_LOADER_COMPRESS --enable FW_LOADER_COMPRESS_ZSTD --enable FW_LOADER_COMPRESS_XZ
+# UEFI boot (stock "UEFI" mode = AYN U-Boot -> \EFI\BOOT\BOOTAA64.EFI = our UKI, see docs/BOOT.md):
+# the Image must be an EFI-stub PE (systemd-stub runs it). Safety: the AYN U-Boot supports
+# capsule updates that it writes to the internal UFS (arch/arm/mach-snapdragon/capsule_update.c,
+# uefi_a), so Linux must never be able to stage a capsule: no capsule loader, no bootloader
+# control variables, and no Qualcomm QSEECOM uefisecapp (TrustZone-backed EFI variable store).
+$C --enable EFI --enable EFI_STUB --enable EFI_GENERIC_STUB \
+   --disable EFI_CAPSULE_LOADER --disable EFI_BOOTLOADER_CONTROL --disable EFI_TEST \
+   --disable QCOM_QSEECOM_UEFISECAPP
 # Arch linux-firmware ships *.zst files; without FW_LOADER_COMPRESS_ZSTD the kernel cannot load them
 # (drivers/base/firmware_loader/main.c tries "<name>.zst" only when CONFIG_FW_LOADER_COMPRESS_ZSTD=y).
 # Netfilter pieces needed by Omarchy's ufw (install/config/firewall.sh enables ufw; Arch iptables = iptables-nft):
@@ -35,12 +43,15 @@ for o in NFT_COMPAT NFT_CT NFT_LIMIT NFT_LOG NFT_REJECT NFT_NAT NFT_MASQ NFT_FIB
          IP_NF_FILTER IP_NF_TARGET_REJECT IP_NF_MANGLE IP_NF_NAT IP_NF_TARGET_MASQUERADE \
          IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_TARGET_REJECT IP6_NF_MANGLE IP6_NF_MATCH_IPV6HEADER IP6_NF_MATCH_RT; do
   $C --module "$o"; done
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" olddefconfig
+make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" olddefconfig
+for o in EFI_STUB EFI_GENERIC_STUB; do grep -qx "CONFIG_$o=y" "$OUT/.config" || { echo "CONFIG_$o is not y"; exit 1; }; done
+for o in EFI_CAPSULE_LOADER QCOM_QSEECOM_UEFISECAPP EFI_BOOTLOADER_CONTROL; do
+  ! grep -Eq "^CONFIG_$o=(y|m)" "$OUT/.config" || { echo "CONFIG_$o must be off"; exit 1; }; done
 DTBS=$(cd "$RK/linux/dts" && find qcom -maxdepth 1 -name 'qcs8550-*.dts' | sed 's/\.dts$/.dtb/' | sort | tr '\n' ' ')
 # DTC_FLAGS=-@ keeps __symbols__ in the DTBs, as Thorch build-thorch-kernel.sh:473 does (required by its ABL boot contract).
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" -j"$JOBS" DTC_FLAGS=-@ Image modules $DTBS
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" -s kernelrelease > "$OUT/KRELEASE"
+make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" -j"$JOBS" DTC_FLAGS=-@ Image modules $DTBS
+make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" -s kernelrelease > "$OUT/KRELEASE"
 rm -rf "$OUT/modules-stage"
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" INSTALL_MOD_PATH="$OUT/modules-stage" INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
+make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" INSTALL_MOD_PATH="$OUT/modules-stage" INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
 /usr/sbin/depmod -b "$OUT/modules-stage" "$(cat $OUT/KRELEASE)"
 echo "KERNEL BUILD OK $(cat $OUT/KRELEASE)"

@@ -1,4 +1,3 @@
-# Timestamped build milestones (CDT, America/Chicago) from the 2026-10-23 build, kept as history.
 2026-10-23 02:57:10 CDT phase2 start: SD image build
 2026-10-23 03:01:46 CDT downloaded+verified ROCKNIX SM8550 20261001 image (sha256 ok), linux-7.2, extra-firmware@88b363e6
 2026-10-23 03:06:08 CDT kernel build started (linux-7.2 + ROCKNIX 20261001 patches 7.2/mainline/SM8550 all applied; sha256 linux-7.2 OK, extra-firmware OK)
@@ -6,7 +5,7 @@
 2026-10-23 03:14:45 CDT kernel built: 7.2.0-thor-omarchy+ Image + qcs8550 DTBs + modules (RSInput/HTR3212/ft5x06/panels built-in; ath12k, btqca, hci_uart modules)
 2026-10-23 03:21:49 CDT kernel rebuilt (--reconfig): +FW_LOADER_COMPRESS_ZSTD/XZ (Arch linux-firmware is .zst) +netfilter modules for Omarchy ufw
 2026-10-23 03:28:35 CDT pacman: Omarchy package set installed in qemu chroot (omarchy 4.0.6-1, hyprland 0.56.2-7, linux-firmware-qcom 20260916-1), PACMAN EXIT 0
-2026-10-23 03:32:53 CDT steering: deliver single .img.xz (Etcher/macOS) + .sha256 in out/
+2026-10-23 03:32:53 CDT steering: deliver single .img.xz (Etcher/macOS) + .sha256 in /workspace/out/thor-omarchy/
 2026-10-23 03:32:59 CDT switched omarchy channel to rc (stable 4.0.6 has no aarch64 support; quattro ARM code = 4.5.0rc1): omarchy/omarchy-settings 4.5.0rc1-1 + vulkan-freedreno installed
 2026-10-23 04:09 CDT  fan: shipped DTB pwm-fan node has NO kernel cooling-maps (no phandle; trips "fan" unreferenced) -> userspace thor-fancontrol (Thorch 82e7472 / ROCKNIX) required
 2026-10-23 04:09 CDT  Thorch ports in overlay+rootfs: thor-fancontrol (manual override, 85C guard, safe exit; fake-sysfs tested), thor-hw-defaults, thor-rgb(+battery,+poweroff), thor-backlight, thor-debug-report, GPcal (2077e7af, savepath /etc/thor/gpcal.sh), NOTICE
@@ -17,10 +16,17 @@
 2026-10-23 04:09 CDT  emulators: retroarch 1.22.2-5, libretro-core-info, ppsspp 1.20.4-4, mgba-qt 0.10.5-5 (ALARM extra)
 2026-10-23 04:24:23 CDT finalize: added /boot/KERNEL (ROCKNIX/Thorch ABL layout) via mkabl-kernel (byte-identical to AOSP mkbootimg), DTBs rebuilt with -@, mkinitcpio post hook, NOTICE fixed, rootfs cleanup done (thorbuild removed, pacman cache cleared, gnupg removed for first-boot keyring, machine-id emptied)
 2026-10-23 04:32:18 CDT image re-assembled after adding ROCKNIX Thor ALSA UCM (0005_Add-AYN-Thor.patch) + pacman DisableSandboxFilesystem (no Landlock in kernel, per Thorch): 13953418240 bytes, e2fsck clean
-2026-10-23 04:35:02 CDT verified + delivered UNCOMPRESSED (user decision, xz dropped): out/thor-omarchy-20261023.img (13953418240 bytes) + .sha256 (20e84811b00262f4...); GPT verify ok, fsck.fat clean, e2fsck clean, /KERNEL = Image+initramfs, 14 DTBs (1 AYN Thor)
-2026-10-23 04:36:00 CDT BUILD.md written (BUILD.md (now docs/BUILD-NOTES.md), copy in out/)
+2026-10-23 04:35:02 CDT verified + delivered UNCOMPRESSED (user decision, xz dropped): /workspace/out/thor-omarchy/thor-omarchy-20261023.img (13953418240 bytes) + .sha256 (20e84811b00262f4...); GPT verify ok, fsck.fat clean, e2fsck clean, /KERNEL = Image+initramfs, 14 DTBs (1 AYN Thor)
+2026-10-23 04:36:00 CDT BUILD.md written (/workspace/ayn-thor/BUILD.md, copy in out/)
 Fri Oct 23 04:42:10 CDT 2026 xz started
 Fri Oct 23 04:42:11 CDT 2026 xz aborted; plan changed to temp-host upload of raw img
 2026-10-23 04:56:32 CDT image b: finalize-rootfs-4 (wvkbd) started
 2026-10-23 04:58:53 CDT image b: finalize-rootfs-4 done: wvkbd 0.20-1 built from AUR @97e8557 as non-root (sha512 Passed), thor-osk + bar button + SUPER+SHIFT+K + launcher entry, firstboot password prompt auto-opens OSK, selftest check, NOTICE; scdoc/keyring/thorbuild/cache removed, machine-id empty
-2026-10-23 05:02:11 CDT image b delivered: out/thor-omarchy-20261023b.img (13954466816 bytes) + .sha256 (f74751f09b543b84...); sgdisk -v no problems, fsck.fat clean, e2fsck clean, /KERNEL ANDROID! = rootfs copy (14 DTBs), machine-id empty, wvkbd 0.20-1 + thor-osk in image; BUILD.md section 3a; original 20261023.img untouched
+2026-10-23 05:02:11 CDT image b delivered: /workspace/out/thor-omarchy/thor-omarchy-20261023b.img (13954466816 bytes) + .sha256 (f74751f09b543b84...); sgdisk -v no problems, fsck.fat clean, e2fsck clean, /KERNEL ANDROID! = rootfs copy (14 DTBs), machine-id empty, wvkbd 0.20-1 + thor-osk in image; BUILD.md section 3a; original 20261023.img untouched
+2026-10-23 05:50 CDT image c: omarchy-thor + thor-extra-firmware 2026.10.23-1 built (makepkg, non-root) and installed in the rootfs with finalize-rootfs-5.sh; checks passed (pacman -Qkk clean for omarchy-thor, thor-extra-firmware, linux-firmware-atheros/-qcom, omarchy-settings; visudo -c; sudo allow/deny matrix; MenuModel.js test 405+53 items; selftest integration all OK; sync idempotent)
+2026-10-23 05:57 CDT image c assembly started, then the box was replaced: build/ (rootfs, kernel, dl, scripts, logs) and /workspace/out/thor-omarchy/ (images a, b and sha256 files) are gone; packages/omarchy-thor and the docs survived. Image c NOT produced.
+2026-10-23 06:00 CDT re-applied thor-selftest user fix (U=${SUDO_USER:-$(id -un)}), source tarball regenerated (sha256 2cf07647...), finalize-rootfs-5.sh + fix-mtree-meta.py recreated in build/scripts
+2026-10-23 06:30:13 CDT image c (UEFI boot) rebuild started: installing host tools
+2026-10-23 06:35:07 CDT image c: downloads done and verified (linux-7.2 160,068,116 B; ALARM rootfs 829,367,415 B pinned sha256 + good sig; extra-firmware 154,120,002 B; GPcal 96,781,511 B; ROCKNIX SM8550 tree @c445081a); kernel build started (EFI capsule loader/QSEECOM uefisecapp off)
+2026-10-23 06:44 CDT kernel build 1 compiled Image+modules but died at kernelrelease (script edited mid-run: KCROSS unbound); config verified (EFI_STUB/GENERIC_STUB=y, CAPSULE_LOADER/UEFISECAPP/BOOTLOADER_CONTROL/EFI_TEST off); re-running build-kernel.sh --reconfig (incremental). Repo: build-mac.sh (Multipass), install-host-deps.sh, qemu-uki-test.sh, docs/BOOT.md, README/FLASHING/BUILD-NOTES/NOTICE/kernel+packages README updated for UEFI boot; ayn-thor/BUILD.md corrected; package synced back to ayn-thor/packages/omarchy-thor.
+2026-10-23 06:44 CDT KERNEL BUILD OK 7.2.0-thor-omarchy+ (Image is an EFI-stub PE, Thor DTB built).

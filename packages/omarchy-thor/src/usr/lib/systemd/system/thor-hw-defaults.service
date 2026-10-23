@@ -1,0 +1,12 @@
+[Unit]
+Description=Thor (from Thorch): apply boot-time hardware defaults
+After=systemd-udevd.service
+ConditionPathExistsGlob=/sys/devices/system/cpu/cpufreq/policy*
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/thor/hardware.conf
+ExecStart=/usr/bin/thor-hw-defaults apply
+
+[Install]
+WantedBy=multi-user.target

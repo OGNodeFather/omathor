@@ -1,0 +1,17 @@
+post_install() {
+  /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
+  cat <<'MSG'
+==> omarchy-thor: the Setup > AYN Thor menu, Thor bar widgets and per-screen
+    brightness keys are added per user at the next login (post-boot hook), or now:
+      omarchy-thor-sync
+    Users in group "thor" change fan and stick lights without sudo:
+      sudo gpasswd -a "$USER" thor   (then log in again)
+MSG
+}
+post_upgrade() {
+  /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
+  echo "==> omarchy-thor: run omarchy-thor-sync (or log in again) to refresh your Thor menu and widgets."
+}
+pre_remove() {
+  echo "==> omarchy-thor: run 'omarchy-thor-sync --remove --force' as each user BEFORE removing to drop the menu block, widgets and Hypr blocks (the menu rows hide themselves once thor-ctl is gone)."
+}

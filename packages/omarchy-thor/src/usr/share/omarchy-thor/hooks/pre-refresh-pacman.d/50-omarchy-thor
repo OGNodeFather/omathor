@@ -1,0 +1,10 @@
+# omarchy-thor: managed (omarchy-thor-sync refreshes this file; delete this line to keep your own version)
+# omarchy-refresh-pacman (also behind "omarchy channel set") has just copied
+# Omarchy's template over /etc/pacman.conf. The Thor kernel has no Landlock, so
+# put "DisableSandboxFilesystem" back before the upgrade runs, or every pacman
+# download fails. thor-ctl does nothing when Landlock is available. Allowed
+# without a password by /etc/sudoers.d/50-thor-ctl; the hook runs behind
+# Omarchy's sudo-no-update wrapper, which is fine for a NOPASSWD rule.
+if [[ -x /usr/bin/thor-ctl ]]; then
+  sudo -n /usr/bin/thor-ctl pacman-sandbox
+fi

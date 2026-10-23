@@ -1,0 +1,14 @@
+[Unit]
+Description=Thor (from Thorch): update RGB LEDs from battery status
+After=systemd-udevd.service thor-rgb.service
+ConditionPathExists=/sys/class/leds
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/thor-rgb is-mode battery
+ExecStart=/usr/bin/thor-rgb battery --loop
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

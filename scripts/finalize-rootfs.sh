@@ -16,24 +16,9 @@ install -m644 $K/arch/arm64/boot/Image "$R/boot/Image"
 install -m644 $K/arch/arm64/boot/dts/qcom/qcs8550-ayn-*.dtb "$R/boot/dtbs/qcom/"
 cp $K/.config "$R/boot/config-$KVER"
 
-# 2. ROCKNIX extra-firmware (exactly what ROCKNIX's package.mk installs for SM8550)
-T=$(mktemp -d); tar -xzf $B/dl/extra-firmware-88b363e6.tar.gz -C "$T"
-cp -a "$T"/extra-firmware-*/SM8550/. "$R/usr/lib/firmware/"
-chown -R root:root "$R/usr/lib/firmware"
-mkdir -p "$R/usr/share/licenses/thor-extra-firmware"
-cat > "$R/usr/share/licenses/thor-extra-firmware/README" <<'EOF'
-Files under /usr/lib/firmware/{ath12k/WCN7850/hw2.0/*.bin (plain, non-.zst),
-qcom/sm8550/AYN-*-tplg.bin, qcom/sm8550/SM8550-APS-tplg.bin, qcom/sm8550/ayn/**,
-qcom/sm8550/ayaneo/**, qcom/vpu/vpu30_p4.mbn, renesas_usb_fw.mem} come from
-https://github.com/ROCKNIX/extra-firmware at commit
-88b363e67d4f730feb2c3124724d26dfaa88ce76 (directory SM8550/), installed exactly
-as ROCKNIX's projects/ROCKNIX/packages/linux-firmware/extra-firmware/package.mk
-does ("cp -a SM8550/*"). ROCKNIX declares PKG_LICENSE="proprietary": these are
-redistributed vendor (Qualcomm/AYN) binaries with no separate license text in
-that repository. All other firmware comes from Arch Linux ARM's linux-firmware
-packages, whose licenses are in /usr/share/licenses/linux-firmware*.
-EOF
-rm -rf "$T"
+# 2. ROCKNIX extra-firmware: installed by the thor-extra-firmware package in
+#    finalize-rootfs-5.sh (packages/omarchy-thor), which keeps Arch's linux-firmware
+#    files intact and puts ROCKNIX's differing copies under /usr/lib/firmware/updates/.
 
 # 3. overlay (configs, scripts, services)
 tar -C $OVERLAY --owner=0 --group=0 -c . | tar -C "$R" -x --no-overwrite-dir  # root-owned; keep existing dir metadata

@@ -18,6 +18,11 @@ JOBS=${JOBS:-$(nproc)}
 OVERLAY=$OMATHOR_REPO/overlay
 SCRIPTS=$OMATHOR_REPO/scripts
 B=$OMATHOR_WORK
+# Host architecture. On an aarch64 host (e.g. the Multipass VM from build-mac.sh on an
+# Apple Silicon Mac) the kernel is compiled natively and the rootfs chroot runs natively;
+# on x86_64 the kernel is cross-compiled and the chroot needs qemu-user-static + binfmt.
+HOST_ARCH=$(uname -m)
+if [[ $HOST_ARCH == aarch64 || $HOST_ARCH == arm64 ]]; then KCROSS=${KCROSS-}; else KCROSS=${KCROSS-aarch64-linux-gnu-}; fi
 # Pinned upstream inputs (versions, commits, URLs, sha256)
 # shellcheck source=../../manifest/upstream.env
 source "$OMATHOR_REPO/manifest/upstream.env"

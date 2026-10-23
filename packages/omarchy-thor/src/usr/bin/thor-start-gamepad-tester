@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# From Thorch thorch-start-gamepad-tester @82e7472 (GPL-2.0-or-later); renamed.
+set -euo pipefail
+tester="/usr/share/thor/gamepad-tester/index.html"
+if [[ ! -f "${tester}" ]]; then
+  echo "Gamepad tester page is missing: ${tester}" >&2
+  exit 1
+fi
+exec xdg-open "${tester}"

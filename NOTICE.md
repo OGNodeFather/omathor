@@ -27,10 +27,9 @@ This file covers the **source repository**. The notice installed into the image 
 | `usr/share/alsa/ucm2/AYN/Thor/*`, `usr/share/alsa/ucm2/conf.d/sm8550/*` (symlinks), `usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch` | ROCKNIX `packages/audio/alsa-ucm-conf/patches/SM8550/0005_Add-AYN-Thor.patch` (the file is identical at tag 20261001 and at @8b70f693) | BSD-3-Clause (alsa-ucm-conf) |
 | `scripts/patch-gpcal-savepath.py` | ours; it embeds a 5-line excerpt of GPcal `GPcal.py` to find and replace | ours GPL-2.0-or-later; the excerpt is GPcal's, MIT |
 
-**Our own `thor-*` files:**
+**Our own `thor-*` files** (overlay; most are now shipped by the `omarchy-thor` package under `/usr/bin` and `/usr/lib/thor`, see `packages/omarchy-thor/`, including the UEFI tool `mkuki` and the mkinitcpio post hook `thor-uki`):
 * `usr/local/bin/thor-{selftest,fan,remap,osk,firstboot-password}`
-* `usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,mkabl-kernel,pacman-sandbox,placeholder-guard,firewall-firstboot}`
-* `etc/initcpio/post/thor-abl-kernel`
+* `usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,pacman-sandbox,placeholder-guard,firewall-firstboot}`
 * `usr/lib/udev/rules.d/10-thor-ufs-readonly.rules` and `90-thor-fan.rules`
 * `etc/udev/hwdb.d/61-thor-ft5x06.hwdb`
 * the remaining units, presets and config files under `etc/` and `usr/lib/`

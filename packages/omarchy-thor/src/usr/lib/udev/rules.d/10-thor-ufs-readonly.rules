@@ -1,0 +1,20 @@
+# AYN Thor image - PROTECT INTERNAL STORAGE (project rule: never write internal storage).
+# The Thor's UFS (DT ufshc@1d84000, compatible qcom,sm8550-ufshc; SCSI_UFS_QCOM=y)
+# holds Android. Its LUNs appear as SCSI disks sdX under
+#   /sys/devices/platform/soc@0/1d84000.ufshc/host*/target*/*/block/sdX[N]
+# Matched by controller path / driver, never by sdX name. Every such disk and
+# partition is set read-only in the kernel (BLKROSET via blockdev --setro), hidden
+# from udisks (no automount, not shown in file managers) and not activated by systemd.
+ACTION!="add|change", GOTO="thor_ufs_end"
+SUBSYSTEM!="block", GOTO="thor_ufs_end"
+DEVPATH=="*/1d84000.ufshc/*", GOTO="thor_ufs_ro"
+DRIVERS=="ufshcd-qcom", GOTO="thor_ufs_ro"
+GOTO="thor_ufs_end"
+LABEL="thor_ufs_ro"
+ENV{THOR_INTERNAL_UFS}="1"
+ENV{UDISKS_IGNORE}="1"
+ENV{UDISKS_AUTO}="0"
+ENV{UDISKS_SYSTEM}="1"
+ENV{SYSTEMD_READY}="0"
+RUN+="/usr/bin/blockdev --setro $devnode"
+LABEL="thor_ufs_end"

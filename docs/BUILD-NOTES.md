@@ -1,5 +1,11 @@
 # AYN Thor Max: Omarchy (Arch Linux ARM) microSD image: build notes for images a and b (2026-10-23)
 
+> **Historical (images a and b).** These images used the ROCKNIX-style `/KERNEL` on a FAT
+> partition labelled `ROCKNIX`. **The stock AYN ABL does not read `/KERNEL`**: that path only
+> exists in ROCKNIX-ABL, a replacement bootloader, so images a/b return to the fastboot menu on
+> a stock Thor. From image c the card boots through the stock **UEFI** boot mode (AYN U-Boot ->
+> `\EFI\BOOT\BOOTAA64.EFI`, our UKI). Current boot design: `BOOT.md`; flashing: `FLASHING.md`.
+
 > Copied from the build log of the 2026-10-23 images. Script paths: `build/scripts/X` is now `scripts/X`, `build/overlay` is `overlay/`, `build/...` work files are in `$OMATHOR_WORK` (see the top-level README).
 
 **Output:** `thor-omarchy-20261023.img` is 13,953,418,240 bytes and uncompressed. Its SHA-256 is `20e84811b00262f4e12e97c472ac9dfed6faff2c66f44f5167f4564fcf7e448a` (also in `thor-omarchy-20261023.img.sha256`).
@@ -21,7 +27,7 @@ Building and running it never flashes ABL/OpenABL and never writes internal UFS.
 1. Power off. Insert the microSD.
 2. Hold **Vol −** and press Power to enter the stock fastboot menu.
 3. Use Vol −/+ to select **Switch boot mode**, then press Power. Press Power again to boot. These steps are from the ROCKNIX wiki: https://rocknix.org/devices/ayn/thor-sm8550/.
-4. The stock ABL Linux mode loads `/KERNEL` from the FAT partition labelled `ROCKNIX` on the SD card.
+4. ~~The stock ABL Linux mode loads `/KERNEL` from the FAT partition labelled `ROCKNIX` on the SD card.~~ **Wrong**: the stock ABL never reads `/KERNEL` (only ROCKNIX-ABL does). Image c boots via the stock UEFI mode instead, see `BOOT.md`.
 5. To go back to Android, use **Switch boot mode** again or remove the card. Android and internal storage are untouched.
 
 ## 3. First boot

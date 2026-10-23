@@ -1,12 +1,26 @@
 # Packages
 
-No PKGBUILDs of our own yet.
+## `omarchy-thor/` (ours, GPL-2.0-or-later; split package `thor-extra-firmware`)
 
-* **Coming after image c:** `omarchy-thor`, a package with the Thor menu (Omarchy menu
-  extension), `thor-ctl` and the startup hooks. It is being built separately and will be
-  added here.
-* **AUR packages built during the image build** (recipes fetched at pinned commits by
-  `scripts/fetch-inputs.sh`, built as an unprivileged user inside the rootfs; `makepkg`
-  checks the upstream source hashes):
-  * `brave-bin` 1:1.98.60-1, aur.archlinux.org/brave-bin.git @ `64e71813ab58b33694d0a4b4b66fa65974f79fcf`
-  * `wvkbd` 0.20-1, aur.archlinux.org/wvkbd.git @ `97e855769a8f37f743c4854faf180b261a79c420`
+`PKGBUILD` builds two packages, installed into the rootfs by `scripts/finalize-rootfs-5.sh`:
+
+* **omarchy-thor**: Setup > AYN Thor menu inside Omarchy's menu, `thor-ctl` (privileged
+  helper + sudoers drop-in), `omarchy-thor-sync`, bar widgets, per-screen brightness,
+  fan daemon, stick RGB, GPcal, InputPlumber guard, growroot, selftest, and the UEFI boot
+  tool **`/usr/lib/thor/mkuki`** with the mkinitcpio post hook `thor-uki`, which rebuild
+  `/boot/EFI/BOOT/BOOTAA64.EFI` (the UKI) whenever the initramfs changes.
+* **thor-extra-firmware**: ROCKNIX extra-firmware @88b363e6 `SM8550/` (proprietary
+  Qualcomm/AYN blobs, fetched by `scripts/fetch-inputs.sh`, never committed); files that
+  linux-firmware also ships go to `/usr/lib/firmware/updates/` instead of overwriting.
+
+`src/` is the package payload. `make-source.sh` packs it into `omarchy-thor-<ver>.tar.gz`
+(git-ignored, reproducible) and updates the sha256 in `PKGBUILD`; `finalize-rootfs-5.sh`
+runs it for you.
+
+## AUR packages built during the image build
+
+Recipes fetched at pinned commits by `scripts/fetch-inputs.sh`, built as an unprivileged
+user inside the rootfs; `makepkg` checks the upstream source hashes:
+
+* `brave-bin` 1:1.98.60-1, aur.archlinux.org/brave-bin.git @ `64e71813ab58b33694d0a4b4b66fa65974f79fcf`
+* `wvkbd` 0.20-1, aur.archlinux.org/wvkbd.git @ `97e855769a8f37f743c4854faf180b261a79c420`

@@ -1,0 +1,12 @@
+[Unit]
+Description=Thor (from Thorch): write boot diagnostics to /boot
+After=systemd-udevd.service NetworkManager.service display-manager.service
+Wants=NetworkManager.service
+ConditionPathIsMountPoint=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thor-debug-report
+
+[Install]
+WantedBy=multi-user.target

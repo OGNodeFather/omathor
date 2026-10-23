@@ -1,0 +1,12 @@
+[Unit]
+Description=AYN Thor: fall back to raw gamepad devices if InputPlumber does not come up
+After=inputplumber.service
+Wants=inputplumber.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/thor/inputplumber-guard
+
+[Install]
+WantedBy=multi-user.target

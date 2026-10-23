@@ -2,8 +2,9 @@
 
 omathor builds a raw microSD image that runs **Omarchy 4.5 (Arch Linux ARM, Hyprland)**
 on the **AYN Thor** (Snapdragon 8 Gen 2 / SM8550, dual screen). It boots through the
-Thor's **stock** fastboot menu ("Switch boot mode"). Nothing on the device is unlocked
-or reflashed.
+Thor's **stock** fastboot menu ("Switch boot mode" -> **UEFI**), which starts AYN's own
+U-Boot, which loads `\EFI\BOOT\BOOTAA64.EFI` from the card (our unified kernel image).
+Nothing on the device is unlocked or reflashed. **Not yet booted on a Thor**, see Status.
 
 This repository holds **source only**: build scripts, the Thor overlay (tools, services,
 udev rules, configs), the kernel config, docs and a manifest of pinned upstream inputs.
@@ -14,48 +15,49 @@ scripts fetch them and check their hashes.
 
 ## Safety rules (non-negotiable)
 
-1. **SD card only.** Boot is the stock ABL's Linux mode: hold **Vol −** + Power, pick
-   **Switch boot mode**, press Power, then Power again. The ABL loads `/KERNEL` (an Android
-   boot image) from the FAT partition labelled `ROCKNIX` on the card.
+1. **SD card only.** Boot is the stock firmware's **UEFI** boot mode (older firmware:
+   "Loader"): hold **Vol −** + Power, pick **Switch boot mode**, press Power, then Power
+   again. AYN's U-Boot then runs `EFI/BOOT/BOOTAA64.EFI` from the card's FAT partition.
+   (Images a/b relied on a `/KERNEL` file that the stock ABL never reads. That path needs
+   the replacement ROCKNIX-ABL, so they don't boot on a stock Thor. Details: `docs/BOOT.md`.)
 2. **Never flash ABL / OpenABL** or any other bootloader, and never use fastboot `flash`.
 3. **Never write internal storage.** The image marks the internal UFS read-only and
    hidden (`overlay/usr/lib/udev/rules.d/10-thor-ufs-readonly.rules`, also in the
    initramfs). `growroot` refuses to run unless root is on the microSD (`mmc@8804000`).
-4. To get stock Android back, pull the card or use Switch boot mode again.
+4. **No EFI capsules, no EFI variable writes.** AYN's U-Boot flashes capsules from
+   `\EFI\UpdateCapsule\` to internal UFS, so the image never has that directory. The kernel
+   is built without `EFI_CAPSULE_LOADER`/`QCOM_QSEECOM_UEFISECAPP`, boots with
+   `efi=noruntime`, and has no fwupd. There is no systemd-boot either.
+5. To get stock Android back, pull the card or switch the boot mode back to Android.
 
 ## Status
 
-**Verified at build time:** GPT and filesystems are clean. The `/KERNEL` header, Image,
-initramfs and DTB set match the official ROCKNIX 20261001 `/KERNEL`. `mkabl-kernel`
-output is byte-identical to AOSP `mkbootimg`. Device-tree nodes, kernel modules and
-`udevadm verify` were checked. The fan controller passed a fake-sysfs test. growroot was
-tested on a scratch image.
+**Image c (current design): built and checked offline only.** Never booted on a Thor.
+* Checked at build time: GPT, ESP type, fixed PARTUUIDs, filesystems (fsck), UKI sections
+  (`.linux .initrd .dtb .cmdline .osrel .uname`, no `.dtbauto`), embedded DTB model
+  "AYN Thor" and byte-equal to the built DTB, `root=PARTUUID` of p2, no `EFI/UpdateCapsule`,
+  no fwupd. Optional: `scripts/qemu-uki-test.sh` boots the UKI under QEMU + edk2 as far as
+  the Linux EFI stub (not a Thor test; the real firmware is U-Boot).
+* **Unverified:** that the Thor's internal `loader` partition really holds AYN's U-Boot and
+  that it behaves like the public `ayn-sm8550` source; the display after U-Boot hands over
+  (`docs/BOOT.md`, "open risks"); boot-text rotation.
+* Images a/b also had the Thor tools tested offline (DT nodes, modules, `udevadm verify`,
+  fan controller on fake sysfs, growroot on a scratch image).
 
-**Not yet tested on hardware:**
-* boot through the stock ABL
-* DSI-1/DSI-2 connector order and touch orientation
-* InputPlumber virtual gamepad
-* the UFS sysfs path
-* fan rpm, RGB, backlight
-* Wi-Fi (ath12k), Bluetooth
-* audio (UCM)
-* DP alt mode
-* suspend (research only; `s2idle` is on the cmdline)
-* the on-screen keyboard (wvkbd) on the bottom screen
+**Not yet tested on hardware:** everything, including the DSI-1/DSI-2 order and touch
+orientation, InputPlumber virtual gamepad, the UFS sysfs path, fan rpm/RGB/backlight,
+Wi-Fi (ath12k), Bluetooth, audio (UCM), DP alt mode, suspend (`s2idle`), and the
+on-screen keyboard on the bottom screen.
 
-See `docs/BUILD-NOTES.md` sections 8 and 9.
-
-**Pending (not in this snapshot):** the **Thor menu** in Omarchy's own menu (fan, LEDs
-and other Thor settings), `thor-ctl`, the `omarchy-thor` package and the three related
-fixes ("image c"). They were still being built when this snapshot was taken
-(2026-10-23, ~05:20 CDT) and will be added under `packages/omarchy-thor/`, `overlay/`
-and `scripts/`. The snapshot matches **image b**: image a plus the wvkbd on-screen
-keyboard.
+Included: the **omarchy-thor** package (Setup > AYN Thor menu in Omarchy, `thor-ctl`, fan,
+RGB, brightness, GPcal, selftest, `mkuki`) and **thor-extra-firmware**, both built from
+`packages/omarchy-thor/`.
 
 ## Layout
 
 ```
 README.md            this file
+build-mac.sh         one-command build on a Mac (Multipass Ubuntu VM)
 LICENSE              GPL-2.0 text (see "License")
 NOTICE.md            provenance + licenses of ported files and fetched inputs
 manifest/
@@ -67,15 +69,20 @@ scripts/
   fetch-inputs.sh    download + verify all inputs (non-root)
   build-kernel.sh    Linux 7.2 + ROCKNIX SM8550 patches, cross-compiled (non-root)
   bootstrap-rootfs.sh  ALARM rootfs + Omarchy packages (root; RECONSTRUCTED, see below)
-  finalize-rootfs.sh, -2, -3, -4   Thor setup in a qemu chroot (root); -4 = on-screen keyboard
-  assemble-image.sh  /KERNEL, FAT "ROCKNIX" + ext4, GPT image (root)
+  finalize-rootfs.sh, -2, -3, -4   Thor setup in the arm64 chroot (root); -4 = on-screen keyboard
+  finalize-rootfs-5.sh  builds + installs the omarchy-thor / thor-extra-firmware packages
+  assemble-image.sh  cmdline, UKI (BOOTAA64.EFI), ESP FAT + ext4, GPT image, checks (root)
   build-all.sh       runs everything in order
+  install-host-deps.sh  apt packages for a Debian/Ubuntu build host (x86_64 or arm64)
+  qemu-uki-test.sh   optional QEMU/edk2 smoke test of the UKI
+  fix-mtree-meta.py  helper used by finalize-rootfs-5.sh
   patch-gpcal-savepath.py
 overlay/             files copied into the rootfs (thor-fan, thor-rgb, thor-osk, thor-remap,
                      InputPlumber profile, systemd units, udev rules, hooks, Hyprland thor.lua ...)
 kernel/              README (config changes; no own patches) + full resolved .config
-packages/            README (AUR pins; omarchy-thor coming)
+packages/            omarchy-thor/ PKGBUILD + src (our package) and README (AUR pins)
 docs/
+  BOOT.md            how image c boots (stock UEFI mode, U-Boot, UKI), safety, open risks
   BUILD-NOTES.md     detailed notes for images a/b (layout, first boot, what is in it)
   FLASHING.md        flash with Etcher on macOS + boot steps
   PROGRESS.log       timestamped build history
@@ -84,15 +91,44 @@ docs/
 
 ## Building
 
-**Host:** an x86_64 Linux machine (built on Debian 13) with about 25 GB free. It needs:
-`gcc-aarch64-linux-gnu`, `make`, `bc`, `flex`, `bison`, `libssl-dev`, `libelf-dev`,
-`device-tree-compiler`, `qemu-user-static` with binfmt, `arch-install-scripts`
-(`arch-chroot`), `libarchive-tools` (`bsdtar`), `mtools`, `dosfstools`, `e2fsprogs`,
-`fdisk` (`sfdisk`), `rsync`, `git`, `curl`, `gpg` and `python3`. The build cannot run
-on macOS; use a Linux VM or a Linux machine.
+### On a Mac (primary path): `./build-mac.sh` with Multipass
+
+**UNTESTED on a real Mac.** It was written and syntax-checked on Linux; the Linux build
+it drives was developed on x86_64 Debian 13.
 
 ```sh
-export OMATHOR_WORK=$PWD/work      # default; ~20 GB of downloads/trees/rootfs
+brew install --cask multipass      # Canonical's Ubuntu VM manager
+./build-mac.sh                     # ~1.5-2.5 h on Apple Silicon (estimate), image -> ./out/
+```
+
+What it does: launches an **arm64 Ubuntu 24.04** VM
+(`multipass launch 24.04 --name omathor-build --cpus <cores-2> --memory 8G --disk 64G`),
+copies the repo onto the VM's own disk, and installs the build dependencies
+(`scripts/install-host-deps.sh`). It then runs `scripts/build-all.sh` **natively** (arm64
+kernel compile and arm64 chroot, no cross compiler and no qemu-user) as a background systemd
+unit, prints progress every minute (`caffeinate` keeps the Mac awake), and finally copies
+the `.img` + `.sha256` back to `./out/` with `multipass transfer` and verifies the sum.
+
+* Needs ~70 GB free on the Mac: the VM disk grows to ~55-60 GB, plus the 13 GB image copy.
+  Override with `CPUS=`, `MEM=`, `DISK=`, `NAME=`, `VM=`.
+* Disconnected or closed the terminal? Run `./build-mac.sh` again: it re-attaches to a
+  running build. `./build-mac.sh --fetch` only copies a finished image back.
+  `./build-mac.sh --delete` removes the VM.
+* Retry after a failure: `multipass exec omathor-build -- sudo rm -rf /home/ubuntu/work/rootfs`,
+  then `./build-mac.sh` (downloads and the kernel are reused).
+* Time estimate (not measured on a Mac): downloads ~5-10 min, kernel ~15-30 min, rootfs +
+  Omarchy packages + AUR builds ~45-90 min (network-bound), image ~10 min, copy-back ~5 min.
+* Loop devices are not needed: filesystems are built from directories (`mkfs.ext4 -d`,
+  mtools) and the GPT is written into a file (`sfdisk`).
+
+### On Linux
+
+**Host:** Debian 13 / Ubuntu 24.04, x86_64 (cross-compile + qemu-user chroot) or arm64
+(native), with ~60 GB free. `sudo bash scripts/install-host-deps.sh` installs everything.
+On x86_64 that includes `gcc-aarch64-linux-gnu` and `qemu-user-static` with binfmt.
+
+```sh
+export OMATHOR_WORK=$PWD/work      # default; downloads/trees/rootfs/image scratch
 export OMATHOR_OUT=$PWD/out        # default; finished image goes here
 bash scripts/fetch-inputs.sh       # as your user
 bash scripts/build-kernel.sh       # as your user
@@ -100,9 +136,11 @@ sudo -E OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP=1 bash scripts/bootstrap-rootfs.sh
 sudo -E bash scripts/finalize-rootfs.sh
 sudo -E bash scripts/finalize-rootfs-2.sh
 sudo -E bash scripts/finalize-rootfs-3.sh
-sudo -E bash scripts/finalize-rootfs-4.sh     # on-screen keyboard (image b)
+sudo -E bash scripts/finalize-rootfs-4.sh     # on-screen keyboard
+sudo -E bash scripts/finalize-rootfs-5.sh     # omarchy-thor + thor-extra-firmware packages
 sudo -E NAME=thor-omarchy-$(date +%Y%m%d) bash scripts/assemble-image.sh
 # or all of it:  sudo -E OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP=1 bash scripts/build-all.sh
+bash scripts/qemu-uki-test.sh out/<name>.img   # optional
 ```
 
 **Environment variables:**
@@ -120,10 +158,13 @@ sudo -E NAME=thor-omarchy-$(date +%Y%m%d) bash scripts/assemble-image.sh
 | `ALARM_ALLOW_NEW` | `0` | accept a newer Arch Linux ARM rootfs than the pinned one |
 | `OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP` | `0` | required to run the reconstructed bootstrap step |
 
-The image is raw and uncompressed (about 13 GB, fits a 16 GB+ card; 32 GB intended). On
+The image is raw and uncompressed (about 13 GB: 1 GiB ESP + ext4 root; fits a 16 GB+ card,
+32 GB intended). On
 first boot it grows to fill the card. First login: user `omarchy` with the **placeholder**
 password `omarchy`. You are asked to change it right away, and autologin is removed
 after the change.
+
+Flashing and booting: `docs/FLASHING.md`.
 
 ## Reproducibility: what is and isn't pinned
 

@@ -1,0 +1,18 @@
+Files in this package (pacman -Ql thor-extra-firmware) come from
+https://github.com/ROCKNIX/extra-firmware at commit
+88b363e67d4f730feb2c3124724d26dfaa88ce76, directory SM8550/, the set ROCKNIX
+installs for its SM8550 devices (projects/ROCKNIX/packages/linux-firmware/
+extra-firmware/package.mk: "cp -a SM8550/*").
+
+Unlike ROCKNIX, five files whose names Arch Linux ARM's linux-firmware-atheros
+and linux-firmware-qcom also ship are installed under /usr/lib/firmware/updates/
+instead of overwriting those packages' files:
+  ath12k/WCN7850/hw2.0/{amss,board-2,m3,regdb}.bin, qcom/vpu/vpu30_p4.mbn
+The kernel looks in /usr/lib/firmware/updates/ first, so the Thor loads the same
+(ROCKNIX) blobs as before, and pacman -Qkk stays clean for linux-firmware.
+Remove a file from updates/ to fall back to the linux-firmware version.
+
+ROCKNIX declares PKG_LICENSE="proprietary": these are redistributed vendor
+(Qualcomm/AYN) binaries with no separate license text in that repository. All
+other firmware comes from Arch Linux ARM's linux-firmware packages, whose
+licenses are in /usr/share/licenses/linux-firmware*.

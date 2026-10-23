@@ -142,6 +142,7 @@ starship
 superwhisper-bin
 sushi
 system-config-printer
+systemd-ukify
 tesseract
 tesseract-data-eng
 tldr

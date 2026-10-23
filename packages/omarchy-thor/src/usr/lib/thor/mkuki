@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# thor-omarchy: build the Unified Kernel Image that the AYN Thor boots in the
+# stock fastboot menu's "UEFI" boot mode, and install it as the removable-media
+# default \EFI\BOOT\BOOTAA64.EFI on the microSD's FAT/ESP partition (/boot).
+#
+# Boot chain (no ABL/loader flashing, see docs/BOOT.md in the omathor repo):
+#   stock ABL -> AYN U-Boot 2025.01 in the "loader" partition (bootcmd = bootefi bootmgr)
+#   -> auto-generated removable-media boot option -> \EFI\BOOT\BOOTAA64.EFI (this UKI)
+#   -> systemd-stub: installs the THOR device tree from the .dtb section (U-Boot's own
+#      DT is the Odin 2 one), the initrd (LoadFile2) and .cmdline -> Linux EFI stub.
+# The UKI has a fixed .dtb (never .dtbauto: the firmware DT claims "ayn,odin2", so
+# automatic matching would pick the wrong board) and no addons.
+#
+# Writes only /boot/EFI/BOOT/BOOTAA64.EFI(.new) and /boot/EFI/thor/BOOTAA64.EFI.previous,
+# and refuses unless /boot is on the microSD (sdhci 8804000.mmc), never on internal UFS.
+set -euo pipefail
+BOOT=${THOR_BOOT:-/boot}
+KIMG=${THOR_KERNEL:-$BOOT/Image}
+INITRD=${THOR_INITRD:-$BOOT/initramfs-thor.img}
+DTB=${THOR_DTB:-$BOOT/dtbs/qcom/qcs8550-ayn-thor.dtb}
+CMDLINE_FILE=${THOR_CMDLINE_FILE:-/etc/thor/kernel-cmdline}
+STUB=${THOR_STUB:-/usr/lib/systemd/boot/efi/linuxaa64.efi.stub}
+OUT=$BOOT/EFI/BOOT/BOOTAA64.EFI
+die() { echo "mkuki: $*" >&2; exit 1; }
+
+# Where /boot lives. At image build time (chroot, /boot not mounted) the caller sets
+# THOR_UKI_BUILD=1; on the device /boot must be the SD card's FAT partition.
+if [[ ${THOR_UKI_BUILD:-0} != 1 ]]; then
+  src=$(findmnt -no SOURCE --target "$BOOT" 2>/dev/null || true)
+  [[ $(findmnt -no TARGET --target "$BOOT" 2>/dev/null) == "$BOOT" ]] || die "$BOOT is not mounted (refusing to write the UKI into the root filesystem)"
+  dev=$(lsblk -dno PKNAME "$src" 2>/dev/null || true)
+  sys=$(readlink -f "/sys/class/block/$dev" 2>/dev/null || true)
+  [[ $sys == */8804000.mmc/* && $sys != *ufshc* ]] || die "$BOOT ($src, $sys) is not on the microSD controller 8804000.mmc; refusing"
+fi
+
+for f in "$KIMG" "$INITRD" "$DTB" "$CMDLINE_FILE" "$STUB"; do [[ -s $f ]] || die "missing $f"; done
+command -v ukify >/dev/null || die "ukify not found (pacman -S systemd-ukify)"
+[[ $(head -c2 "$KIMG") == MZ ]] || die "$KIMG is not an EFI-stub (PE) kernel"
+grep -aq 'AYN Thor' "$DTB" || die "$DTB is not the AYN Thor device tree"
+cmdline=$(tr -s ' \n' '  ' <"$CMDLINE_FILE" | sed 's/ *$//')
+[[ $cmdline == *root=PARTUUID=* ]] || die "$CMDLINE_FILE has no root=PARTUUID="
+kver=$(sed -n 's/^ALL_kver="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/mkinitcpio.d/thor.preset 2>/dev/null || true)
+
+install -d "$BOOT/EFI/BOOT" "$BOOT/EFI/thor"
+tmp=$OUT.new; rm -f "$tmp"
+ukify build --linux="$KIMG" --initrd="$INITRD" --devicetree="$DTB" \
+  --cmdline="$cmdline" --stub="$STUB" --os-release=@/etc/os-release \
+  ${kver:+--uname="$kver"} --output="$tmp" >/dev/null
+# sanity: the sections systemd-stub needs are present, no .dtbauto
+secs=$(ukify inspect "$tmp" 2>/dev/null | sed -n 's/^\(\.[a-z0-9]*\):.*/\1/p' | tr '\n' ' ')
+for s in .linux .initrd .dtb .cmdline; do [[ " $secs " == *" $s "* ]] || { rm -f "$tmp"; die "UKI lacks $s (sections: $secs)"; }; done
+[[ " $secs " != *" .dtbauto "* ]] || { rm -f "$tmp"; die "UKI must not carry .dtbauto"; }
+[[ -f $OUT ]] && cp -f "$OUT" "$BOOT/EFI/thor/BOOTAA64.EFI.previous"
+sync -f "$tmp" 2>/dev/null || sync
+mv -f "$tmp" "$OUT"
+# The AYN U-Boot applies firmware capsules from \EFI\UpdateCapsule to INTERNAL storage
+# (uefi_a). Nothing on this card may ever stage one.
+rm -rf "$BOOT/EFI/UpdateCapsule" "$BOOT/EFI/updatecapsule"
+sync
+echo "mkuki: $OUT ($(stat -c %s "$OUT") bytes; sections: $secs)"

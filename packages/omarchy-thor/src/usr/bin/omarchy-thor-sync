@@ -1,0 +1,354 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# omarchy-thor-sync: bring the current user's Omarchy config up to date with
+# the omarchy-thor package (AYN Thor). Idempotent; safe to run any time.
+#   omarchy-thor-sync [--force] [--quiet] [--dry-run] [--remove]
+#     --force    run even when this is not an AYN Thor (image builds, chroots)
+#     --dry-run  report what would change, write nothing
+#     --remove   take the Thor menu block, bar widgets and Hypr blocks out again
+# What it touches (each part can be switched off with KEY=no in
+# ~/.config/omarchy-thor/sync.conf, keys: menu widgets hypr bindings hooks plugins):
+#   menu      ~/.config/omarchy/extensions/omarchy-menu.jsonc: the block between
+#             "// >>> omarchy-thor menu" and "// <<< omarchy-thor menu <<<"
+#             (copied from /usr/share/omarchy-thor/menu.jsonc). Entries you add
+#             after the block with the same id override it.
+#   widgets   ~/.config/omarchy/shell.json: thor.thermal, thor.rgb, thor.osk
+#             (added if missing; legacy image versions upgraded; yours kept)
+#   hypr      ~/.config/hypr/thor.lua (if missing) + require("hypr.thor") block
+#             in monitors.lua, legacy autostart path fix
+#   bindings  per-screen brightness keys + SUPER+SHIFT+K OSK in bindings.lua
+#   hooks     ~/.config/omarchy/hooks/{post-boot,pre-refresh-pacman}.d/50-omarchy-thor
+#   plugins   ~/.config/omarchy/plugins/<id> -> /usr/share/omarchy-thor/plugins/<id>
+#             (only plugins that ship a manifest.json; none in stage 1)
+# Backups of every file it changes: ~/.local/state/omarchy-thor/backup/
+set -uo pipefail
+SHARE=/usr/share/omarchy-thor
+CFG=$HOME/.config
+STATE=$HOME/.local/state/omarchy-thor
+force=0 quiet=0 dry=0 remove=0
+for a in "$@"; do
+  case $a in
+    --force) force=1 ;; --quiet) quiet=1 ;; --dry-run) dry=1 ;; --remove) remove=1 ;;
+    -h|--help) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "omarchy-thor-sync: unknown option $a" >&2; exit 2 ;;
+  esac
+done
+say() { (( quiet )) || echo "omarchy-thor-sync: $*"; }
+warn() { echo "omarchy-thor-sync: $*" >&2; }
+
+if (( ! force )) && ! omarchy-hw-match-device-tree ayn,thor >/dev/null 2>&1; then
+  say "not an AYN Thor, nothing to do (use --force to override)"; exit 0
+fi
+[[ -r $SHARE/menu.jsonc ]] || { warn "$SHARE missing (omarchy-thor not installed?)"; exit 1; }
+
+# One run at a time (post-boot hook + a manual run).
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/omarchy-thor-sync.$UID.lock" && flock -w 30 9 || { warn "busy"; exit 1; }
+
+enabled() {   # enabled KEY -> 0 unless sync.conf says KEY=no
+  local v
+  v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([A-Za-z0-9]*\).*/\1/p" "$CFG/omarchy-thor/sync.conf" 2>/dev/null | tail -n1)
+  [[ ${v,,} != no && ${v,,} != false && $v != 0 ]]
+}
+
+changed_menu=0 changed_shell=0 changed_hypr=0
+TMPS=()
+trap 'rm -f "${TMPS[@]}"' EXIT
+mktmp() { local t; t=$(mktemp "$(dirname "$1")/.omarchy-thor.XXXXXX") || return 1; TMPS+=("$t"); printf '%s' "$t"; }
+
+# commit TMP DST LABEL: replace DST with TMP (atomic rename, as omarchy-shell-config
+# does), keeping a backup. Sets COMMITTED=1 when something was (or would be) written.
+COMMITTED=0
+commit() {
+  local tmp=$1 dst=$2 label=$3
+  COMMITTED=0
+  if [[ -e $dst ]] && cmp -s "$tmp" "$dst"; then return 0; fi
+  if (( dry )); then
+    say "would update $label ($dst)"
+    (( quiet )) || diff -u "$dst" "$tmp" 2>/dev/null | sed 's/^/    /' | head -60
+    COMMITTED=1; return 0
+  fi
+  if [[ -e $dst ]]; then
+    mkdir -p "$STATE/backup" &&
+      cp -p -- "$dst" "$STATE/backup/${dst##*/}.$(date +%Y%m%d-%H%M%S)" || { warn "cannot back up $dst"; return 1; }
+    chmod --reference="$dst" "$tmp" 2>/dev/null || true
+  else
+    chmod 644 "$tmp"
+  fi
+  mv -f -- "$tmp" "$dst" || return 1
+  say "updated $label"; COMMITTED=1
+}
+
+# ---------------------------------------------------------------- menu
+sync_menu() {
+  local dst=$CFG/omarchy/extensions/omarchy-menu.jsonc tmp rc
+  mkdir -p "${dst%/*}"
+  [[ -e $dst ]] || { (( dry )) || printf '{\n}\n' >"$dst"; }
+  tmp=$(mktmp "$dst") || return 1
+  python3 - "$SHARE/menu.jsonc" "$dst" "$tmp" "$remove" <<'PY'
+import json, re, sys
+src, dst, out, remove = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
+BEGIN, END = "// >>> omarchy-thor menu", "// <<< omarchy-thor menu <<<"
+def strip(t):   # exact port of MenuModel.js stripJsonc()
+    t = re.sub(r"^\s*//[^\n]*(\n|$)", "", t, flags=re.M)
+    return re.sub(r",(\s*[}\]])", r"\1", t)
+def parse(t):
+    s = strip(t)
+    if not s.strip(): return {}
+    v = json.loads(s)
+    if not isinstance(v, dict): raise ValueError("top level is not an object")
+    return v
+pkg = open(src, encoding="utf-8").read().splitlines()
+bi = next(i for i, l in enumerate(pkg) if l.strip().startswith(BEGIN))
+ei = next(i for i, l in enumerate(pkg) if l.strip() == END)
+block = pkg[bi:ei + 1]
+want = parse("\n".join(["{"] + block[1:-1] + ["}"]))
+try:
+    text = open(dst, encoding="utf-8").read() if dst else ""
+except FileNotFoundError:
+    text = "{\n}\n"
+try:
+    cur = parse(text)
+except Exception as e:
+    print(f"omarchy-thor-sync: {dst} does not parse ({e}); the Omarchy menu ignores "
+          "ALL your entries until it is fixed. Not touching it.", file=sys.stderr); sys.exit(4)
+if isinstance(cur.get("items"), dict) and not isinstance(cur.get("items"), list):
+    print(f"omarchy-thor-sync: {dst} uses the {{\"items\": ...}} layout; add the Thor block "
+          f"from {src} by hand.", file=sys.stderr); sys.exit(4)
+lines = text.splitlines()
+b = [i for i, l in enumerate(lines) if l.strip().startswith(BEGIN)]
+e = [i for i, l in enumerate(lines) if l.strip() == END]
+if len(b) > 1 or len(e) > 1 or (b and (not e or e[0] < b[0])) or (e and not b):
+    print(f"omarchy-thor-sync: {dst} has damaged omarchy-thor markers; fix by hand.", file=sys.stderr); sys.exit(4)
+if b:
+    new = lines[:b[0]] + ([] if remove else block) + lines[e[0] + 1:]
+elif remove:
+    sys.exit(3)
+else:
+    # insert right after the first "{" (outside // comment lines)
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("//"): continue
+        k = l.find("{")
+        if k >= 0: break
+    else:
+        print(f"omarchy-thor-sync: no '{{' in {dst}; not touching it.", file=sys.stderr); sys.exit(4)
+    head, tail = l[:k + 1], l[k + 1:]
+    new = lines[:i] + [head] + block + ([tail] if tail.strip() else []) + lines[i + 1:]
+res = "\n".join(new) + "\n"
+got = parse(res)                    # must still parse exactly like the shell parses it
+for k in cur:                       # every user entry survives
+    if k not in got and not (remove and k in want):
+        raise SystemExit(f"omarchy-thor-sync: merge lost {k}; aborting")
+if not remove:
+    for k in want:
+        if k not in got: raise SystemExit(f"omarchy-thor-sync: merge lost {k}; aborting")
+if res == text: sys.exit(3)
+open(out, "w", encoding="utf-8").write(res)
+PY
+  rc=$?
+  case $rc in
+    0) commit "$tmp" "$dst" "menu (Setup > AYN Thor)" || return 1; (( COMMITTED )) && changed_menu=1 ;;
+    3) ;;
+    *) return 1 ;;
+  esac
+}
+
+# ---------------------------------------------------------------- bar widgets
+sync_widgets() {
+  local dst=$CFG/omarchy/shell.json src tmp
+  if [[ -s $dst ]]; then src=$dst
+  elif [[ -r ${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json ]]; then src=${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json
+  else warn "no shell.json"; return 1; fi
+  jq -e 'type == "object"' "$src" >/dev/null 2>&1 || { warn "$dst is not valid JSON; not touching it"; return 1; }
+  mkdir -p "${dst%/*}"
+  tmp=$(mktmp "$dst") || return 1
+  jq --slurpfile d "$SHARE/bar/widgets.json" --argjson remove "$remove" '
+    def sections: ["left","centerBegin","center","centerEnd","right"];
+    ($d[0]) as $def
+    | ($def.widgets | map({key: .id, value: .}) | from_entries) as $want
+    | ($def.legacy) as $legacy
+    | def ours($w): ($w | type) == "object" and ((($want[$w.id // ""]) == $w) or any($legacy[]; . == $w));
+      def is_legacy($w): ($w | type) == "object" and any($legacy[]; . == $w);
+      def present($id): [ .bar.layout[sections[]] | arrays | .[] | objects | select(.id == $id) ] | length > 0;
+    .bar = (.bar // {}) | .bar.layout = (.bar.layout // {}) | .bar.layout.right = (.bar.layout.right // [])
+    | if $remove == 1 then
+        # take out only unmodified Thor widgets (current or legacy definitions)
+        reduce sections[] as $s (.;
+          if (.bar.layout[$s] | type) == "array" then .bar.layout[$s] |= map(select(ours(.) | not)) else . end)
+      else
+        # upgrade exact legacy definitions in place
+        reduce sections[] as $s (.;
+          if (.bar.layout[$s] | type) == "array"
+          then .bar.layout[$s] |= map(if is_legacy(.) then ($want[.id] // .) else . end)
+          else . end)
+        # add missing widgets before the anchor in bar.layout.right
+        | reduce $def.widgets[] as $w (.;
+            if present($w.id) then . else
+              (.bar.layout.right | map(if type == "object" then .id else . end) | index($def.anchor)) as $i
+              | if $i == null then .bar.layout.right += [$w]
+                else .bar.layout.right = (.bar.layout.right[:$i] + [$w] + .bar.layout.right[$i:]) end
+            end)
+      end
+' "$src" >"$tmp" || { warn "jq failed on $src"; return 1; }
+  jq -e '.bar.layout.right | type == "array"' "$tmp" >/dev/null || return 1
+  # Compare semantically so formatting-only differences never trigger a rewrite.
+  if [[ $src == "$dst" ]] && jq -e --slurpfile a "$dst" '. == $a[0]' "$tmp" >/dev/null; then return 0; fi
+  commit "$tmp" "$dst" "bar widgets (shell.json)" || return 1
+  (( COMMITTED )) && changed_shell=1
+  return 0
+}
+
+# ---------------------------------------------------------------- hypr
+# python helper: ensure/remove a marked block in a Lua file, migrating an exact
+# legacy snippet if present.  args: file mode(ensure|remove) begin end block legacy
+LUA_BLOCK=$(cat <<'PY'
+import sys
+path, out, mode, begin, end, block, legacy = sys.argv[1:8]
+try: text = open(path, encoding="utf-8").read()
+except FileNotFoundError: sys.exit(5)
+orig = text
+lines = text.split("\n")
+b = [i for i, l in enumerate(lines) if l.strip() == begin]
+e = [i for i, l in enumerate(lines) if l.strip() == end]
+if len(b) > 1 or len(e) > 1 or bool(b) != bool(e) or (b and e[0] < b[0]):
+    print(f"omarchy-thor-sync: damaged omarchy-thor markers in {path}; fix by hand", file=sys.stderr); sys.exit(4)
+new_block = [begin] + block.rstrip("\n").split("\n") + [end]
+if b:
+    # replace in place: keeps the user's lines after the block (later rebinds win)
+    lines[b[0]:e[0] + 1] = new_block if mode == "ensure" else []
+    if mode == "remove" and b[0] > 0 and lines[b[0] - 1] == "" and b[0] < len(lines) and lines[b[0]] == "":
+        del lines[b[0] - 1]
+    text = "\n".join(lines)
+    if legacy and legacy in text: text = text.replace(legacy, "")
+else:
+    if legacy and legacy in text: text = text.replace(legacy, "")
+    if mode == "ensure":
+        text = text.rstrip("\n") + "\n\n" + "\n".join(new_block) + "\n"
+if text == orig: sys.exit(3)
+open(out, "w", encoding="utf-8").write(text)
+PY
+)
+lua_block() {  # lua_block FILE LABEL BEGIN END BLOCK LEGACY [remove]
+  local f=$1 label=$2 tmp rc mode=ensure
+  (( remove )) && mode=remove
+  [[ -e $f ]] || { warn "$f missing; skipping $label"; return 0; }
+  tmp=$(mktmp "$f") || return 1
+  python3 -c "$LUA_BLOCK" "$f" "$tmp" "$mode" "$3" "$4" "$5" "$6"; rc=$?
+  case $rc in
+    0) commit "$tmp" "$f" "$label" || return 1; (( COMMITTED )) && changed_hypr=1 ;;
+    3) ;;
+    *) return 1 ;;
+  esac
+}
+
+sync_hypr() {
+  local H=$CFG/hypr
+  [[ -d $H ]] || { warn "$H missing; skipping Hyprland config"; return 0; }
+  if (( ! remove )); then
+    if [[ ! -e $H/thor.lua ]]; then
+      if (( dry )); then say "would install $H/thor.lua"
+      else install -m644 "$SHARE/hypr/thor.lua" "$H/thor.lua" && say "installed ~/.config/hypr/thor.lua" && changed_hypr=1; fi
+    elif grep -qxF "$(sha256sum <"$H/thor.lua" | cut -d' ' -f1)" "$SHARE/hypr/thor.lua.legacy-sha256" 2>/dev/null; then
+      # an unmodified copy from an earlier image: refresh it
+      local tmp; tmp=$(mktmp "$H/thor.lua") && cp "$SHARE/hypr/thor.lua" "$tmp" || return 1
+      commit "$tmp" "$H/thor.lua" "thor.lua (unmodified older copy)" || return 1
+      (( COMMITTED )) && changed_hypr=1
+    fi
+  fi
+  lua_block "$H/monitors.lua" "monitors.lua" \
+    '-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>' '-- <<< omarchy-thor <<<' \
+    $'-- AYN Thor panels, touch mapping, USB-C DP (edit ~/.config/hypr/thor.lua)\nrequire("hypr.thor")' \
+    $'\n-- AYN Thor panels, touch mapping, USB-C DP (see thor.lua)\nrequire("hypr.thor")\n'
+  # legacy image autostart line: /usr/local/bin moved to /usr/bin
+  if [[ -e $H/autostart.lua ]] && grep -qF '"/usr/local/bin/thor-firstboot-password"' "$H/autostart.lua"; then
+    local tmp; tmp=$(mktmp "$H/autostart.lua") || return 1
+    sed 's#"/usr/local/bin/thor-firstboot-password"#"thor-firstboot-password"#' "$H/autostart.lua" >"$tmp"
+    commit "$tmp" "$H/autostart.lua" "autostart.lua (thor-firstboot-password path)" || return 1
+    (( COMMITTED )) && changed_hypr=1
+  fi
+  return 0
+}
+
+sync_bindings() {
+  local H=$CFG/hypr blk osk=""
+  # Per-screen brightness: the brightness keys act on the screen under focus
+  # (Omarchy's default binds always drive the first backlight it finds).
+  blk=$(cat <<'LUA'
+-- AYN Thor: brightness keys act on the focused screen (thor-brightness),
+-- same steps as Omarchy's defaults (default/hypr/bindings/media.lua)
+o.rebind("XF86MonBrightnessUp", "Brightness up (focused screen)", "thor-brightness --screen focused +5%", { locked = true, repeating = true })
+o.rebind("XF86MonBrightnessDown", "Brightness down (focused screen)", "thor-brightness --screen focused 5%-", { locked = true, repeating = true })
+o.rebind("SHIFT + XF86MonBrightnessUp", "Brightness max (focused screen)", "thor-brightness --screen focused 100%", { locked = true, repeating = true })
+o.rebind("SHIFT + XF86MonBrightnessDown", "Brightness min (focused screen)", "thor-brightness --screen focused 1%", { locked = true, repeating = true })
+o.rebind("ALT + XF86MonBrightnessUp", "Brightness up precisely (focused screen)", "thor-brightness --screen focused +1%", { locked = true, repeating = true })
+o.rebind("ALT + XF86MonBrightnessDown", "Brightness down precisely (focused screen)", "thor-brightness --screen focused 1%-", { locked = true, repeating = true })
+LUA
+)
+  # OSK shortcut only if the user has not bound thor-osk themselves
+  local legacy=$'\n-- AYN Thor image: on-screen keyboard (wvkbd) on the bottom screen\no.bind("SUPER + SHIFT + K", "On-screen keyboard", "thor-osk toggle")\n'
+  if [[ -e $H/bindings.lua ]]; then
+    if python3 - "$H/bindings.lua" "$legacy" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read().replace(sys.argv[2], "")
+b, e = "-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>", "-- <<< omarchy-thor <<<"
+if b in t and e in t: t = t[:t.index(b)] + t[t.index(e):]
+sys.exit(0 if "thor-osk" in t else 1)
+PY
+    then :; else
+      osk=$'\n-- AYN Thor: on-screen keyboard (wvkbd) on the bottom screen\no.bind("SUPER + SHIFT + K", "On-screen keyboard", "thor-osk toggle")'
+    fi
+  fi
+  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys)" \
+    '-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>' '-- <<< omarchy-thor <<<' \
+    "$blk$osk" "$legacy"
+}
+
+# ---------------------------------------------------------------- hooks
+sync_hooks() {
+  local t f dst
+  for t in post-boot pre-refresh-pacman; do
+    f=$SHARE/hooks/$t.d/50-omarchy-thor; dst=$CFG/omarchy/hooks/$t.d/50-omarchy-thor
+    [[ -r $f ]] || continue
+    if (( remove )); then
+      [[ -e $dst ]] && grep -q '^# omarchy-thor: managed' "$dst" && { (( dry )) && say "would remove $dst" || { rm -f "$dst"; say "removed $dst"; }; }
+      continue
+    fi
+    # install if missing; refresh only our own (marked) copies
+    if [[ ! -e $dst ]] || { grep -q '^# omarchy-thor: managed' "$dst" && ! cmp -s "$f" "$dst"; }; then
+      if (( dry )); then say "would install hook $dst"
+      else mkdir -p "${dst%/*}" && install -m755 "$f" "$dst" && say "installed hook $t.d/50-omarchy-thor"; fi
+    fi
+  done
+}
+
+# ---------------------------------------------------------------- stage-2 plugin slot
+sync_plugins() {
+  local d id dst
+  for d in "$SHARE"/plugins/*/; do
+    [[ -r $d/manifest.json ]] || continue
+    id=$(jq -r '.id // empty' "$d/manifest.json" 2>/dev/null); [[ $id =~ ^thor\.[a-z0-9.-]+$ ]] || continue
+    dst=$CFG/omarchy/plugins/$id
+    if (( remove )); then
+      [[ -L $dst && $(readlink "$dst") == "${d%/}" ]] && { (( dry )) || rm -f "$dst"; say "unlinked plugin $id"; }
+      continue
+    fi
+    [[ -e $dst || -L $dst ]] && continue
+    (( dry )) && { say "would link plugin $id"; continue; }
+    mkdir -p "${dst%/*}" && ln -s "${d%/}" "$dst" && say "linked plugin $id" && changed_shell=1
+  done
+}
+
+rc=0
+enabled hooks    && { sync_hooks    || rc=1; }
+enabled menu     && { sync_menu     || rc=1; }
+enabled widgets  && { sync_widgets  || rc=1; }
+enabled plugins  && { sync_plugins  || rc=1; }
+enabled hypr     && { sync_hypr     || rc=1; }
+enabled bindings && { sync_bindings || rc=1; }
+
+if (( ! dry )); then
+  (( changed_menu ))  && { timeout 5 omarchy-menu refresh >/dev/null 2>&1 || true; }
+  (( changed_shell )) && { timeout 5 omarchy-shell shell reloadConfig >/dev/null 2>&1 || timeout 5 omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true; }
+  (( changed_hypr ))  && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && { timeout 5 hyprctl reload >/dev/null 2>&1 || true; }
+fi
+(( changed_menu + changed_shell + changed_hypr )) || say "up to date"
+exit $rc

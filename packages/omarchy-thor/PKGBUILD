@@ -1,0 +1,67 @@
+# Maintainer: Node Father (thor-omarchy image)
+# AYN Thor support for Omarchy: hardware services, udev rules, the Setup > AYN Thor
+# menu, bar widgets, and the thor-ctl privileged helper. Split package
+# thor-extra-firmware carries the ROCKNIX SM8550 firmware the Thor needs on top of
+# Arch Linux ARM's linux-firmware.
+pkgbase=omarchy-thor
+pkgname=(omarchy-thor thor-extra-firmware)
+pkgver=2026.10.23
+pkgrel=2
+_fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
+arch=('aarch64')
+url="https://github.com/ROCKNIX/extra-firmware"
+license=('GPL-2.0-or-later')
+options=('!debug' '!strip')
+source=("omarchy-thor-$pkgver.tar.gz"
+        "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
+        "thor-extra-firmware.README")
+sha256sums=('f90a94647f9826782b878c89d59ce5d4c2846845115f374733b52445901531b2'  # omarchy-thor-src
+            '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
+            'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
+
+package_omarchy-thor() {
+  pkgdesc="AYN Thor hardware support and Omarchy integration (Setup > AYN Thor menu, bar widgets, thor-ctl)"
+  license=('GPL-2.0-or-later' 'GPL-2.0-only')   # Thorch-derived tools stay GPL-2.0-only
+  depends=('omarchy' 'bash' 'python' 'jq' 'sudo' 'systemd' 'brightnessctl' 'util-linux'
+           'libnotify' 'lm_sensors' 'thor-extra-firmware'
+           'systemd-ukify' 'mkinitcpio')
+  optdepends=('inputplumber: controller remapping (Setup > AYN Thor > Controller)'
+              'wvkbd: on-screen keyboard (thor-osk)'
+              'evtest: thor-start-gamepad-tester')
+  backup=('etc/thor/hardware.conf'
+          'etc/mkinitcpio.conf.d/zz-thor.conf'
+          'etc/mkinitcpio.d/thor.preset')
+  install=omarchy-thor.install
+
+  cd "omarchy-thor-$pkgver"
+  cp -a --no-preserve=ownership . "$pkgdir/"
+  find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
+  # directories shared with other packages keep their owners' modes
+  find "$pkgdir" -type d -exec chmod 755 {} +
+  chmod 0750 "$pkgdir/etc/sudoers.d"            # as in the sudo package
+  chmod 0440 "$pkgdir/etc/sudoers.d/50-thor-ctl"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/doc/thor-omarchy/PKGBUILD" <"$startdir/PKGBUILD"
+}
+
+package_thor-extra-firmware() {
+  pkgdesc="ROCKNIX SM8550 firmware for the AYN Thor (audio topology, ADSP/CDSP, Wi-Fi, video)"
+  license=('LicenseRef-proprietary')
+  url="https://github.com/ROCKNIX/extra-firmware"
+  options=('!strip')
+  local fw="$pkgdir/usr/lib/firmware" f
+  install -dm755 "$fw"
+  cp -a --no-preserve=ownership "$srcdir/extra-firmware-$_fwcommit/SM8550/." "$fw/"
+  # These names are also shipped by linux-firmware-atheros / -qcom with different
+  # contents. Keep the ROCKNIX versions (what the Thor is tested with) in the
+  # kernel's higher-priority updates/ directory instead of overwriting the
+  # linux-firmware files (kernel search order: .../firmware/updates before .../firmware).
+  for f in ath12k/WCN7850/hw2.0/amss.bin ath12k/WCN7850/hw2.0/board-2.bin \
+           ath12k/WCN7850/hw2.0/m3.bin ath12k/WCN7850/hw2.0/regdb.bin qcom/vpu/vpu30_p4.mbn; do
+    install -Dm644 "$fw/$f" "$fw/updates/$f"
+    rm -f "$fw/$f"
+  done
+  find "$fw" -depth -type d -empty -delete
+  find "$fw" -type d -exec chmod 755 {} +
+  find "$fw" -type f -exec chmod 644 {} +
+  install -Dm644 "$srcdir/thor-extra-firmware.README" "$pkgdir/usr/share/licenses/thor-extra-firmware/README"
+}

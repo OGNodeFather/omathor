@@ -1,0 +1,68 @@
+AYN Thor Omarchy image - third-party notices
+==========================================
+
+Thorch  https://github.com/thorch-os/thorch  commit 82e7472e6cad5c08a55c3aef92ef5be218621b2c
+  License: GPL-2.0-or-later unless a file says otherwise (Thorch LICENSE).
+  Ported files (renamed thorch-* -> thor-*, config /etc/thorch -> /etc/thor;
+  each file carries a header naming its original path and changes):
+    /usr/bin/thor-fancontrol        <- thorch-fancontrol (SPDX GPL-2.0-only, kept;
+                                       itself adapted from ROCKNIX 524d0c99)
+    /usr/bin/thor-hw-defaults       <- thorch-hw-defaults
+    /usr/bin/thor-rgb               <- thorch-rgb
+    /usr/bin/thor-backlight         <- thorch-backlight
+    /usr/bin/thor-debug-report      <- thorch-debug-report
+    /usr/bin/thor-start-gpcal, thor-start-gamepad-tester, /usr/share/thor/gamepad-tester/
+                                    <- thorch-gamepadcalibration payload
+    /etc/thor/hardware.conf         <- etc/thorch/hardware.conf
+    /usr/lib/systemd/system/thor-{fancontrol,hw-defaults,rgb,rgb-battery,rgb-poweroff,debug-report}.service
+    /usr/lib/udev/rules.d/90-thor-backlight.rules, /usr/lib/tmpfiles.d/thor-backlight.conf
+    /usr/lib/udev/rules.d/90-thor-touchscreen.rules (touch calibration rule)
+  Thorch NOTICE: "Thorch is an unofficial experimental Linux image project for the
+  AYN Thor. It is not affiliated with, endorsed by, or supported by AYN
+  Technologies, ..." This image is likewise unofficial.
+  Full license texts: /usr/share/licenses/spdx/GPL-2.0-only.txt and
+  /usr/share/licenses/spdx/GPL-2.0-or-later.txt (Arch 'licenses' package)
+
+ROCKNIX  https://github.com/ROCKNIX/distribution
+  GPL-2.0. Kernel patch set + DTS (projects/ROCKNIX/devices/SM8550) from tag
+  20261001 (c445081a59518f37d9776e5412dd7b14910696f7); the (former) /boot/KERNEL
+  boot-image layout (packages/linux/package.mk) and the InputPlumber files from
+  commit 8b70f693b87464efb2ad0febe570db8eb67b6563:
+    /etc/inputplumber/devices.d/02-ayn-thor-controller.yaml (one change: gpio-keys-ayn
+      phys_path "gpio-keys/input0", see header) and
+    /etc/inputplumber/capability_maps.d/ayn_mcu.yaml
+  (copies in /usr/share/thor/inputplumber/).
+ROCKNIX extra-firmware  https://github.com/ROCKNIX/extra-firmware @88b363e6
+  Proprietary vendor firmware, see /usr/share/licenses/thor-extra-firmware/README.
+
+GPcal  https://github.com/cdeletre/GPcal  commit 2077e7af7e9a8c1df54af6f1959cb92daea03207
+  License: MIT (/usr/share/licenses/gpcal/LICENSE). Installed to /usr/share/gpcal
+  from rocknix/gpcal-python-3.13.tgz; patched: /sys/module/retroid -> /sys/module/rsinput
+  (as Thorch does) and save path ~/.config/autostart/GPcal.sh -> /etc/thor/gpcal.sh.
+
+wvkbd  https://git.sr.ht/~proycon/wvkbd  v0.20 (on-screen keyboard, /usr/bin/wvkbd-mobintl)
+  License: GPL-3.0 (LICENSE), plus MIT-style Wayland/Weston terms for os-compatibility.{c,h}
+  (COPYING, COPYING_WESTON); copies in /usr/share/licenses/wvkbd/. Source tarball shipped
+  at /usr/share/doc/thor-omarchy/sources/wvkbd-0.20.tar.gz.
+  Built unmodified from the AUR package wvkbd 0.20-1 (aur.archlinux.org/wvkbd.git @97e8557)
+  source wvkbd-0.20.tar.gz, sha512 1c5204dc00f7a3bd...f5e8f41895f682371 (makepkg verified).
+  Corresponding source: https://git.sr.ht/~proycon/wvkbd/archive/v0.20.tar.gz
+
+thor-omarchy own files (GPL-2.0-or-later), all owned by the pacman package omarchy-thor
+  (pacman -Ql omarchy-thor; build recipe /usr/share/doc/thor-omarchy/PKGBUILD):
+  /usr/bin/thor-{ctl,menu,brightness,selftest,fan,remap,osk,firstboot-password}, /usr/bin/omarchy-thor-sync,
+  /usr/lib/thor/{growroot,inputplumber-guard,bar-top-only,mkuki,firewall-firstboot,placeholder-guard},
+  /usr/lib/initcpio/post/thor-uki, /usr/lib/udev/rules.d/{10-thor-ufs-readonly,90-thor-fan,90-thor-leds}.rules,
+  /etc/sudoers.d/50-thor-ctl, /usr/share/omarchy-thor/ (menu.jsonc, bar/widgets.json, hooks/, hypr/thor.lua,
+  plugins/). The menu rows, bar widgets and hooks use Omarchy's documented extension points
+  (~/.config/omarchy/extensions/omarchy-menu.jsonc, shell.json command widgets, omarchy-hook);
+  the sudoers drop-in follows Omarchy's own (omarchy-dns, 50-asdcontrol) pattern.
+  Firmware the ROCKNIX tree adds on top of linux-firmware is in the separate package
+  thor-extra-firmware (/usr/share/licenses/thor-extra-firmware/README).
+
+ALSA UCM for the Thor sound card ("AYN-Thor"): /usr/share/alsa/ucm2/AYN/Thor/{AYN-Thor,HiFi}.conf
+  and conf.d/sm8550/{AYN-Thor,ayn-AYNThor-}.conf symlinks, applied verbatim from ROCKNIX
+  projects/ROCKNIX/packages/audio/alsa-ucm-conf/patches/SM8550/0005_Add-AYN-Thor.patch
+  (identical at tag 20261001 and commit 8b70f693; copy of the patch in this directory).
+  alsa-ucm-conf license: BSD-3-Clause (/usr/share/licenses/alsa-ucm-conf/).
+  Thorch ships the same files minus the two SPK_L/SPK_R volume lines.

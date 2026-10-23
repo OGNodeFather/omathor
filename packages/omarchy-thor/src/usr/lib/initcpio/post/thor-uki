@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# mkinitcpio post hook (mkinitcpio >= 36 runs /usr/lib/initcpio/post/* with
+# $1 = kernel image and $2.. = generated images). Whenever the Thor initramfs is
+# regenerated, rebuild the UKI \EFI\BOOT\BOOTAA64.EFI so it embeds the new initramfs.
+for img in "${@:2}"; do
+  if [[ "$img" == /boot/initramfs-thor.img ]]; then
+    # Image build (chroot): assemble-image.sh runs mkuki itself once /etc/thor/kernel-cmdline exists.
+    if [[ ${THOR_UKI_BUILD:-0} != 1 ]] && systemd-detect-virt -q --chroot 2>/dev/null; then
+      echo "thor-uki: chroot detected, skipping (the image build runs /usr/lib/thor/mkuki)"; exit 0
+    fi
+    exec /usr/lib/thor/mkuki
+  fi
+done
+exit 0

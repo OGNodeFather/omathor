@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=On-Screen Keyboard
+GenericName=Virtual keyboard
+Comment=Show or hide the touch keyboard (wvkbd) on the bottom screen
+Exec=thor-osk toggle
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=keyboard;osk;wvkbd;touch;

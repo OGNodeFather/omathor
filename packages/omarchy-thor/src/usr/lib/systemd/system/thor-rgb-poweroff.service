@@ -1,0 +1,11 @@
+[Unit]
+Description=Thor (from Thorch): turn off RGB LEDs during shutdown
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/bin/thor-rgb poweroff
+
+[Install]
+WantedBy=multi-user.target

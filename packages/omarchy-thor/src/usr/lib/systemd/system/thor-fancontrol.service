@@ -1,0 +1,13 @@
+[Unit]
+Description=Thor (from Thorch): apply PWM fan control profile
+After=systemd-udevd.service
+ConditionPathExistsGlob=/sys/class/hwmon/hwmon*/pwm1
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/thor-fancontrol daemon
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

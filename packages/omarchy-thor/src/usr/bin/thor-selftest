@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# thor-selftest: first-boot hardware status report for Omarchy on the AYN Thor.
+# Read-only except for `rfkill`/`nmcli` queries. Run as root for full output: sudo thor-selftest
+# (the Setup > AYN Thor > Diagnostics menu runs it unprivileged)
+set -u
+hr(){ printf '\n=== %s ===\n' "$*"; }
+ok(){ printf '  [OK]   %s\n' "$*"; }
+bad(){ printf '  [FAIL] %s\n' "$*"; }
+info(){ printf '         %s\n' "$*"; }
+have(){ command -v "$1" >/dev/null 2>&1; }
+
+hr "System"
+info "kernel: $(uname -r)"
+info "model:  $(tr -d '\0' </proc/device-tree/model 2>/dev/null)"
+info "cmdline: $(cat /proc/cmdline)"
+[[ $(tr -d '\0' </proc/device-tree/compatible 2>/dev/null) == ayn,thor* ]] && ok "device tree is ayn,thor" || bad "device tree is not ayn,thor"
+
+hr "Remote processors (ADSP is needed for battery, USB-C/DP alt mode, audio)"
+for r in /sys/class/remoteproc/remoteproc*; do
+  [[ -e $r ]] || continue
+  n=$(cat "$r/name" 2>/dev/null); s=$(cat "$r/state" 2>/dev/null); f=$(cat "$r/firmware" 2>/dev/null)
+  [[ $s == running ]] && ok "$n: $s ($f)" || bad "$n: $s ($f)"
+done
+
+hr "Wi-Fi (WCN7850 / ath12k)"
+lsmod | grep -q '^ath12k' && ok "ath12k loaded" || bad "ath12k not loaded"
+for i in /sys/class/net/*; do [[ -d $i/wireless || -d $i/phy80211 ]] && ok "wireless interface: ${i##*/}"; done
+have iw && iw reg get 2>/dev/null | sed -n '1,3p' | sed 's/^/         /'
+systemctl is-active --quiet NetworkManager && ok "NetworkManager active" || { systemctl is-active --quiet iwd && ok "iwd active" || bad "no NetworkManager/iwd running"; }
+have nmcli && nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null | sed 's/^/         /'
+journalctl -k -b --no-pager 2>/dev/null | grep -i -E 'ath12k.*(fail|error|firmware)' | tail -5 | sed 's/^/         log: /'
+
+hr "Bluetooth (WCN7850 / hci_uart + btqca)"
+lsmod | grep -q '^hci_uart' && ok "hci_uart loaded" || bad "hci_uart not loaded"
+ls /sys/class/bluetooth 2>/dev/null | grep -q hci && ok "controller(s): $(ls /sys/class/bluetooth | tr '\n' ' ')" || bad "no hci controller"
+systemctl is-active --quiet bluetooth && ok "bluetooth.service active" || bad "bluetooth.service not active"
+have bluetoothctl && timeout 5 bluetoothctl show 2>/dev/null | grep -E 'Controller|Powered|Address' | sed 's/^/         /'
+have rfkill && rfkill list 2>/dev/null | sed 's/^/         /'
+journalctl -k -b --no-pager 2>/dev/null | grep -i -E 'bluetooth.*(fail|error|firmware|qca)' | tail -5 | sed 's/^/         log: /'
+
+hr "Input devices"
+grep -E '^N: Name=' /proc/bus/input/devices | sed 's/^N: Name=/         /'
+grep -q 'AYN Odin2 Gamepad' /proc/bus/input/devices && ok "RSInput gamepad present (name 'AYN Odin2 Gamepad', as set in the Thor DT)" || bad "RSInput gamepad missing"
+grep -q -i 'top_touchscreen' /proc/bus/input/devices && ok "top touchscreen present" || bad "top touchscreen missing"
+grep -q -i 'bottom_touchscreen' /proc/bus/input/devices && ok "bottom touchscreen present" || bad "bottom touchscreen missing"
+grep -q -E 'Name="pmic_pwrkey"|Name="pm8941_pwrkey"' /proc/bus/input/devices && ok "power key (pmic_pwrkey) present" || bad "power key device missing"
+grep -q -E 'Name="pmic_resin"|Name="pm8941_resin"' /proc/bus/input/devices && ok "volume-down key (pmic_resin, KEY_VOLUMEDOWN) present" || bad "volume-down (resin) device missing"
+grep -q 'Name="gpio-keys"' /proc/bus/input/devices && ok "gpio-keys present (volume-up)" || bad "gpio-keys (volume-up) missing"
+ls /dev/input/js* >/dev/null 2>&1 && ok "joystick nodes: $(ls /dev/input/js* | tr '\n' ' ')" || bad "no /dev/input/js* node"
+if have evtest; then
+  info "evtest device list:"; (timeout 2 evtest </dev/null 2>&1 | grep -E '^/dev/input' | sed 's/^/           /') || true
+  info "Interactive test of the gamepad: sudo evtest  (pick 'AYN Odin2 Gamepad'; move sticks/triggers, press buttons)"
+fi
+
+hr "InputPlumber (controller remap)"
+info "service: $(systemctl is-enabled inputplumber 2>/dev/null)/$(systemctl is-active inputplumber 2>/dev/null); guard: $(cat /run/thor/inputplumber-guard 2>/dev/null || echo none)"
+vg=""; for d in /sys/devices/virtual/input/input*; do ls "$d" 2>/dev/null | grep -q '^js' && vg="$(cat $d/name)"; done
+if systemctl is-active --quiet inputplumber; then [[ -n $vg ]] && ok "virtual gamepad: $vg" || bad "InputPlumber active but no virtual gamepad"; else info "InputPlumber not active - raw RSInput gamepad in use (thor-remap on to enable)"; fi
+
+hr "Displays (DRM connectors)"
+for c in /sys/class/drm/card*-*; do
+  [[ -e $c/status ]] || continue
+  m=$(head -1 "$c/modes" 2>/dev/null); printf '         %-22s %-12s %s\n' "${c##*/}" "$(cat "$c/status")" "$m"
+done
+have hyprctl && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && hyprctl monitors 2>/dev/null | grep -E '^Monitor|transform|scale' | sed 's/^/         /'
+info "USB-C DisplayPort alt mode (needs ADSP running + pmic_glink altmode):"
+ls /sys/class/typec 2>/dev/null | sed 's/^/           typec: /'
+
+for c in /sys/class/drm/card*-DSI-1 /sys/class/drm/card*-DSI-2; do
+  [[ -e $c/status ]] && { [[ $(cat $c/status) == connected ]] && ok "${c##*/} connected" || bad "${c##*/} $(cat $c/status)"; } || bad "connector ${c##*-} missing"
+done
+n=$(ls -d /sys/class/drm/card*-DSI-* 2>/dev/null | wc -l); [[ $n -eq 2 ]] && ok "both internal DSI connectors present" || bad "$n DSI connectors (expected 2: top DSI-2, bottom DSI-1)"
+for t in top_touchscreen bottom_touchscreen; do
+  ev=$(grep -l "^$t\$" /sys/class/input/event*/device/name 2>/dev/null | head -1)
+  [[ -n $ev ]] && ok "$t -> /dev/input/$(basename "$(dirname "$(dirname "$ev")")") (udev WL_OUTPUT=$(udevadm info -q property -n /dev/input/$(basename "$(dirname "$(dirname "$ev")")") 2>/dev/null | sed -n 's/^WL_OUTPUT=//p'))" || bad "$t input device missing"
+done
+
+hr "On-screen keyboard (wvkbd + thor-osk)"
+have wvkbd-mobintl && ok "wvkbd-mobintl installed ($(pacman -Q wvkbd 2>/dev/null || echo 'not from pacman'))" || bad "wvkbd-mobintl not installed (touch-only typing unavailable)"
+have thor-osk && ok "thor-osk present (toggle: thor-osk, SUPER+SHIFT+K, top-bar keyboard icon, app launcher)" || bad "thor-osk missing"
+[[ -f /usr/share/applications/thor-osk.desktop ]] && ok "launcher entry thor-osk.desktop" || bad "thor-osk.desktop missing"
+
+hr "Audio"
+have aplay && aplay -l 2>/dev/null | grep -E '^card' | sed 's/^/         /'
+
+hr "Battery"
+for p in /sys/class/power_supply/*; do [[ -e $p/type ]] && info "${p##*/}: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null)"; done
+
+hr "Temperatures + fan (thor-fancontrol, ported from Thorch/ROCKNIX)"
+have thor-fan && thor-fan status 2>/dev/null | sed 's/^/         /'
+systemctl is-active --quiet thor-fancontrol && ok "thor-fancontrol active (profile curve drives pwm1)" || bad "thor-fancontrol not active (fan stays at the driver's boot duty 70/255)"
+lsmod | grep -q '^pwm_fan' && ok "pwm_fan loaded" || bad "pwm_fan not loaded"
+
+hr "Boot-time hardware defaults (thor-hw-defaults)"
+d=/sys/devices/system/cpu/cpu0/cpuidle/state1/disable
+[[ -r $d ]] && { [[ $(cat $d) == 1 ]] && ok "cpu0 cpuidle state1 disabled (ROCKNIX SM8550 GMU workaround)" || bad "cpu0 cpuidle state1 NOT disabled"; }
+for p in /sys/devices/system/cpu/cpufreq/policy*; do [[ -r $p/scaling_governor ]] && info "${p##*/}: $(cat $p/scaling_governor)"; done
+for g in /sys/class/devfreq/*gpu*; do [[ -r $g/governor ]] && info "GPU devfreq ${g##*/}: $(cat $g/governor)"; done
+systemctl is-failed --quiet thor-hw-defaults && bad "thor-hw-defaults.service failed" || ok "thor-hw-defaults.service not failed"
+
+hr "Stick RGB LEDs (thor-rgb)"
+ls -d /sys/class/leds/rgb:* >/dev/null 2>&1 && ok "multicolor LEDs: $(ls -d /sys/class/leds/rgb:* | xargs -n1 basename | tr '\n' ' ')" || bad "no rgb:* LED class devices"
+have thor-rgb && thor-rgb status 2>/dev/null | head -5 | sed 's/^/         /'
+for u in thor-rgb thor-rgb-battery; do info "$u: $(systemctl is-active $u 2>/dev/null)"; done
+
+hr "Backlight (thor-backlight: bottom=ae94000.dsi.0, top=ae96000.dsi.0)"
+have thor-backlight && thor-backlight status 2>/dev/null | sed 's/^/         /'
+for b in ae94000.dsi.0 ae96000.dsi.0; do [[ -e /sys/class/backlight/$b ]] && ok "backlight $b present ($(stat -c '%G %a' /sys/class/backlight/$b/brightness))" || bad "backlight $b missing"; done
+
+hr "Gamepad calibration (GPcal)"
+[[ -d /sys/module/rsinput/parameters ]] && ok "rsinput parameters exported" || bad "/sys/module/rsinput/parameters missing"
+[[ -f /etc/thor/gpcal.sh ]] && info "saved calibration: /etc/thor/gpcal.sh ($(systemctl is-active thor-gpcal-apply 2>/dev/null))" || info "no saved calibration (run: thor-start-gpcal)"
+
+hr "Debug report"
+[[ -f /boot/thor-debug-report.txt ]] && ok "/boot/thor-debug-report.txt ($(stat -c %y /boot/thor-debug-report.txt | cut -d. -f1)) - readable from the SD card on a Mac" || info "no /boot/thor-debug-report.txt yet"
+
+hr "Boot (stock UEFI mode: AYN U-Boot -> EFI/BOOT/BOOTAA64.EFI = Thor UKI)"
+U=/boot/EFI/BOOT/BOOTAA64.EFI
+if [ -f $U ] && [ "$(head -c 2 $U)" = "MZ" ]; then ok "$U is a PE/EFI image ($(stat -c %s $U) bytes)"; else bad "$U missing or not an EFI image (run: sudo /usr/lib/thor/mkuki)"; fi
+if [ $U -nt /boot/initramfs-thor.img ] || [ ! /boot/initramfs-thor.img -nt $U ]; then ok "UKI not older than initramfs-thor.img"; else bad "UKI older than initramfs (run: sudo /usr/lib/thor/mkuki)"; fi
+if have ukify && [ -f $U ]; then s=$(ukify inspect $U 2>/dev/null | sed -n 's/^\(\.[a-z0-9]*\):.*/\1/p' | tr '\n' ' '); [[ " $s " == *" .dtb "* && " $s " != *" .dtbauto "* ]] && ok "UKI sections: $s" || bad "UKI sections unexpected: $s"; fi
+[ -d /sys/firmware/efi ] && ok "booted via UEFI (/sys/firmware/efi present)" || info "not booted via UEFI"
+grep -qw 'efi=noruntime' /proc/cmdline && ok "efi=noruntime (no EFI runtime services, no variable or capsule writes)" || bad "efi=noruntime missing from the cmdline"
+[ -e /boot/EFI/UpdateCapsule ] && bad "/boot/EFI/UpdateCapsule exists - delete it (U-Boot would flash internal storage)" || ok "no EFI/UpdateCapsule on the card"
+grep -q '^AYN Thor' /proc/device-tree/model 2>/dev/null && ok "device tree: $(tr -d '\0' </proc/device-tree/model)" || bad "device tree model is '$(tr -d '\0' </proc/device-tree/model 2>/dev/null)', expected AYN Thor"
+findmnt -n -o SOURCE,FSTYPE /boot >/dev/null 2>&1 && ok "/boot mounted ($(findmnt -n -o SOURCE,FSTYPE /boot | tr '\n' ' '))" || bad "/boot not mounted"
+
+grep -q '^DisableSandboxFilesystem' /etc/pacman.conf && ok "pacman.conf has DisableSandboxFilesystem (no Landlock in kernel)" || { grep -qw landlock /sys/kernel/security/lsm 2>/dev/null && info "Landlock available, pacman sandbox works" || bad "pacman.conf lacks DisableSandboxFilesystem (run: sudo thor-ctl pacman-sandbox)"; }
+
+hr "Omarchy integration (omarchy-thor package)"
+U=${SUDO_USER:-$(id -un)}; UH=$(getent passwd "$U" | cut -d: -f6)
+have pacman && { pacman -Q omarchy-thor >/dev/null 2>&1 && ok "$(pacman -Q omarchy-thor) installed" || bad "omarchy-thor package not installed"; }
+if (( EUID == 0 )) && have pacman; then
+  q=$(pacman -Qkk omarchy-thor 2>&1 | grep -v 'backup file' | grep -c 'warning:'); (( q == 0 )) && ok "pacman -Qkk omarchy-thor: no altered files" || bad "pacman -Qkk omarchy-thor: $q warnings"
+fi
+for f in thor-ctl thor-menu thor-brightness omarchy-thor-sync thor-fan thor-osk; do [[ -x /usr/bin/$f ]] || bad "/usr/bin/$f missing"; done
+thor-ctl status >/dev/null 2>&1 && ok "thor-ctl status runs" || bad "thor-ctl status fails"
+if (( EUID == 0 )); then
+  visudo -cq -f /etc/sudoers.d/50-thor-ctl && ok "sudoers drop-in 50-thor-ctl valid (visudo -c)" || bad "visudo rejects /etc/sudoers.d/50-thor-ctl"
+  visudo -cq && ok "whole sudoers config valid" || bad "visudo -c fails"
+  sudo -n -l -U "$U" /usr/bin/thor-ctl fan-profile quiet >/dev/null 2>&1 && ok "$U may run safe thor-ctl actions without a password" || bad "$U has no passwordless thor-ctl (is $U in wheel?)"
+  sudo -n -l -U "$U" /usr/bin/thor-ctl fan-mode manual 101 >/dev/null 2>&1 && bad "sudoers allows an out-of-range thor-ctl argument" || ok "sudoers refuses out-of-range thor-ctl arguments"
+else
+  info "run with sudo to validate sudoers (visudo -c) and pacman -Qkk"
+fi
+id -nG "$U" 2>/dev/null | tr ' ' '\n' | grep -qx thor && ok "$U is in group thor (fan/LED writes without root)" || info "$U is not in group thor (thor-ctl falls back to sudo)"
+for l in /sys/class/leds/rgb:*/multi_intensity; do [[ -e $l ]] && { [[ $(stat -c %G "$l") == thor ]] && ok "${l#/sys/class/leds/} group thor" || bad "${l#/sys/class/leds/} not group thor (udev 90-thor-leds.rules)"; break; }; done
+M=$UH/.config/omarchy/extensions/omarchy-menu.jsonc
+if [[ -r $M ]] && have python3; then
+  r=$(python3 - "$M" /usr/share/omarchy-thor/menu.jsonc <<'PY' 2>&1
+import json, re, sys
+def strip(t):   # MenuModel.js stripJsonc()
+    t = re.sub(r"^\s*//[^\n]*(\n|$)", "", t, flags=re.M)
+    return re.sub(r",(\s*[}\]])", r"\1", t)
+u = json.loads(strip(open(sys.argv[1], encoding="utf-8").read()) or "{}")
+u = u["items"] if isinstance(u.get("items"), dict) else u
+p = json.loads(strip(open(sys.argv[2], encoding="utf-8").read()))
+miss = [k for k in p if k not in u]
+ung = [k for k in p if isinstance(u.get(k), dict) and "when" not in u[k]]
+print(f"{len(p) - len(miss)}/{len(p)} Thor rows" + (f", missing {miss[:3]}" if miss else "") + (f", unguarded {ung[:3]}" if ung else ""))
+sys.exit(1 if miss or ung else 0)
+PY
+)
+  [[ $? == 0 ]] && ok "menu extension parses; $r" || bad "menu extension: $r (run: omarchy-thor-sync)"
+else
+  bad "$M missing (run: omarchy-thor-sync)"
+fi
+S=$UH/.config/omarchy/shell.json
+for w in thor.thermal thor.rgb thor.osk; do
+  jq -e --arg w "$w" '[.bar.layout[]? | arrays | .[] | objects | select(.id == $w)] | length > 0' "$S" >/dev/null 2>&1 && ok "bar widget $w" || bad "bar widget $w missing from $S (run: omarchy-thor-sync)"
+done
+[[ -f $UH/.config/omarchy/hooks/post-boot.d/50-omarchy-thor ]] && ok "post-boot sync hook installed" || bad "post-boot hook missing (run: omarchy-thor-sync)"
+[[ -f $UH/.config/omarchy/hooks/pre-refresh-pacman.d/50-omarchy-thor ]] && ok "pre-refresh-pacman hook installed" || bad "pre-refresh-pacman hook missing (run: omarchy-thor-sync)"
+grep -q 'omarchy-thor' "$UH/.config/hypr/bindings.lua" 2>/dev/null && ok "per-screen brightness keys bound (bindings.lua)" || info "per-screen brightness keys not bound (bindings=no?)"
+old=$(grep -rlsE '/usr/local/(bin/thor|lib/thor)' "$UH/.config/hypr" "$UH/.config/omarchy" /etc/systemd/system /etc/udev/rules.d /etc/sudoers.d 2>/dev/null)
+[[ -z $old ]] && ok "no stale /usr/local/{bin,lib}/thor references" || bad "stale /usr/local thor paths in: $(echo $old)"
+
+hr "Internal UFS protection (must be read-only, never written)"
+found=0
+for b in /sys/class/block/*; do
+  [[ $(readlink -f "$b") == */1d84000.ufshc/* ]] || continue
+  found=1; n=${b##*/}
+  ro=$(cat "$b/ro" 2>/dev/null); ign=$(udevadm info -q property -n "/dev/$n" 2>/dev/null | sed -n 's/^UDISKS_IGNORE=//p')
+  mnt=$(findmnt -rno TARGET -S "/dev/$n" 2>/dev/null | head -1)
+  [[ $ro == 1 && $ign == 1 && -z $mnt ]] && ok "$n ro=1 UDISKS_IGNORE=1 not mounted" || bad "$n ro=$ro UDISKS_IGNORE=${ign:-unset} mounted=${mnt:-no}"
+done
+(( found )) || info "no UFS block devices found (ufshcd not probed?)"
+r=$(findmnt -no SOURCE /); d=$(lsblk -dno PKNAME "$r" 2>/dev/null)
+[[ $d == mmcblk* && $(readlink -f /sys/class/block/$d) == */8804000.mmc/* ]] && ok "root $r is on the microSD ($d @ 8804000.mmc)" || bad "root $r is NOT on the SD controller"
+[[ -e /var/lib/thor/growroot.done ]] && info "growroot done: $(lsblk -no SIZE "$r") root partition" || info "growroot not done (see journalctl -u thor-growroot)"
+
+hr "Firmware load failures this boot"
+journalctl -k -b --no-pager 2>/dev/null | grep -i -E 'Direct firmware load|firmware.*failed' | tail -15 | sed 's/^/         /' || true
+echo

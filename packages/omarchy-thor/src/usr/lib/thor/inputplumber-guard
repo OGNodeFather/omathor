@@ -1,0 +1,36 @@
+#!/bin/bash
+# thor-inputplumber-guard: boot-time safety net for InputPlumber on the AYN Thor.
+# If inputplumber.service fails or no virtual gamepad (a uinput device under
+# /sys/devices/virtual/input with a jsN handler) appears within $TIMEOUT s, stop
+# InputPlumber and remove its device-hiding udev rules so the raw RSInput gamepad
+# ("AYN Odin2 Gamepad") and gpio-keys stay usable in Hyprland and on the TTY.
+# InputPlumber hides sources with /run/udev/rules.d/*-inputplumber-hide-* rules
+# (src/udev/mod.rs, v0.83.0) and removes them itself on a clean exit; this also
+# covers a crash. Result: journal (journalctl -t thor-inputplumber-guard) and
+# /run/thor/inputplumber-guard.
+TIMEOUT=${THOR_IP_GUARD_TIMEOUT:-15}
+state=/run/thor/inputplumber-guard; mkdir -p /run/thor
+log() { echo "$*"; logger -t thor-inputplumber-guard "$*"; echo "$*" >"$state"; }
+virt_gamepad() {
+  local d
+  for d in /sys/devices/virtual/input/input*; do
+    ls "$d" 2>/dev/null | grep -q '^js[0-9]' && { cat "$d/name"; return 0; }
+  done
+  return 1
+}
+fallback() {
+  log "FALLBACK: $1 - stopping InputPlumber, raw rsinput/gpio-keys devices restored"
+  systemctl stop inputplumber.service 2>/dev/null
+  rm -f /run/udev/rules.d/*-inputplumber-hide-*
+  rm -rf /dev/inputplumber/by-hidden
+  udevadm control --reload
+  udevadm trigger --subsystem-match=input --action=add
+  exit 0
+}
+systemctl is-enabled --quiet inputplumber.service || { log "inputplumber disabled (thor-remap off) - raw devices in use"; exit 0; }
+for ((i = 0; i < TIMEOUT; i++)); do
+  systemctl is-failed --quiet inputplumber.service && fallback "inputplumber.service failed"
+  if n=$(virt_gamepad); then log "OK: InputPlumber virtual gamepad '$n' after ${i}s"; exit 0; fi
+  sleep 1
+done
+fallback "no virtual gamepad within ${TIMEOUT}s"

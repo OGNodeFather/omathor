@@ -16,7 +16,7 @@
 #   * The exact versions in images a/b are in manifest/rootfs-packages-image-b.txt.
 #     Arch repos are rolling, so a re-run gets newer versions unless you use an
 #     Arch Linux ARM archive snapshot.
-# Run as root after fetch-inputs.sh. Host needs qemu-user-static + binfmt, arch-install-scripts, bsdtar.
+# Run as root after fetch-inputs.sh. Host needs arch-install-scripts, bsdtar, and on x86_64 qemu-user-static + binfmt.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
@@ -29,7 +29,8 @@ P() { C pacman --disable-sandbox --noconfirm "$@"; }
 
 mkdir -p "$R"
 bsdtar -xpf "$B/dl/$ALARM_ROOTFS_FILE" -C "$R"
-[[ $(C uname -m) = aarch64 ]] || { echo "qemu-aarch64 binfmt is not working"; exit 1; }
+# aarch64 host (Multipass VM on Apple Silicon): native chroot. x86_64 host: needs qemu-user-static + binfmt.
+[[ $(C uname -m) = aarch64 ]] || { echo "cannot run aarch64 binaries in the chroot (host $HOST_ARCH: install qemu-user-static + binfmt)"; exit 1; }
 
 C pacman-key --init
 C pacman-key --populate archlinuxarm

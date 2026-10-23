@@ -1,0 +1,31 @@
+#!/bin/bash
+# thor-remap: control InputPlumber (controller remapping/virtual gamepad) on the AYN Thor.
+#   thor-remap status            service state, guard result, virtual + raw devices
+#   thor-remap on | off          enable+start / disable+stop InputPlumber (off = raw
+#                                RSInput "AYN Odin2 Gamepad" + gpio-keys, persists across boots)
+#   thor-remap profile [rocknix|upstream]
+#        rocknix  = ROCKNIX 02-ayn-thor-controller.yaml + ayn_mcu map (DS5 + keyboard; default)
+#        upstream = the packaged InputPlumber 50-ayn_thor.yaml (Xbox Elite target)
+set -u
+D=/etc/inputplumber/devices.d/02-ayn-thor-controller.yaml
+C=/etc/inputplumber/capability_maps.d/ayn_mcu.yaml
+
+# Changes go through thor-ctl (passwordless for wheel, /etc/sudoers.d/50-thor-ctl).
+case ${1:-status} in
+  status)
+    echo "inputplumber: $(systemctl is-enabled inputplumber 2>/dev/null) / $(systemctl is-active inputplumber 2>/dev/null)"
+    echo "guard: $(cat /run/thor/inputplumber-guard 2>/dev/null || echo 'no result yet')"
+    echo "profile: $([[ -f $D ]] && echo rocknix || echo upstream)"
+    echo "virtual input devices:"; for d in /sys/devices/virtual/input/input*; do [[ -r $d/name ]] && echo "  $(cat $d/name) [$(ls $d | grep -E '^(js|event)' | tr '\n' ' ')]"; done
+    echo "raw devices:"; grep -E '^N: Name="(AYN Odin2 Gamepad|gpio-keys-ayn)"' /proc/bus/input/devices | sed 's/^N: Name=/  /'
+    ls /run/udev/rules.d/*-inputplumber-hide-* >/dev/null 2>&1 && echo "raw devices currently hidden by InputPlumber" ;;
+  on) thor-ctl inputplumber on && "$0" status ;;
+  off) thor-ctl inputplumber off && echo "InputPlumber off; raw devices in use." ;;
+  profile)
+    [[ -z ${2:-} ]] && { [[ -f $D ]] && echo rocknix || echo upstream; exit 0; }
+    case $2 in
+      rocknix|upstream) exec thor-ctl remap "$2" ;;
+      *) echo "profile must be rocknix|upstream" >&2; exit 2 ;;
+    esac ;;
+  *) sed -n 2,9p "$0"; exit 2 ;;
+esac
