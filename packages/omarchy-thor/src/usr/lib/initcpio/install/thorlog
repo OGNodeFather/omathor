@@ -8,6 +8,11 @@ build() {
     add_binary sync
     add_binary hexdump
     add_binary grep
+    # msm DRM is a module (scripts/build-kernel.sh); the hook loads it itself, after the
+    # log directory exists. Added explicitly because autodetect in the image-build chroot
+    # sees the build host's /sys and would drop it. '?' = no error on a built-in msm.
+    # No GPU firmware is added: the GPU loads it on first open, retried after switch_root.
+    add_module 'msm?'
     add_runscript
 }
 help() {

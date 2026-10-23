@@ -57,8 +57,8 @@ audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
 usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
 ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
-efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off console=tty0
-fbcon=rotate:1 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
+efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb
+keep_bootcon loglevel=5 console=tty0 fbcon=rotate:1 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
 ```
 
 * Image d: aligned with the known-good ROCKNIX 20261001 Thor KERNEL (boot image header
