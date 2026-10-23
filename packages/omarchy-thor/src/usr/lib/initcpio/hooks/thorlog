@@ -1,0 +1,104 @@
+#!/usr/bin/ash
+# shellcheck shell=dash
+# AYN Thor boot logger (initramfs part). Writes ONLY to the microSD ESP:
+#   - the partition with the image's fixed p1 PARTUUID (scripts/assemble-image.sh P1_UUID),
+#   - which must be /dev/mmcblkNp1 (SD; internal storage is UFS = /dev/sd*), and
+#   - whose disk's p2 carries the root PARTUUID (same card as the root).
+# Anything else: no mount, no write. Layout on the ESP:
+#   /thor-logs/bootcount, /thor-logs/boot-N/initramfs-{info,dmesg,state}.txt (last 10 boots)
+# mkinitcpio's init drops to its emergency shell when the root cannot be mounted
+# (/usr/lib/initcpio/init: "Failed to mount the real root device." -> launch_interactive_shell);
+# in that case this logger keeps rewriting dmesg every 3 s. The systemd part is
+# /usr/lib/thor/bootlog (thor-bootlog.service).
+
+THORLOG_ESP_PARTUUID=6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71
+THORLOG_ROOT_PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46
+THORLOG_MNT=/run/thorlog-esp
+
+thorlog_find_esp() {
+    local esp rootp
+    esp=$(blkid -t PARTUUID="$THORLOG_ESP_PARTUUID" -o device 2>/dev/null | head -n1)
+    rootp=$(blkid -t PARTUUID="$THORLOG_ROOT_PARTUUID" -o device 2>/dev/null | head -n1)
+    case "$esp" in /dev/mmcblk[0-9]p1|/dev/mmcblk[0-9][0-9]p1) ;; *) return 1 ;; esac
+    [ "$rootp" = "${esp%p1}p2" ] || return 1
+    echo "$esp"
+}
+
+thorlog_dump() {
+    dmesg > "$1/initramfs-dmesg.txt" 2>&1
+    { echo "uptime: $(cat /proc/uptime)"; echo "--- cmdline"; cat /proc/cmdline
+      echo "--- mounts"; cat /proc/mounts
+      echo "--- blkid"; blkid; echo "--- /dev"; ls /dev
+      echo "--- /sys/class/drm"; ls /sys/class/drm 2>&1
+      echo "--- /sys/class/graphics"; ls /sys/class/graphics 2>&1
+      echo "--- deferred probes"; cat /sys/kernel/debug/devices_deferred 2>&1
+    } > "$1/initramfs-state.txt" 2>&1
+    sync
+}
+
+thorlog_loop() {
+    local dev n dir i=0
+    mkdir -p "$THORLOG_MNT"
+    if ! grep -q " $THORLOG_MNT " /proc/mounts; then
+        # sdhci-msm probes asynchronously: wait for the card, up to ~10 min
+        while [ $i -lt 300 ]; do
+            dev=$(thorlog_find_esp) && mount -t vfat -o rw,noatime,flush "$dev" "$THORLOG_MNT" 2>/dev/null && break
+            [ -e /run/thorlog.stop ] && return 0
+            sleep 2; i=$((i+1))
+        done
+        grep -q " $THORLOG_MNT " /proc/mounts || return 0
+    fi
+    mkdir -p "$THORLOG_MNT/thor-logs"
+    if [ -s /run/thorlog.bootdir ]; then
+        dir="$THORLOG_MNT/thor-logs/$(cat /run/thorlog.bootdir)"
+    else
+        n=$(cat "$THORLOG_MNT/thor-logs/bootcount" 2>/dev/null)
+        case "$n" in ''|*[!0-9]*) n=0 ;; esac
+        n=$((n+1)); echo "$n" > "$THORLOG_MNT/thor-logs/bootcount"
+        rm -rf "$THORLOG_MNT/thor-logs/boot-$((n-10))"
+        dir="$THORLOG_MNT/thor-logs/boot-$n"
+        echo "boot-$n" > /run/thorlog.bootdir
+    fi
+    mkdir -p "$dir"
+    { echo "initramfs logger started at uptime $(cat /proc/uptime) on $dev"; cat /proc/version; } >> "$dir/initramfs-info.txt"
+    while :; do
+        thorlog_dump "$dir"
+        [ -e /run/thorlog.emergency ] && { echo "EMERGENCY: $(cat /run/thorlog.emergency)" >> "$dir/initramfs-info.txt"; rm -f /run/thorlog.emergency; }
+        if [ -e /run/thorlog.stop ]; then
+            echo "real root mounted at uptime $(cat /proc/uptime)" >> "$dir/initramfs-info.txt"
+            thorlog_dump "$dir"; umount "$THORLOG_MNT"; rm -f /run/thorlog.pid; return 0
+        fi
+        sleep 3
+    done
+}
+
+thorlog_start() {
+    rm -f /run/thorlog.stop
+    thorlog_loop </dev/null >/dev/null 2>&1 &
+    echo $! > /run/thorlog.pid
+}
+
+run_earlyhook() {
+    mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null   # devices_deferred; harmless if it fails
+    thorlog_start
+}
+
+run_latehook() {
+    local i=0
+    # init runs late hooks even when the root mount failed; keep logging in that case
+    [ "$(stat -c %D /)" = "$(stat -c %D /sysroot 2>/dev/null)" ] && return 0
+    touch /run/thorlog.stop
+    while [ -e /run/thorlog.pid ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
+    [ -e /run/thorlog.pid ] && { kill "$(cat /run/thorlog.pid)" 2>/dev/null; rm -f /run/thorlog.pid; }
+    grep -q " $THORLOG_MNT " /proc/mounts && umount "$THORLOG_MNT"
+    umount /sys/kernel/debug 2>/dev/null
+    return 0
+}
+
+run_emergencyhook() {
+    # called by init right before an emergency shell: note it, make sure the logger runs
+    echo "emergency shell at uptime $(cat /proc/uptime)" > /run/thorlog.emergency
+    if [ ! -e /run/thorlog.pid ] || ! kill -0 "$(cat /run/thorlog.pid)" 2>/dev/null; then
+        thorlog_start
+    fi
+}

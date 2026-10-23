@@ -1,0 +1,17 @@
+#!/bin/bash
+# AYN Thor: boot logs on the microSD ESP from the very first userspace moment.
+# See usr/lib/initcpio/hooks/thorlog. Needs vfat + sdhci-msm built into the kernel
+# (CONFIG_VFAT_FS=y, CONFIG_MMC_SDHCI_MSM=y in the ROCKNIX SM8550 config).
+build() {
+    add_binary blkid
+    add_binary dmesg
+    add_binary sync
+    add_runscript
+}
+help() {
+    cat <<HELPEOF
+Mounts the AYN Thor microSD ESP (PARTUUID 6a7d6b2e-...) inside the initramfs and keeps
+writing dmesg to /thor-logs/boot-N/ every 3 s until the real root is mounted. If the
+root never mounts (emergency shell), it keeps logging forever. Writes only to the SD card.
+HELPEOF
+}

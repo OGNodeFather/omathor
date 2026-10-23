@@ -1,0 +1,41 @@
+#!/bin/bash
+# AYN Thor boot logger (systemd part, thor-bootlog.service). Continues the log the
+# initramfs hook (thorlog) started on the microSD ESP (/boot = SD p1), so every boot
+# leaves dmesg + journal on the card even when the screens stay black.
+# Writes only under /boot/thor-logs, and only if /boot is the SD card ESP.
+set -u
+# Same checks as the initramfs hook: /boot must be /dev/mmcblkNp1 with the image's p1
+# PARTUUID, on the same card as the root (p2). Internal UFS (/dev/sd*) never qualifies.
+ESP_PARTUUID=6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71
+ROOT_PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46
+src=$(findmnt -no SOURCE /boot 2>/dev/null) || exit 0
+rootp=$(blkid -t PARTUUID="$ROOT_PARTUUID" -o device 2>/dev/null | head -n1)
+if [[ ! $src =~ ^/dev/mmcblk[0-9]+p1$ ]] || [[ $(blkid -s PARTUUID -o value "$src" 2>/dev/null) != "$ESP_PARTUUID" ]] \
+   || [[ $rootp != "${src%p1}p2" ]]; then
+  echo "/boot ($src) is not the Thor SD ESP; not logging"; exit 0
+fi
+L=/boot/thor-logs; mkdir -p "$L"
+if [[ -r /run/thorlog.bootdir ]]; then d=$L/$(cat /run/thorlog.bootdir)
+else n=$(cat "$L/bootcount" 2>/dev/null); [[ $n =~ ^[0-9]+$ ]] || n=0; n=$((n+1)); echo "$n" > "$L/bootcount"
+     rm -rf "$L/boot-$((n-10))"; d=$L/boot-$n; fi
+mkdir -p "$d"
+dump() {
+  dmesg -T > "$d/dmesg.txt" 2>&1 || dmesg > "$d/dmesg.txt" 2>&1
+  journalctl -b -o short-monotonic --no-pager 2>&1 | tail -n 40000 > "$d/journal.txt"
+  { echo "time: $(date -Is)  uptime: $(cut -d' ' -f1 /proc/uptime)"
+    echo "--- systemctl --failed"; systemctl --failed --no-pager 2>&1
+    echo "--- /sys/class/drm"; ls -l /sys/class/drm 2>&1
+    for c in /sys/class/drm/card*-*; do [[ -e $c/status ]] && echo "$c: $(cat "$c"/status) $(cat "$c"/enabled 2>/dev/null)"; done
+    echo "--- deferred"; cat /sys/kernel/debug/devices_deferred 2>&1
+    echo "--- remoteproc"; for r in /sys/class/remoteproc/*; do [[ -e $r/state ]] && echo "$r $(cat "$r"/name) $(cat "$r"/state)"; done
+    echo "--- lsblk"; lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTUUID,MOUNTPOINTS 2>&1
+  } > "$d/state.txt" 2>&1
+  sync -f "$d" 2>/dev/null || sync
+}
+case "${1:-run}" in
+  stop) dump; exit 0 ;;
+esac
+# every 10 s for the first 3 min, then every 60 s for 15 min
+for _ in $(seq 18); do dump; sleep 10; done
+for _ in $(seq 15); do dump; sleep 60; done
+dump

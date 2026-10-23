@@ -45,7 +45,11 @@ for pk in thor-extra-firmware omarchy-thor; do
   L=$(C bash -c "pacman -Qlpq /var/tmp/omarchy-thor/$pk-$V-*.pkg.tar.* | grep -v '/\$'")
   while read -r f; do
     [[ -e $R$f || -L $R$f ]] || continue
-    if C pacman -Qoq "$f" >/dev/null 2>&1; then echo "owned by another package: $f"; exit 1; fi
+    # re-runnable: files already owned by our own packages are upgraded by pacman -U
+    if o=$(C pacman -Qoq "$f" 2>/dev/null); then
+      [[ $o == omarchy-thor || $o == thor-extra-firmware ]] && continue
+      echo "owned by another package ($o): $f"; exit 1
+    fi
     rm -f "$R$f"
   done <<<"$L"
 done
@@ -55,7 +59,7 @@ done
 #    assemble-image.sh builds it once /etc/thor/kernel-cmdline is written)
 C bash -c "pacman --disable-sandbox --noconfirm -U /var/tmp/omarchy-thor/thor-extra-firmware-$V-*.pkg.tar.* /var/tmp/omarchy-thor/omarchy-thor-$V-*.pkg.tar.*"
 cmp "$W/hardware.conf.before" "$R/etc/thor/hardware.conf"
-C systemctl enable thor-growroot.service thor-firewall-firstboot.service thor-placeholder-guard.service
+C systemctl enable thor-growroot.service thor-firewall-firstboot.service thor-placeholder-guard.service thor-bootlog.service
 C systemd-tmpfiles --create /usr/lib/tmpfiles.d/thor-fan.conf
 C gpasswd -a omarchy thor
 C groupdel thorfan 2>/dev/null || true

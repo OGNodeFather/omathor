@@ -1,0 +1,13 @@
+[Unit]
+Description=AYN Thor: save dmesg + journal of this boot to the microSD ESP (/boot/thor-logs)
+After=local-fs.target boot.mount
+RequiresMountsFor=/boot
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/thor/bootlog run
+ExecStop=/usr/lib/thor/bootlog stop
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
