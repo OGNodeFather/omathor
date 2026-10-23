@@ -307,6 +307,25 @@ is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,s
 * Check on the device: `journalctl -b | grep -i "ordering cycle"` (expect nothing),
   `systemctl is-active NetworkManager ufw`, `ufw status`.
 
+## Pop-out and About stay on one screen (fixes-17)
+
+* Two Omarchy windows resize themselves after the window rules apply, so PR #17's size rules
+  could not hold them. SUPER+O (`omarchy-hyprland-window-pop`, lines 6-7 and 29) resizes to an
+  exact 1300x900. About (`omarchy-launch-about`) re-adds its remembered size as a numeric rule
+  via `hyprctl eval` (lines 90-95) and resizes the window to its measured content (line 186).
+  A dispatcher resize ignores window rules in Hyprland 0.56.2 (`Actions::resize` ->
+  `CDefaultFloatingAlgorithm::resizeTarget` -> `CWindowTarget::updatePos`).
+* `thor.lua` now caps exact resizes of a named floating window at the same 90% x 80% of its
+  monitor that the float rules use (691x345 top, 446x345 bottom). It also turns About's numeric
+  size rule into that `min()` expression. Relative, mouse and active-window resizes, tiled
+  windows, and sizes that already fit are left unchanged. On a large external display, Omarchy's
+  sizes still apply.
+* About's content is wider than a Thor panel, so on the panels it wraps inside the capped window.
+* `omarchy-thor-sync` refreshes an unmodified `~/.config/hypr/thor.lua` from the 470ce8f image.
+  Its hashes were added to `thor.lua.legacy-sha256`.
+* Check on the device: SUPER+O on a terminal and Menu > About should each stay on one screen.
+  `hyprctl clients -j | jq '.[] | select(.floating) | {class, size}'` should show no width over 691.
+
 ## Safety: why this cannot write the Thor's internal storage
 
 * AYN's U-Boot applies EFI **capsules** found in `\EFI\UpdateCapsule\` to the internal
