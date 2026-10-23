@@ -2,8 +2,9 @@
 -- Connector names, modes, rotation and placement follow Thorch @82e7472e
 -- (thorch-display-setup: "DSI-2 1080x1920 --rotate right --pos 0x0",
 --  "DSI-1 1080x1240 --rotate right", kwinoutputconfig.json scale 2.5).
--- DSI-2 = top 6" CH13726A panel on mdss_dsi0 (1080x1920@120)
--- DSI-1 = bottom 3.92" ICNA3520 panel on mdss_dsi1 (1080x1240@60)
+-- DSI-2 = top 6" Chipone ICNA3520 panel on mdss_dsi1 @ ae96000 (1080x1920@120)
+-- DSI-1 = bottom 3.92" CH13726A panel on mdss_dsi0 @ ae94000 (1080x1240@60)
+-- (dpu_kms.c _dpu_kms_initialize_dsi numbers dsi0 first: dsi0 -> DSI-1, dsi1 -> DSI-2.)
 -- transform 3 = 270 deg (wl_output), the same as xrandr "right" / KWin "Rotated270".
 -- Logical sizes at scale 2.5: top 768x432, bottom 496x432 -> bottom centred below top.
 hl.monitor({ output = "DSI-2", mode = "1080x1920@120", position = "0x0",   scale = 2.5, transform = 3 })

@@ -8,7 +8,7 @@
 -- DSI-2 = top 6" Chipone ICNA3520 panel on mdss_dsi1 @ ae96000 (1080x1920@120,
 --         backlight ae96000.dsi.0)
 -- DSI-1 = bottom 3.92" Chipwealth CH13726A panel on mdss_dsi0 @ ae94000 (1080x1240@60,
---         backlight ae94000.dsi.0); panel-chipwealth-ch13726a.c "thor_bottom" mode
+--         backlight ae94000.dsi.0); panel-ddic-ch13726a.c rpminiv2 mode ("ch13726a,thor", 60 Hz only)
 -- transform 3 = 270 deg (wl_output), the same as xrandr "right" / KWin "Rotated270".
 -- Logical sizes at scale 2.5: top 768x432, bottom 496x432 -> bottom centred below top.
 hl.monitor({ output = "DSI-2", mode = "1080x1920@120", position = "0x0",   scale = 2.5, transform = 3 })

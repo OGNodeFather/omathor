@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=5
+pkgrel=6
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -24,7 +24,11 @@ package_omarchy-thor() {
   license=('GPL-2.0-or-later' 'GPL-2.0-only')   # Thorch-derived tools stay GPL-2.0-only
   depends=('omarchy' 'bash' 'python' 'jq' 'sudo' 'systemd' 'brightnessctl' 'util-linux'
            'libnotify' 'lm_sensors' 'thor-extra-firmware'
-           'systemd-ukify' 'mkinitcpio')
+           'systemd-ukify' 'mkinitcpio'
+           # Adreno 740: qcom/a740_sqe.fw, qcom/gmu_gen70200.bin, qcom/sm8550/a740_zap.mbn
+           # (the same upstream files ROCKNIX ships, devices/SM8550/config/kernel-firmware.dat)
+           # and the freedreno GL/GBM + turnip Vulkan drivers Hyprland renders with
+           'linux-firmware-qcom' 'mesa' 'vulkan-freedreno')
   optdepends=('inputplumber: controller remapping (Setup > AYN Thor > Controller)'
               'wvkbd: on-screen keyboard (thor-osk)'
               'evtest: thor-start-gamepad-tester')

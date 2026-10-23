@@ -75,6 +75,21 @@ for t in top_touchscreen bottom_touchscreen; do
   [[ -n $ev ]] && ok "$t -> /dev/input/$(basename "$(dirname "$(dirname "$ev")")") (udev WL_OUTPUT=$(udevadm info -q property -n /dev/input/$(basename "$(dirname "$(dirname "$ev")")") 2>/dev/null | sed -n 's/^WL_OUTPUT=//p'))" || bad "$t input device missing"
 done
 
+hr "GPU (Adreno 740: msm + Mesa freedreno/turnip)"
+for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn; do
+  compgen -G "/usr/lib/firmware/$f*" >/dev/null && ok "firmware $f present" || bad "firmware $f missing (linux-firmware-qcom)"
+done
+ls /dev/dri/renderD* >/dev/null 2>&1 && ok "render node present: $(ls /dev/dri/renderD* | tr '\n' ' ')(exists even without GPU firmware)" || bad "no /dev/dri/renderD* (no GPU rendering)"
+k=$(journalctl -k -b --no-pager 2>/dev/null)
+if [[ -n $k ]]; then
+  e=$(grep -i -E 'gpu hw init failed|zap|gmu.*(fail|timeout|error)|hangcheck|GPU hang' <<<"$k" | tail -5)
+  if grep -q 'loaded qcom/a740_sqe.fw' <<<"$k" && grep -q 'loaded qcom/gmu_gen70200.bin' <<<"$k"; then
+    [[ -z $e ]] && ok "msm loaded a740_sqe.fw + gmu_gen70200.bin, no GPU init/zap/GMU errors (GPU up)" || bad "GPU firmware loaded but GPU init reported errors (below)"
+  else bad "msm never loaded a740_sqe.fw/gmu_gen70200.bin (GPU not initialised; one 'failed to load a740_sqe.fw' from the initramfs is expected)"; fi
+  [[ -n $e ]] && sed 's/^/         log: /' <<<"$e"
+else info "kernel log not readable (run: sudo thor-selftest)"; fi
+have vulkaninfo && vulkaninfo --summary 2>/dev/null | grep -m2 -E 'deviceName|driverName' | sed 's/^ */         vulkan: /'
+
 hr "On-screen keyboard (wvkbd + thor-osk)"
 have wvkbd-mobintl && ok "wvkbd-mobintl installed ($(pacman -Q wvkbd 2>/dev/null || echo 'not from pacman'))" || bad "wvkbd-mobintl not installed (touch-only typing unavailable)"
 have thor-osk && ok "thor-osk present (toggle: thor-osk, SUPER+SHIFT+K, top-bar keyboard icon, app launcher)" || bad "thor-osk missing"
