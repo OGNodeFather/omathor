@@ -30,6 +30,9 @@ $CH gpasswd -a omarchy thorfan
 
 # Omarchy's deferred qualcomm leaves are laptop (X1/Limine/UKI/firmware-extract) steps.
 sed -i '\#^install/hardware/qualcomm/#d' "$R/var/lib/omarchy/image/deferred-steps"
+# Pre-seed Omarchy fix-fkeys.sh (cbd44ba1) so first-boot provisioning sees no initramfs input change
+# and does not run mkinitcpio -P (which would rewrite the validated UKI via the thor-uki hook).
+[[ -f $R/etc/modprobe.d/hid_apple.conf ]] || printf 'options hid_apple fnmode=2\n' >"$R/etc/modprobe.d/hid_apple.conf"
 
 # Hyprland: Thor monitors/touch + first-login password prompt, in skel and home
 for H in "$R/etc/skel" "$R/home/omarchy"; do
