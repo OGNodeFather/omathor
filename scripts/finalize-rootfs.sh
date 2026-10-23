@@ -52,4 +52,16 @@ ln -sfn /dev/null "$R/etc/modprobe.d/qualcomm-adsp-nofw.conf"
 # aarch64 set): pre-creating the config makes config/snapper.sh skip
 # `snapper create-config /`, which otherwise fails with exit 127.
 mkdir -p "$R/etc/snapper/configs"; touch "$R/etc/snapper/configs/root"
+# Omarchy's install/config/firewall.sh needs live netfilter in the build host's kernel: it
+# fails in a qemu-user chroot ("iptables: Failed to initialize nft: Protocol not supported"),
+# and in a native chroot it would talk to the build host's own firewall. During the build it
+# is replaced by the two file-only steps (ENABLED=yes, enable ufw.service); the rules
+# themselves are applied once on the Thor by thor-firewall-firstboot.service (omarchy-thor).
+FW=$R/usr/share/omarchy/install/config/firewall.sh
+cp -p "$FW" "$B/omarchy-firewall.sh.orig"
+trap 'cp -p "$B/omarchy-firewall.sh.orig" "$FW"' EXIT
+printf '%s\n' '# omathor build-time stub (see scripts/finalize-rootfs.sh)' \
+  "sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf" 'systemctl enable ufw' >"$FW"
 $CH env OMARCHY_MIRROR=rc omarchy-apply-system --install-user omarchy --first-install
+cp -p "$B/omarchy-firewall.sh.orig" "$FW"; trap - EXIT
+$CH pacman -Qkkq omarchy 2>/dev/null | grep -q firewall.sh && { echo "firewall.sh not restored"; exit 1; } || true

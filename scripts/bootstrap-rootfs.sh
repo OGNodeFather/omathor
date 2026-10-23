@@ -58,6 +58,15 @@ grep -q '^\[omarchy\]' "$R/etc/pacman.conf" || \
 P -Rns linux-aarch64 || true
 mapfile -t PKGS < <(grep -v -e '^#' -e '^$' "$OMATHOR_REPO/manifest/omarchy-packages.txt")
 P -Syu --needed "${PKGS[@]}"
+# omarchy-settings' install scriptlet runs before the cups group exists in the same transaction
+# ("install: invalid group 'cups'"), so its etc-overrides step (hardened cups-files.conf) is
+# incomplete. Re-run that upstream function now that cups is installed. (Reinstalling the
+# package instead is refused in a chroot by Omarchy's passwordless-sudo pre-transaction hook.)
+# The scriptlet's other failure ("Temporary Omarchy sudo grants remain ...") only concerns a
+# marker in /run (a tmpfs inside arch-chroot), so nothing of it lands in the image.
+C getent group cups >/dev/null || { echo "cups group missing after install"; exit 1; }
+C bash -c 'set -e; source /var/lib/pacman/local/omarchy-settings-*/install; _etc_overrides_apply'
+cmp "$R/usr/share/omarchy/etc-overrides/cups-cups-files.conf" "$R/etc/cups/cups-files.conf"
 got=$(C pacman -Q omarchy | cut -d' ' -f2)
 [[ $got = "$OMARCHY_VERSION" ]] || echo "NOTE: omarchy $got installed (images a/b used $OMARCHY_VERSION)"
 echo "BOOTSTRAP OK"
