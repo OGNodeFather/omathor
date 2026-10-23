@@ -35,6 +35,7 @@ package_omarchy-thor() {
 
   cd "omarchy-thor-$pkgver"
   cp -a --no-preserve=ownership . "$pkgdir/"
+  chmod 755 "$pkgdir/usr/lib/thor/bootlog"   # git may check it out 644; the service execs it
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

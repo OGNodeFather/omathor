@@ -93,8 +93,8 @@ for n in sm8550-ayn-odin2.dtb sm8550-ayn-thor.dtb; do
 echo "== UKI (/usr/lib/thor/mkuki inside the rootfs)"
 arch-chroot "$R" mkinitcpio -p thor
 # The display driver is a module now (PR #9); without it in the initramfs the screens never start.
-arch-chroot "$R" lsinitcpio /boot/initramfs-thor.img | grep -q '/msm\.ko' \
-  || { echo "initramfs lacks msm.ko"; exit 1; }
+arch-chroot "$R" lsinitcpio /boot/initramfs-thor.img > "$W/initramfs.list"
+grep -q '/msm\.ko' "$W/initramfs.list" || { echo "initramfs lacks msm.ko"; exit 1; }
 arch-chroot "$R" env THOR_UKI_BUILD=1 /usr/lib/thor/mkuki
 U=$R/boot/EFI/BOOT/BOOTAA64.EFI
 rm -rf "$R/boot/EFI/thor"   # no ".previous" on a fresh image
