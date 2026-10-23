@@ -53,13 +53,18 @@ Fixed IDs: p1 PARTUUID `6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71`, p2 PARTUUID
 ## Kernel command line
 
 ```
-panic=30 audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
+audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
 usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
 ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
-efi=noruntime console=ttyMSM0,115200n8 console=tty0 fbcon=rotate:1
+efi=noruntime log_buf_len=4M printk.devkmsg=on console=tty0 fbcon=rotate:1
 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
 ```
+
+* Image d: aligned with the known-good ROCKNIX 20261001 Thor KERNEL (boot image header
+  cmdline: `quiet rootwait console=tty0 allow_mismatched_32bit_el0 fw_devlink.strict=1 ...`):
+  `console=ttyMSM0` and `panic=30` dropped, `log_buf_len=4M printk.devkmsg=on` added so
+  the whole boot fits in dmesg/journal.
 
 * First part: Thorch/ROCKNIX's Thor cmdline (as images a/b), minus `quiet` so boot text shows.
 * `clk_ignore_unused pd_ignore_unused`: firmware leaves the display clocks/power domains on
@@ -73,6 +78,21 @@ root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
 * `console=tty0` last, so `/dev/console` and the fallback text console are on the screen.
   `fbcon=rotate:1` follows Thorch/ROCKNIX; Armbian's Thor config uses `rotate:3`, so the
   text may be upside down (cosmetic).
+
+## Display handoff (image d)
+
+Image c showed "static, then black" on the Thor. On this path the stock ABL boots AYN's
+U-Boot with the Odin 2 DT, which has `/reserved-memory/splash_region@b8000000`, so the ABL
+keeps the display running (ABL string "Display keep-alive: splash node present") and U-Boot
+only draws into it (simple-framebuffer, U-Boot `dts/upstream/.../qcs8550-ayn-odin2-common.dts`
+l.36-44, 135-140). Linux's `dispcc-sm8550.c` probe then reprograms disp_cc_pll0/pll1
+(`clk_lucid_ole_pll_configure()`, dispcc-sm8550.c l.1797-1798) under the live MDSS. The
+Lucid EVO variant already skips a running PLL ("RCGs that will lock up"), the OLE variant
+did not. `kernel/patches/0001-...` backports the upstream fix (lkml 2026-07-13, "graphical
+glitches when the mdss driver takes over", Reviewed-by Konrad Dybcio). Renegade/Armbian
+LinuxLoader.cfg documents the same class of bug (`DisableDisplayHW = true`, "the dispcc
+driver from mainline ... prevents the display hardware from initializing properly if the
+display hardware is not disabled before exiting boot services"), which U-Boot cannot do.
 
 ## Safety: why this cannot write the Thor's internal storage
 
