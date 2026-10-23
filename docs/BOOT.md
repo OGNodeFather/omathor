@@ -57,8 +57,8 @@ audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
 usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
 ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
-efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb
-keep_bootcon loglevel=5 console=tty0 fbcon=rotate:1 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
+efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off
+earlycon=efifb keep_bootcon loglevel=5 console=tty0 fbcon=rotate:1 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
 ```
 
 * Image d: aligned with the known-good ROCKNIX 20261001 Thor KERNEL (boot image header
@@ -100,6 +100,20 @@ glitches when the mdss driver takes over", Reviewed-by Konrad Dybcio). Renegade/
 LinuxLoader.cfg documents the same class of bug (`DisableDisplayHW = true`, "the dispcc
 driver from mainline ... prevents the display hardware from initializing properly if the
 display hardware is not disabled before exiting boot services"), which U-Boot cannot do.
+`kernel/patches/0002-...` does it from the kernel instead: on `ayn,thor` only, dispcc probe
+asserts DISP_CC_MDSS_CORE_BCR (0x8000), DISP_CC_MDSS_CORE_INT2_BCR (0xa000) and
+DISP_CC_MDSS_RSCC_BCR (0xc000) for 50 ms before touching the PLLs. It is an SM8550 port of
+Armbian's `patch/kernel/archive/sm8750-7.2/0700-armbian-dispcc-sm8750-knockdown-block-resets-on-probe.patch`
+(written for the Odin 3 on stock AYN UEFI), with the board gate taken from armadaos-freedom
+`0154-clk-qcom-elden-reset-live-display.patch`. dmesg lines: "asserting display block resets
+(gdscr=... pll0_mode=...)" before, "display block resets cycled" after. The PLLs are then
+either skipped by 0001 (still on) or cold-configured (if the resets cleared them).
+
+`efi=debug` (cmdline) makes the EFI stub print its progress, ending in "Exiting boot
+services...", on the top screen through U-Boot's console, and makes the kernel log the EFI
+memory map. That separates a hang before ExitBootServices from one after it. It is a separate
+argument from `efi=noruntime`; each occurrence is parsed (libstub efi-stub-helper.c:103-104,
+efi.c:109-110).
 
 ### Boot-path differences still open (image e; source: linux-scout findings-display-handoff.md)
 * **F2, splash reg not fixed up.** Under ROCKNIX the Qualcomm ABL rewrites `/reserved-memory/splash_region`
@@ -238,6 +252,7 @@ previous UKI is kept as `/boot/EFI/thor/BOOTAA64.EFI.previous`. To edit the cmdl
   public `ayn-sm8550` branch.
 * Display after ExitBootServices: the Renegade/Armbian LinuxLoader turns the display off
   first (`DisableDisplayHW = true`) because mainline dispcc may fail to take over a running
-  display. U-Boot leaves it on. Worst case: Linux boots but the msm panels stay black;
-  simpledrm/efifb (both built in) should still show a console on one screen.
+  display. U-Boot leaves it on; kernel/patches/0002 resets the display block at dispcc probe
+  instead (untested on the Thor). Scanout stops at that point, so until msm lights the
+  panels there is no console on screen; the ESP logs (thor-logs) are the fallback.
 * Boot-text rotation (`fbcon=rotate:1` vs Armbian's `3`) is unverified.

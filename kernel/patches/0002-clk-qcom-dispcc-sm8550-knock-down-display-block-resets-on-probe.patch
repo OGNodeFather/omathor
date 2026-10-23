@@ -1,0 +1,89 @@
+From: SuperKali <hello@superkali.me> (SM8550 port: omathor)
+Subject: [PATCH] clk: qcom: dispcc-sm8550: knock down display block resets on
+ probe (AYN Thor)
+
+[omathor: SM8550 port of Armbian's
+patch/kernel/archive/sm8750-7.2/0700-armbian-dispcc-sm8750-knockdown-block-resets-on-probe.patch
+(SuperKali, 2026-08-29; armbian/build fac57a02), gated to "ayn,thor" the way
+armadaos-freedom 0154-clk-qcom-elden-reset-live-display.patch gates it to
+"lenovo,elden". Same three BCRs (dispcc-sm8550.c disp_cc_sm8550_resets[]:
+CORE 0x8000, INT2 0xa000, RSCC 0xc000), asserted via the table with
+update_bits + readback as in reset.c qcom_reset_set_assert(). Logs MDSS_GDSCR
+and PLL0 MODE before asserting, so a hang here is identifiable on earlycon.
+Kernel-side equivalent of the Renegade LinuxLoader "DisableDisplayHW = true"
+(armbian/build packages/bsp/ayn-thor/LinuxLoader.cfg:43-50), which AYN U-Boot
+cannot do. Runs before clk_lucid_ole_pll_configure(): the PLLs are then either
+skipped by 0001 (still on) or cold-configured (if the resets cleared them).]
+
+---
+--- a/drivers/clk/qcom/dispcc-sm8550.c	2026-10-23 14:37:37.376162860 -0500
++++ b/drivers/clk/qcom/dispcc-sm8550.c	2026-10-23 14:45:22.643537210 -0500
+@@ -5,9 +5,11 @@
+  */
+ 
+ #include <linux/clk-provider.h>
++#include <linux/delay.h>
+ #include <linux/err.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/pm_runtime.h>
+@@ -1762,6 +1764,45 @@
+ };
+ MODULE_DEVICE_TABLE(of, disp_cc_sm8550_match_table);
+ 
++/*
++ * AYN U-Boot (the Thor's stock "UEFI" boot mode) exits boot services with the
++ * display block still running as ABL left it: dispcc PLLs locked, MDSS
++ * core/INT2/RSCC out of reset, branches on. Renegade LinuxLoader works around
++ * this on the bootloader side (DisableDisplayHW); U-Boot cannot. Mirror
++ * Armbian's kernel-side version for the Odin 3 (dispcc-sm8750 0700 patch):
++ * assert the three dispcc block resets in order, hold for a ~30 Hz frame,
++ * release in reverse, then let probe program the block. Same assert/readback
++ * as qcom_reset_set_assert() (reset.c). Thor only.
++ */
++static void disp_cc_sm8550_reset_live_display(struct device *dev,
++					      struct regmap *regmap)
++{
++	static const unsigned int bcrs[] = {
++		DISP_CC_MDSS_CORE_BCR,
++		DISP_CC_MDSS_CORE_INT2_BCR,
++		DISP_CC_MDSS_RSCC_BCR,
++	};
++	u32 gdscr = 0, pll0_mode = 0, val;
++	int i;
++
++	regmap_read(regmap, mdss_gdsc.gdscr, &gdscr);
++	regmap_read(regmap, disp_cc_pll0.offset, &pll0_mode);	/* PLL_MODE */
++	dev_info(dev, "asserting display block resets (gdscr=%#x pll0_mode=%#x)\n",
++		 gdscr, pll0_mode);
++
++	for (i = 0; i < ARRAY_SIZE(bcrs); i++) {
++		regmap_update_bits(regmap, disp_cc_sm8550_resets[bcrs[i]].reg, BIT(0), BIT(0));
++		regmap_read(regmap, disp_cc_sm8550_resets[bcrs[i]].reg, &val);
++	}
++	msleep(50);
++	for (i = ARRAY_SIZE(bcrs) - 1; i >= 0; i--) {
++		regmap_update_bits(regmap, disp_cc_sm8550_resets[bcrs[i]].reg, BIT(0), 0);
++		regmap_read(regmap, disp_cc_sm8550_resets[bcrs[i]].reg, &val);
++	}
++
++	dev_info(dev, "display block resets cycled (AYN U-Boot live display)\n");
++}
++
+ static int disp_cc_sm8550_probe(struct platform_device *pdev)
+ {
+ 	struct regmap *regmap;
+@@ -1794,6 +1835,10 @@
+ 		disp_cc_mdss_mdp_clk_src.freq_tbl = ftbl_disp_cc_mdss_mdp_clk_src_sar2130p;
+ 	}
+ 
++	/* Before the PLLs: they are then either skipped (still on) or cold-configured */
++	if (of_machine_is_compatible("ayn,thor"))
++		disp_cc_sm8550_reset_live_display(&pdev->dev, regmap);
++
+ 	clk_lucid_ole_pll_configure(&disp_cc_pll0, regmap, &disp_cc_pll0_config);
+ 	clk_lucid_ole_pll_configure(&disp_cc_pll1, regmap, &disp_cc_pll1_config);
+ 
