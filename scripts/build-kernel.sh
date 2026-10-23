@@ -19,6 +19,11 @@ for d in "$RK/packages/linux/patches/7.2" "$RK/packages/linux/patches/mainline" 
   done
 done
 rsync -a "$RK/linux/dts/" arch/arm64/boot/dts/
+# omathor's own board-dts changes: applied AFTER the ROCKNIX dts copy above, which would
+# otherwise overwrite them (kernel/patches runs before the rsync)
+for p in $(find "$OMATHOR_REPO/kernel/dts-patches" -maxdepth 1 -name '*.patch' | LC_ALL=C sort); do
+  git apply --whitespace=nowarn "$p" || { echo "FAILED $p"; exit 1; }; echo "applied dts-patches/$(basename "$p")"
+done
 fi
 cd "$SRC"
 cp "$RK/linux/linux.aarch64.conf" "$OUT/.config"

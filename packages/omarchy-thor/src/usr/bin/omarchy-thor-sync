@@ -281,6 +281,11 @@ o.rebind("SHIFT + XF86MonBrightnessUp", "Brightness max (focused screen)", "thor
 o.rebind("SHIFT + XF86MonBrightnessDown", "Brightness min (focused screen)", "thor-brightness --screen focused 1%", { locked = true, repeating = true })
 o.rebind("ALT + XF86MonBrightnessUp", "Brightness up precisely (focused screen)", "thor-brightness --screen focused +1%", { locked = true, repeating = true })
 o.rebind("ALT + XF86MonBrightnessDown", "Brightness down precisely (focused screen)", "thor-brightness --screen focused 1%-", { locked = true, repeating = true })
+-- AYN Thor lid: the input device is "gpio-keys-lid" (gpio_keys.c falls back to pdev->name;
+-- the DT node has no label), not "Lid Switch", so Omarchy's default/hypr/bindings/utilities.lua
+-- lid binds never fire. Same actions as those defaults.
+o.bind("switch:on:gpio-keys-lid", nil, "omarchy-system-lid-close", { locked = true })
+o.bind("switch:off:gpio-keys-lid", nil, "omarchy-hyprland-monitor-clamshell", { locked = true })
 LUA
 )
   # OSK shortcut only if the user has not bound thor-osk themselves
@@ -297,7 +302,7 @@ PY
       osk=$'\n-- AYN Thor: on-screen keyboard (wvkbd) on the bottom screen\no.bind("SUPER + SHIFT + K", "On-screen keyboard", "thor-osk toggle")'
     fi
   fi
-  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys)" \
+  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys, lid)" \
     '-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>' '-- <<< omarchy-thor <<<' \
     "$blk$osk" "$legacy"
 }
