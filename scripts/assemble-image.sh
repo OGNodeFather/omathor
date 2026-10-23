@@ -59,7 +59,7 @@ ESP_MIB=${ESP_MIB:-1024}
 #    display driver takes over; no efifb/fbcon driver involved, so video=efifb:off stays
 #    (drivers/firmware/efi/earlycon.c; Documentation/admin-guide/kernel-parameters.txt
 #    "earlycon= efifb"). keep_bootcon keeps it past console_init, where tty0 would drop it.
-#  + loglevel=5: only warnings and worse go to the screens (each earlycon line scrolls the
+#  + loglevel=7: info and worse reach the screen, so "Machine model: AYN Thor" and the dispcc reset lines show how far a silent hang got (was 5).
 #    whole 8 MB framebuffer); dmesg/thor-logs still get every level.
 #  CONFIG_PANIC_TIMEOUT=0 and no panic=: a panic stays on screen.
 #  + efi=debug (separate from efi=noruntime; both forms parse, each occurrence is handled):
@@ -67,7 +67,7 @@ ESP_MIB=${ESP_MIB:-1024}
 #    to U-Boot's console on the top screen, splitting a hang before ExitBootServices from one
 #    after it, and the kernel prints the EFI memory map to dmesg (EFI_DBG).
 #    libstub/efi-stub-helper.c:103-104, drivers/firmware/efi/efi.c:109-110.
-CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb keep_bootcon loglevel=5 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb keep_bootcon loglevel=7 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
 rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"
@@ -92,6 +92,9 @@ for n in sm8550-ayn-odin2.dtb sm8550-ayn-thor.dtb; do
 
 echo "== UKI (/usr/lib/thor/mkuki inside the rootfs)"
 arch-chroot "$R" mkinitcpio -p thor
+# The display driver is a module now (PR #9); without it in the initramfs the screens never start.
+arch-chroot "$R" lsinitcpio /boot/initramfs-thor.img | grep -q '/msm\.ko' \
+  || { echo "initramfs lacks msm.ko"; exit 1; }
 arch-chroot "$R" env THOR_UKI_BUILD=1 /usr/lib/thor/mkuki
 U=$R/boot/EFI/BOOT/BOOTAA64.EFI
 rm -rf "$R/boot/EFI/thor"   # no ".previous" on a fresh image
