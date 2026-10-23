@@ -1,0 +1,6 @@
+# AYN Thor: apply the Wi-Fi country from /etc/conf.d/wireless-regdom (WIRELESS_REGDOM="XX").
+# wireless-regdb's own 85-regulatory.rules runs set-wireless-regdom on the "add" uevent of
+# /module/cfg80211, which never happens here because cfg80211 is built in. Use the
+# wiphy (ieee80211 subsystem) creation instead; set-wireless-regdom does nothing when the
+# variable is unset, so the regdomain then follows the driver/11d hint.
+ACTION=="add", SUBSYSTEM=="ieee80211", RUN+="/usr/bin/set-wireless-regdom"
