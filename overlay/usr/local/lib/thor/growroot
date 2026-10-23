@@ -1,0 +1,36 @@
+#!/bin/bash
+# First boot: grow the root partition (always the LAST partition, #2) to the end
+# of the microSD and grow the ext4 filesystem online. Runs once (marker file).
+# Uses util-linux sfdisk (which also moves the backup GPT header to the end of
+# the larger card on write), partx (BLKPG resize of the in-use partition) and
+# e2fsprogs resize2fs (online ext4 grow).
+#
+# SAFETY (project rule: never write internal storage): this refuses to touch
+# anything that is not the microSD it booted from:
+#  - root must be the partition named by root=PARTUUID= on the kernel cmdline,
+#  - its disk must be an mmcblk device whose sysfs path is under the SM8550 SD
+#    controller (DT mmc@8804000 -> platform device 8804000.mmc),
+#  - its sysfs path must not contain the UFS controller (ufshc@1d84000 -> 1d84000.ufshc),
+#  - the partition must be the last one on that disk.
+set -euo pipefail
+marker=/var/lib/thor/growroot.done
+[[ -e $marker ]] && exit 0
+die() { echo "growroot: REFUSING: $*" >&2; exit 1; }
+part=$(findmnt -no SOURCE /)
+pname=${part#/dev/}
+want=$(sed -n 's/.*root=PARTUUID=\([^ ]*\).*/\1/p' /proc/cmdline)
+have=$(lsblk -dno PARTUUID "$part")
+[[ -n $want && ${have,,} == "${want,,}" ]] || die "root $part PARTUUID '$have' != cmdline '$want'"
+dname=$(lsblk -dno PKNAME "$part"); disk=/dev/$dname
+[[ $dname == mmcblk* ]] || die "$disk is not an mmcblk (SD) device"
+syspath=$(readlink -f "/sys/class/block/$dname")
+[[ $syspath == */8804000.mmc/* ]] || die "$disk ($syspath) is not on the SD controller 8804000.mmc"
+[[ $syspath != *ufshc* ]] || die "$disk is on the UFS controller"
+partnum=$(cat "/sys/class/block/$pname/partition")
+last=$(ls -d /sys/class/block/"$dname"/"$dname"p* | sed 's/.*p//' | sort -n | tail -1)
+[[ $partnum == "$last" ]] || die "root is partition $partnum but the last partition is $last"
+echo "growroot: $part (partition $partnum of $disk, $syspath)"
+echo ", +" | sfdisk --no-reread --no-tell-kernel --force -N "$partnum" "$disk"
+partx -u -n "$partnum" "$disk"
+resize2fs "$part"
+mkdir -p /var/lib/thor && touch "$marker"

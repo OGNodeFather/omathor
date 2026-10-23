@@ -1,0 +1,4 @@
+# From Thorch @82e7472e packages/thorch-kde-defaults/payload/usr/lib/udev/rules.d/90-thorch-touchscreen-calibration.rules
+# i2c@a90000 = i2c4 = top FT5426 (DSI-2); i2c@98c000 = i2c_hub_3 = bottom FT5452 (DSI-1) per qcs8550-ayn-thor.dts / sm8550.dtsi
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{ID_PATH}=="platform-a90000.i2c", ENV{WL_OUTPUT}="DSI-2", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 -1 1 1 0 0"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{ID_PATH}=="platform-98c000.i2c", ENV{WL_OUTPUT}="DSI-1", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 -1 1 1 0 0"

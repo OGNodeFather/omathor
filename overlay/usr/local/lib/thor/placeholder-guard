@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs as root before the display manager. While the 'omarchy' account still
+# has the image's placeholder password, keep the first-boot autologin; once the
+# owner has changed it, remove the autologin drop-in for good.
+set -euo pipefail
+ref=/var/lib/thor/placeholder.shadow
+dropin=/etc/sddm.conf.d/thor-autologin.conf
+[[ -f $dropin ]] || exit 0
+[[ -f $ref ]] || { rm -f "$dropin"; exit 0; }
+current=$(getent shadow omarchy | cut -d: -f2 || true)
+if [[ -z $current || $current != "$(cat "$ref")" ]]; then
+  rm -f "$dropin" "$ref"
+fi

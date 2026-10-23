@@ -1,0 +1,26 @@
+# Build outputs and inputs never belong in git. Inputs are fetched by scripts/fetch-inputs.sh.
+/work/
+/out/
+*.img
+*.img.gz
+*.img.xz
+*.img.zst
+*.img.sha256
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.tgz
+*.pkg.tar.*
+*.zip
+*.dtb
+*.ko
+*.elf
+*.mbn
+*.bin
+*.log
+!docs/PROGRESS.log
+*.part
+__pycache__/
+*.pyc
+.DS_Store

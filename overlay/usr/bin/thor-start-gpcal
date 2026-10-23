@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# From Thorch thorch-start-gpcal @82e7472 (GPL-2.0-or-later); renamed thorch- -> thor-.
+# GPcal (MIT, https://github.com/cdeletre/GPcal @2077e7af) saves to /etc/thor/gpcal.sh
+# in this image (patched), applied at boot by thor-gpcal-apply.service.
+set -euo pipefail
+
+if ! command -v gpcal >/dev/null 2>&1; then
+  echo "GPcal is not installed." >&2
+  exit 1
+fi
+
+if [[ "${EUID}" -eq 0 ]]; then
+  cd /usr/share/gpcal
+  pyxel_site="/usr/share/gpcal/pyxel/lib/python3.13/site-packages"
+  if [[ ! -d "${pyxel_site}" ]]; then
+    echo "GPcal Pyxel runtime is missing: ${pyxel_site}" >&2
+    exit 1
+  fi
+  exec env \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH="${pyxel_site}${PYTHONPATH:+:${PYTHONPATH}}" \
+    python3 main.py "$@"
+fi
+
+if command -v pkexec >/dev/null 2>&1; then
+  exec pkexec /usr/bin/env \
+    DISPLAY="${DISPLAY:-}" \
+    WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
+    XAUTHORITY="${XAUTHORITY:-}" \
+    HOME="${HOME}" \
+    /usr/bin/thor-start-gpcal "$@"
+fi
+
+exec sudo -E /usr/bin/thor-start-gpcal "$@"

@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The Thor kernel (ROCKNIX SM8550 config) has no Landlock
+# (CONFIG_SECURITY_LANDLOCK is not set), so pacman's download sandbox cannot
+# restrict the filesystem. Like Thorch (scripts/build-image.sh @82e7472e,
+# "disable only the unsupported filesystem portion of the download sandbox"),
+# keep DownloadUser + the seccomp filter and set only DisableSandboxFilesystem.
+# omarchy-refresh-pacman / channel switches copy a fresh pacman.conf over
+# /etc/pacman.conf, so this runs at every boot and re-adds the line if missing.
+set -eu
+conf=/etc/pacman.conf
+[ -f /sys/kernel/security/lsm ] && grep -qw landlock /sys/kernel/security/lsm && exit 0
+grep -q '^DisableSandboxFilesystem' "$conf" && exit 0
+sed -i '/^\[options\]/a DisableSandboxFilesystem' "$conf"
+logger -t thor-pacman-sandbox "added DisableSandboxFilesystem to $conf (kernel has no Landlock)" || true

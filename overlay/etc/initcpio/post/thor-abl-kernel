@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# mkinitcpio post hook (mkinitcpio >= 36 runs /etc/initcpio/post/* with
+# $1 = kernel image and $2.. = generated images). Whenever the Thor initramfs is
+# regenerated, rebuild the stock-ABL /boot/KERNEL so it embeds the new
+# initramfs (same idea as Thorch's thorch-rebuild-abl-kernel).
+for img in "${@:2}"; do
+  if [[ "$img" == /boot/initramfs-thor.img ]]; then
+    exec /usr/local/lib/thor/mkabl-kernel
+  fi
+done
+exit 0

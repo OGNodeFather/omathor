@@ -1,0 +1,15 @@
+[Unit]
+Description=AYN Thor image: grow root partition and filesystem to fill the microSD
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=!/var/lib/thor/growroot.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/thor/growroot
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,58 @@
+#!/bin/bash
+# thor-fan: temperatures + fan status/control for the AYN Thor Omarchy image.
+# Wraps thor-fancontrol (ported from Thorch thorch-fancontrol @82e7472, which
+# adapts ROCKNIX's SM8550 fancontrol). The kernel does NOT drive this fan from
+# temperature: qcs8550-ayn-common.dtsi has fan trip points but no cooling-maps
+# that reference &pwm_fan, so the userspace daemon is what runs the curve.
+#
+#   thor-fan [status]         thermal zones, fan pwm/rpm, profile, mode
+#   thor-fan profile [P]      show/set profile quiet|moderate|aggressive (root; restarts daemon)
+#   thor-fan auto             follow the profile curve (default)
+#   thor-fan set N            manual N% (0-100). Ignored while the hottest sensor is
+#                             >= min(profile max temp, 85 C) - the curve then applies.
+#   thor-fan bar              one-line JSON for the Omarchy bar command module
+# Non-root: members of group 'thorfan' (the image user is one) may use auto/set.
+STATE=/var/lib/thor-fan/mode
+CONF=/etc/thor/hardware.conf
+fan() { local h; for h in /sys/class/hwmon/hwmon*; do [[ $(cat "$h/name" 2>/dev/null) == pwmfan ]] && { echo "$h"; return; }; done; }
+hottest() { local z t m=-1; for z in /sys/class/thermal/thermal_zone*; do case $(cat $z/type 2>/dev/null) in pm8550*|battery) continue;; esac; t=$(cat $z/temp 2>/dev/null) && [[ $t =~ ^-?[0-9]+$ ]] && (( t > m )) && m=$t; done; echo $m; }
+profile() { (source "$CONF" 2>/dev/null; echo "${THORCH_FAN_PROFILE:-moderate}"); }
+setmode() {
+  printf '%s\n' "$1" >"$STATE" 2>/dev/null || { echo "Cannot write $STATE (need group 'thorfan' or sudo)" >&2; exit 1; }
+  echo "fan mode: $1"
+}
+case ${1:-status} in
+  status)
+    printf '%-24s %8s\n' ZONE TEMP_C
+    for z in /sys/class/thermal/thermal_zone*; do
+      t=$(cat "$z/temp" 2>/dev/null) || continue
+      printf '%-24s %8s\n' "$(cat "$z/type")" "$(awk -v t="$t" 'BEGIN{printf "%.1f", t/1000}')"
+    done
+    F=$(fan)
+    if [[ -n $F ]]; then
+      pwm=$(cat "$F/pwm1"); echo "fan: $F pwm1=$pwm/255 ($(( pwm * 100 / 255 ))%) pwm1_enable=$(cat "$F/pwm1_enable" 2>/dev/null)"
+      [[ -r $F/fan1_input ]] && echo "fan rpm: $(cat "$F/fan1_input")" || echo "fan rpm: (no tachometer input)"
+    else
+      echo "fan: pwmfan hwmon not found (lsmod | grep pwm_fan)"
+    fi
+    echo "profile: $(profile)  mode: $(cat "$STATE" 2>/dev/null || echo auto)  daemon: $(systemctl is-active thor-fancontrol 2>/dev/null)"
+    ;;
+  profile)
+    [[ -z ${2:-} ]] && { profile; exit 0; }
+    case $2 in quiet|moderate|aggressive) ;; *) echo "profile must be quiet|moderate|aggressive" >&2; exit 2;; esac
+    [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+    sed -i "s/^THORCH_FAN_PROFILE=.*/THORCH_FAN_PROFILE=$2/" "$CONF" && systemctl restart thor-fancontrol && echo "profile: $2"
+    ;;
+  auto) setmode auto ;;
+  set)
+    [[ ${2:-} =~ ^[0-9]{1,3}$ ]] && (( 10#$2 <= 100 )) || { echo "usage: thor-fan set <0-100>" >&2; exit 2; }
+    setmode "manual $((10#$2))" ;;
+  bar)
+    t=$(hottest); F=$(fan); p=""; rpm=""
+    [[ -n $F ]] && p=$(( $(cat "$F/pwm1") * 100 / 255 )) && rpm=$(cat "$F/fan1_input" 2>/dev/null)
+    (( t < 0 )) && txt="--°C" || txt="$(( t / 1000 ))°C"
+    [[ -n $p ]] && txt="$txt 󰈐 ${p}%"
+    printf '{"text":"%s","tooltip":"Hottest sensor %s | fan %s%% %s rpm | %s, %s"}\n' "$txt" "$txt" "${p:-?}" "${rpm:-?}" "$(profile)" "$(cat "$STATE" 2>/dev/null || echo auto)"
+    ;;
+  *) sed -n 2,15p "$0"; exit 2 ;;
+esac

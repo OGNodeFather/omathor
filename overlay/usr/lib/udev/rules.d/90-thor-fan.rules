@@ -1,0 +1,5 @@
+# Start thor-fancontrol as soon as the pwm-fan hwmon (driver name "pwmfan",
+# drivers/hwmon/pwm-fan.c) appears. pwm_fan is a module (CONFIG_SENSORS_PWM_FAN=m)
+# loaded by udev from the DT modalias, so it can show up after
+# thor-fancontrol.service's ConditionPathExistsGlob was evaluated at boot.
+SUBSYSTEM=="hwmon", ATTR{name}=="pwmfan", TAG+="systemd", ENV{SYSTEMD_WANTS}+="thor-fancontrol.service"

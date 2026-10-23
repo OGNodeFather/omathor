@@ -1,0 +1,13 @@
+[Unit]
+Description=AYN Thor image: apply Omarchy's ufw rules once on the real kernel
+After=local-fs.target
+Before=ufw.service network-pre.target
+Wants=network-pre.target
+ConditionPathExists=!/var/lib/thor/firewall.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/thor/firewall-firstboot
+
+[Install]
+WantedBy=multi-user.target

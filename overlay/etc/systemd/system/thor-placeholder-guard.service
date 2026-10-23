@@ -1,0 +1,11 @@
+[Unit]
+Description=AYN Thor image: drop first-boot autologin once the placeholder password is changed
+Before=display-manager.service
+ConditionPathExists=/etc/sddm.conf.d/thor-autologin.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/thor/placeholder-guard
+
+[Install]
+WantedBy=multi-user.target

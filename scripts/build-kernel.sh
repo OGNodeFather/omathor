@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build the Thor kernel from ROCKNIX's SM8550 recipe (ROCKNIX tag 20261001 = c445081a59518f37d9776e5412dd7b14910696f7)
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"
+RK=$ROCKNIX_SM8550_DIR   # synced by scripts/fetch-inputs.sh (Thorch sync-rocknix-sources.sh --ref $ROCKNIX_COMMIT)
+SRC=$B/kernel-src; OUT=$B/kernel-out
+TARBALL=$B/dl/linux-$LINUX_VERSION.tar.xz
+echo "$LINUX_SHA256  $TARBALL" | sha256sum -c -
+if [ "${1:-}" != "--reconfig" ]; then   # --reconfig: reuse patched tree, redo config + incremental build
+rm -rf "$SRC" "$OUT"; mkdir -p "$SRC" "$OUT"
+tar -xf "$TARBALL" --strip-components=1 -C "$SRC"
+cd "$SRC"; git init -q; git add -A >/dev/null; git -c user.email=b@b -c user.name=b commit -qm base
+for d in "$RK/packages/linux/patches/7.2" "$RK/packages/linux/patches/mainline" "$RK/patches/linux"; do
+  for p in $(find "$d" -maxdepth 1 -name '*.patch' | LC_ALL=C sort); do
+    if git apply --check --whitespace=nowarn "$p" 2>/dev/null; then git apply --whitespace=nowarn "$p"; echo "applied $(basename $d)/$(basename $p)";
+    elif patch -p1 --dry-run --forward --batch <"$p" >/dev/null 2>&1; then patch -p1 --forward --batch <"$p" >/dev/null; echo "applied-fuzz $(basename $d)/$(basename $p)";
+    else echo "FAILED $p"; exit 1; fi
+  done
+done
+rsync -a "$RK/linux/dts/" arch/arm64/boot/dts/
+fi
+cd "$SRC"
+cp "$RK/linux/linux.aarch64.conf" "$OUT/.config"
+C="bash scripts/config --file $OUT/.config"
+$C --set-str INITRAMFS_SOURCE "" --set-str LOCALVERSION "-thor-omarchy" --disable LOCALVERSION_AUTO \
+   --enable IKCONFIG --enable IKCONFIG_PROC --enable RD_ZSTD --enable RD_GZIP --enable EFI --enable EFI_STUB \
+   --set-str DEFAULT_HOSTNAME "omarchy-thor" \
+   --enable FW_LOADER_COMPRESS --enable FW_LOADER_COMPRESS_ZSTD --enable FW_LOADER_COMPRESS_XZ
+# Arch linux-firmware ships *.zst files; without FW_LOADER_COMPRESS_ZSTD the kernel cannot load them
+# (drivers/base/firmware_loader/main.c tries "<name>.zst" only when CONFIG_FW_LOADER_COMPRESS_ZSTD=y).
+# Netfilter pieces needed by Omarchy's ufw (install/config/firewall.sh enables ufw; Arch iptables = iptables-nft):
+for o in NFT_COMPAT NFT_CT NFT_LIMIT NFT_LOG NFT_REJECT NFT_NAT NFT_MASQ NFT_FIB_INET NFT_FIB_IPV4 NFT_FIB_IPV6 \
+         NETFILTER_XT_MATCH_RECENT NETFILTER_XT_MATCH_LIMIT NETFILTER_XT_MATCH_COMMENT NETFILTER_XT_MATCH_MULTIPORT \
+         NETFILTER_XT_MATCH_STATE NETFILTER_XT_MATCH_HASHLIMIT NETFILTER_XT_MATCH_PKTTYPE NETFILTER_XT_TARGET_LOG \
+         IP_NF_FILTER IP_NF_TARGET_REJECT IP_NF_MANGLE IP_NF_NAT IP_NF_TARGET_MASQUERADE \
+         IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_TARGET_REJECT IP6_NF_MANGLE IP6_NF_MATCH_IPV6HEADER IP6_NF_MATCH_RT; do
+  $C --module "$o"; done
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" olddefconfig
+DTBS=$(cd "$RK/linux/dts" && find qcom -maxdepth 1 -name 'qcs8550-*.dts' | sed 's/\.dts$/.dtb/' | sort | tr '\n' ' ')
+# DTC_FLAGS=-@ keeps __symbols__ in the DTBs, as Thorch build-thorch-kernel.sh:473 does (required by its ABL boot contract).
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" -j"$JOBS" DTC_FLAGS=-@ Image modules $DTBS
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" -s kernelrelease > "$OUT/KRELEASE"
+rm -rf "$OUT/modules-stage"
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$OUT" INSTALL_MOD_PATH="$OUT/modules-stage" INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
+/usr/sbin/depmod -b "$OUT/modules-stage" "$(cat $OUT/KRELEASE)"
+echo "KERNEL BUILD OK $(cat $OUT/KRELEASE)"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Thor (from Thorch): apply RGB LED mode
+After=systemd-udevd.service
+ConditionPathExists=/sys/class/leds
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thor-rgb apply-config
+
+[Install]
+WantedBy=multi-user.target

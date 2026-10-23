@@ -1,0 +1,29 @@
+-- AYN Thor dual-screen layout (Omarchy / Hyprland Lua config).
+-- Connector names, modes, rotation and placement follow Thorch @82e7472e
+-- (thorch-display-setup: "DSI-2 1080x1920 --rotate right --pos 0x0",
+--  "DSI-1 1080x1240 --rotate right", kwinoutputconfig.json scale 2.5).
+-- DSI-2 = top 6" CH13726A panel on mdss_dsi0 (1080x1920@120)
+-- DSI-1 = bottom 3.92" ICNA3520 panel on mdss_dsi1 (1080x1240@60)
+-- transform 3 = 270 deg (wl_output), the same as xrandr "right" / KWin "Rotated270".
+-- Logical sizes at scale 2.5: top 768x432, bottom 496x432 -> bottom centred below top.
+hl.monitor({ output = "DSI-2", mode = "1080x1920@120", position = "0x0",   scale = 2.5, transform = 3 })
+hl.monitor({ output = "DSI-1", mode = "1080x1240@60",  position = "136x432", scale = 2.5, transform = 3 })
+-- External display over USB-C DisplayPort alt mode (DP-1), placed to the right.
+hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale = "auto" })
+
+-- Verified in the shipped DTB (qcs8550-ayn-thor.dtb): dsi@ae94000 (mdss_dsi0) + phy@ae95000
+-- and dsi@ae96000 (mdss_dsi1) + phy@ae97000 are status "okay"; panel@0 on dsi0 is
+-- "ch13726a,thor", on dsi1 "chipone,icna3520", both rotation = <90>. DSI-2=top /
+-- DSI-1=bottom is Thorch's mapping (thorch-display-setup, kwinoutputconfig.json,
+-- thorch-kwin-touch-map); only hardware can confirm the connector numbering.
+-- Touch: Hyprland 0.56 does NOT rotate touch from the monitor transform
+-- (InputManager.cpp setTouchDeviceConfigs only applies input:touchdevice:transform
+-- when set, default -1). Rotation comes from Thorch's udev
+-- LIBINPUT_CALIBRATION_MATRIX "0 -1 1 1 0 0" (/etc/udev/rules.d/90-thor-touchscreen.rules).
+-- If touches land rotated on hardware, add e.g. transform = 0..7 to the device
+-- lines below (that overrides the udev matrix).
+-- Bind each FocalTech touchscreen to its panel. Names come from the DT
+-- "label" properties (ROCKNIX patch 0015 lets edt-ft5x06 use them).
+-- Check with: hyprctl devices
+hl.device({ name = "top_touchscreen", output = "DSI-2" })
+hl.device({ name = "bottom_touchscreen", output = "DSI-1" })

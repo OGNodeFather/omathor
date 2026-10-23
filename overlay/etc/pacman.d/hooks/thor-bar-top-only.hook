@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/share/omarchy/shell/plugins/bar/Bar.qml
+
+[Action]
+Description = AYN Thor: keep the Omarchy bar on the top panel only
+When = PostTransaction
+Exec = /usr/local/lib/thor/bar-top-only
