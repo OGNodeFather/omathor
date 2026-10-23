@@ -94,6 +94,28 @@ LinuxLoader.cfg documents the same class of bug (`DisableDisplayHW = true`, "the
 driver from mainline ... prevents the display hardware from initializing properly if the
 display hardware is not disabled before exiting boot services"), which U-Boot cannot do.
 
+## Boot logs on the SD card (no user action)
+
+Every boot writes to the FAT ESP (p1, the card's `OMARCHYBOOT` volume, readable on any PC):
+`thor-logs/bootcount` and `thor-logs/boot-N/` (last 10 boots kept):
+* `initramfs-info.txt`, `initramfs-dmesg.txt`, `initramfs-state.txt`: from the `thorlog`
+  initramfs hook (first hook after `base`). It mounts p1 only if the ESP PARTUUID resolves
+  to `/dev/mmcblkNp1` *and* the root PARTUUID resolves to `/dev/mmcblkNp2` on the same
+  device, so it can never touch the internal UFS (`/dev/sd*`). It rewrites dmesg every 3 s
+  (with `sync`) and stops once the real root is mounted on `/sysroot`. mkinitcpio runs late
+  hooks even when the root mount failed; the hook then keeps logging, and its emergency
+  hook marks `initramfs-state.txt` before mkinitcpio drops to its interactive shell
+  ("Failed to mount the real root device.") instead of panicking.
+* `dmesg.txt`, `journal.txt`, `state.txt`: from `thor-bootlog.service` (every 10 s for
+  3 min, then every 60 s for 15 min, and at shutdown). It writes only if `/boot` is
+  `/dev/mmcblkNp1` with the ESP PARTUUID and the root is `p2` of the same card.
+* `plymouth` was removed from the initramfs HOOKS so the console shows kernel/initramfs
+  text (no splash over a possible failure).
+No EFI variables are written (`efi=noruntime` stays). Not covered: a kernel that dies before
+the initramfs starts. pstore/ramoops is not enabled: the Thor DT has no ramoops region and
+the Sony SM8550 one (0xffd00000) overlaps the Thor's `llcc_lpi_region@ff800000`; EFI pstore
+would write EFI variables (forbidden).
+
 ## Safety: why this cannot write the Thor's internal storage
 
 * AYN's U-Boot applies EFI **capsules** found in `\EFI\UpdateCapsule\` to the internal
