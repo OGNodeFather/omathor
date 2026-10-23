@@ -52,3 +52,52 @@ end
 hl.window_rule({ match = { tag = "floating-window" }, size = thor_float_size(875, 600) })
 hl.window_rule({ match = { class = "org.omarchy.about" }, size = thor_float_size(920, 480) })
 hl.window_rule({ match = { class = "(org\\.localsend\\.)?localsend(_app)?" }, size = thor_float_size(1100, 700) })
+
+-- Omarchy also resizes two floating windows itself, after the rules above:
+--  * SUPER+O (default/hypr/bindings/tiling.lua:11) runs omarchy-hyprland-window-pop,
+--    which floats the window and resizes it to an exact 1300x900
+--    (bin/omarchy-hyprland-window-pop:6-7,29).
+--  * About (omarchy-launch-about) re-adds its remembered size as a numeric rule
+--    through hyprctl eval (:90-95), so it lands after this file and wins, and then
+--    resizes the window to its measured content (:157-158,186).
+-- A dispatcher resize ignores window rules (Actions::resize -> CDefaultFloatingAlgorithm::
+-- resizeTarget -> CWindowTarget::updatePos sets the floating box as asked), so both end
+-- up wider than a Thor panel. Both scripts reach this Lua state: "hyprctl dispatch X" is
+-- eval("return hl.dispatch(X)") and "hyprctl eval" runs here (HyprCtl.cpp
+-- dispatchRequest/evalRequest). So cap exactly those two calls:
+--  * an exact resize of a named floating window to at most the size the rules above
+--    give it (90% x 80% of its monitor). Relative, mouse and active-window resizes,
+--    tiled windows and sizes that already fit pass through unchanged;
+--  * a numeric size rule for org.omarchy.about becomes the same min() expression.
+-- hl.monitor width/height are the unrotated mode (Monitor.cpp: m_pixelSize, swapped
+-- for odd transforms and divided by scale into the logical size, as monitor_w is).
+local function thor_float_cap(mon)
+  local w, h = mon.width, mon.height
+  if mon.transform % 2 == 1 then w, h = h, w end
+  return math.floor(w / mon.scale * 0.9), math.floor(h / mon.scale * 0.8)
+end
+local function thor_capped_resize(args)
+  if type(args) ~= "table" or args.window == nil or args.relative
+     or type(args.x) ~= "number" or type(args.y) ~= "number" then return args end
+  local win = hl.get_window(args.window)
+  if not (win and win.floating and win.monitor) then return args end
+  local cw, ch = thor_float_cap(win.monitor)
+  if args.x <= cw and args.y <= ch then return args end
+  local capped = {}
+  for k, v in pairs(args) do capped[k] = v end
+  capped.x, capped.y = math.min(args.x, cw), math.min(args.y, ch)
+  return capped
+end
+local thor_resize = hl.dsp.window.resize
+hl.dsp.window.resize = function(args, ...)
+  local ok, capped = pcall(thor_capped_resize, args)
+  return thor_resize(ok and capped or args, ...)
+end
+local thor_window_rule = hl.window_rule
+hl.window_rule = function(spec, ...)
+  if type(spec) == "table" and type(spec.match) == "table" and spec.match.class == "org.omarchy.about"
+     and type(spec.size) == "table" and type(spec.size[1]) == "number" and type(spec.size[2]) == "number" then
+    spec.size = thor_float_size(math.floor(spec.size[1]), math.floor(spec.size[2]))
+  end
+  return thor_window_rule(spec, ...)
+end
