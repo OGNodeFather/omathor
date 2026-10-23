@@ -62,5 +62,12 @@ $CH bash -c 'getent shadow omarchy | cut -d: -f2 > /var/lib/thor/placeholder.sha
 $CH systemctl enable NetworkManager bluetooth sddm ufw thor-fancontrol thor-hw-defaults thor-rgb thor-rgb-battery thor-rgb-poweroff thor-debug-report thor-gpcal-apply inputplumber thor-inputplumber-guard thor-growroot thor-firewall-firstboot thor-placeholder-guard
 $CH systemctl disable sshd systemd-networkd systemd-networkd.socket systemd-networkd-wait-online 2>/dev/null || true
 
-# Initramfs for our kernel
+# Initramfs for our kernel. zz-thor.conf lists the thorlog hook, but that hook
+# ships in omarchy-thor, which finalize-rootfs-5.sh installs later. Put the
+# files on disk for this run. Part 5 deletes these unowned copies and the
+# package installs the owned ones before assemble-image.sh rebuilds the UKI.
+install -Dm644 "$OMATHOR_REPO/packages/omarchy-thor/src/usr/lib/initcpio/install/thorlog" \
+  "$R/usr/lib/initcpio/install/thorlog"
+install -Dm644 "$OMATHOR_REPO/packages/omarchy-thor/src/usr/lib/initcpio/hooks/thorlog" \
+  "$R/usr/lib/initcpio/hooks/thorlog"
 $CH mkinitcpio -p thor
