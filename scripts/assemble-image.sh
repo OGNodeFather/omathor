@@ -42,9 +42,12 @@ ESP_MIB=${ESP_MIB:-1024}
 #  + efi=noruntime: no EFI runtime services, so Linux can never set U-Boot variables or
 #    stage a capsule (U-Boot writes capsules to internal UFS); Armbian ayn-odin2.csc
 #  - quiet: first boot through an untested path; kernel messages stay visible on screen
-#  console=tty0 is now LAST so /dev/console (systemd status, emergency shell) is the
-#  display; ttyMSM0 (UART, not reachable without opening the device) stays as extra.
-CMDLINE="panic=30 audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime console=ttyMSM0,115200n8 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+#  Image d, aligned with the known-good ROCKNIX 20261001 Thor KERNEL cmdline (boot image
+#  header: "... quiet rootwait console=tty0 allow_mismatched_32bit_el0 ..."):
+#  - console=ttyMSM0,115200n8: ROCKNIX has console=tty0 only (UART not reachable anyway)
+#  - panic=30: not in ROCKNIX; a panic now stays on screen instead of a silent reboot loop
+#  + log_buf_len=4M printk.devkmsg=on: whole boot fits in dmesg for /boot/thor-logs
+CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime log_buf_len=4M printk.devkmsg=on console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
 rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"
