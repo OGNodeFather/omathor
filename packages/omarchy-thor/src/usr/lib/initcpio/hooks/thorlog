@@ -6,6 +6,10 @@
 #   - whose disk's p2 carries the root PARTUUID (same card as the root).
 # Anything else: no mount, no write. Layout on the ESP:
 #   /thor-logs/bootcount, /thor-logs/boot-N/initramfs-{info,dmesg,state,display}.txt (last 10 boots)
+#   /thor-logs/boot-N/kmsg-stream.txt: live copy of /dev/kmsg, synced every second, so a hard
+#   hang still leaves the kernel log up to ~1 s before it.
+# The display driver (msm, a module) is loaded by run_hook below, only after the first log
+# write, with an "msm: loading" marker synced first: if the log ends at that marker, msm hung.
 # mkinitcpio's init drops to its emergency shell when the root cannot be mounted
 # (/usr/lib/initcpio/init: "Failed to mount the real root device." -> launch_interactive_shell);
 # in that case this logger keeps rewriting dmesg every 3 s. The systemd part is
@@ -80,16 +84,34 @@ thorlog_loop() {
         echo "boot-$n" > /run/thorlog.bootdir
     fi
     mkdir -p "$dir"
+    echo "$dir" > /run/thorlog.dir
     { echo "initramfs logger started at uptime $(cat /proc/uptime) on $dev"; cat /proc/version; } >> "$dir/initramfs-info.txt"
+    cat /dev/kmsg >> "$dir/kmsg-stream.txt" 2>/dev/null &
+    echo $! > /run/thorlog.kmsgpid
+    thorlog_dump "$dir"
+    : > /run/thorlog.ready
     while :; do
+        sleep 1; sync; sleep 1; sync; sleep 1
         thorlog_dump "$dir"
         [ -e /run/thorlog.emergency ] && { echo "EMERGENCY: $(cat /run/thorlog.emergency)" >> "$dir/initramfs-info.txt"; rm -f /run/thorlog.emergency; }
         if [ -e /run/thorlog.stop ]; then
             echo "real root mounted at uptime $(cat /proc/uptime)" >> "$dir/initramfs-info.txt"
-            thorlog_dump "$dir"; umount "$THORLOG_MNT"; rm -f /run/thorlog.pid; return 0
+            thorlog_dump "$dir"; thorlog_kmsg_stop; umount "$THORLOG_MNT"; rm -f /run/thorlog.pid; return 0
         fi
-        sleep 3
     done
+}
+
+thorlog_kmsg_stop() {
+    [ -s /run/thorlog.kmsgpid ] && kill "$(cat /run/thorlog.kmsgpid)" 2>/dev/null
+    rm -f /run/thorlog.kmsgpid
+    sync
+}
+
+# append one line to initramfs-info.txt (if the log is up) and to the kernel log, then sync
+thorlog_note() {
+    echo "thorlog: $*" > /dev/kmsg 2>/dev/null
+    [ -s /run/thorlog.dir ] && echo "$* (uptime $(cut -d' ' -f1 /proc/uptime))" >> "$(cat /run/thorlog.dir)/initramfs-info.txt"
+    sync
 }
 
 thorlog_start() {
@@ -99,8 +121,24 @@ thorlog_start() {
 }
 
 run_earlyhook() {
+    local i=0
     mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null   # devices_deferred; harmless if it fails
     thorlog_start
+    # Hold the boot until the first dump is on the SD card (max ~30 s), so everything after
+    # this point (MODULES, msm, udev) runs with logging already in place.
+    while [ ! -e /run/thorlog.ready ] && [ $i -lt 60 ]; do sleep 0.5; i=$((i+1)); done
+    [ -e /run/thorlog.ready ] || echo "thorlog: SD log not ready after 30 s, continuing" > /dev/kmsg
+}
+
+run_hook() {
+    # Runs before the udev hook (HOOKS order), i.e. before udev could autoload msm.
+    [ -d /sys/module/msm ] && { thorlog_note "msm: already loaded (built in?)"; return 0; }
+    thorlog_note "msm: loading"
+    modprobe msm
+    thorlog_note "msm: modprobe returned $?"
+    sleep 2   # let DSI/panel probe finish, then force a dump before udev starts
+    [ -s /run/thorlog.dir ] && thorlog_dump "$(cat /run/thorlog.dir)"
+    return 0
 }
 
 run_latehook() {
@@ -110,6 +148,7 @@ run_latehook() {
     touch /run/thorlog.stop
     while [ -e /run/thorlog.pid ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
     [ -e /run/thorlog.pid ] && { kill "$(cat /run/thorlog.pid)" 2>/dev/null; rm -f /run/thorlog.pid; }
+    thorlog_kmsg_stop
     grep -q " $THORLOG_MNT " /proc/mounts && umount "$THORLOG_MNT"
     umount /sys/kernel/debug 2>/dev/null
     return 0

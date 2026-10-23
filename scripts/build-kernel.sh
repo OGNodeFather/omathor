@@ -49,7 +49,15 @@ for o in NFT_COMPAT NFT_CT NFT_LIMIT NFT_LOG NFT_REJECT NFT_NAT NFT_MASQ NFT_FIB
          IP_NF_FILTER IP_NF_TARGET_REJECT IP_NF_MANGLE IP_NF_NAT IP_NF_TARGET_MASQUERADE \
          IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_TARGET_REJECT IP6_NF_MANGLE IP6_NF_MATCH_IPV6HEADER IP6_NF_MATCH_RT; do
   $C --module "$o"; done
+# msm DRM as a module (ROCKNIX builds it in). Built in, it probes before the initramfs and
+# a hang in its MDSS/DSI takeover of the live U-Boot/ABL display leaves no log anywhere
+# (image f: static, black, no /thor-logs). As a module the initramfs thorlog hook loads it
+# only after the SD log directory exists (packages/omarchy-thor .../initcpio/hooks/thorlog).
+# olddefconfig then also makes DRM_EXEC/GPUVM/SCHED, QCOM_MDT_LOADER, QCOM_UBWC_CONFIG and
+# SND_SOC_HDMI_CODEC modules; the panels and DRM_MIPI_DSI stay built in.
+$C --module DRM_MSM
 make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" olddefconfig
+grep -qx "CONFIG_DRM_MSM=m" "$OUT/.config" || { echo "CONFIG_DRM_MSM is not m"; exit 1; }
 for o in EFI_STUB EFI_GENERIC_STUB; do grep -qx "CONFIG_$o=y" "$OUT/.config" || { echo "CONFIG_$o is not y"; exit 1; }; done
 for o in EFI_CAPSULE_LOADER QCOM_QSEECOM_UEFISECAPP EFI_BOOTLOADER_CONTROL; do
   ! grep -Eq "^CONFIG_$o=(y|m)" "$OUT/.config" || { echo "CONFIG_$o must be off"; exit 1; }; done

@@ -52,7 +52,17 @@ ESP_MIB=${ESP_MIB:-1024}
 #    efifb/fbcon to U-Boot's GOP over the live splash buffer; msm DRM is the first fb.
 #    efifb honours it: drivers/video/fbdev/efifb.c:377 `fb_get_options("efifb", &option)`
 #    returns 1 -> -ENODEV; drivers/video/fbdev/core/fb_cmdline.c:48-49 `"off"` -> enabled = false.
-CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+#  Image g (fixes-9a): image f still showed static then black with NO /thor-logs, so the
+#  kernel never reached thorlog. To see where it stops:
+#  + earlycon=efifb keep_bootcon: kernel messages drawn straight into U-Boot's GOP framebuffer
+#    (0xb8000000, the live top-panel scanout) from the first line of setup_arch until the
+#    display driver takes over; no efifb/fbcon driver involved, so video=efifb:off stays
+#    (drivers/firmware/efi/earlycon.c; Documentation/admin-guide/kernel-parameters.txt
+#    "earlycon= efifb"). keep_bootcon keeps it past console_init, where tty0 would drop it.
+#  + loglevel=5: only warnings and worse go to the screens (each earlycon line scrolls the
+#    whole 8 MB framebuffer); dmesg/thor-logs still get every level.
+#  CONFIG_PANIC_TIMEOUT=0 and no panic=: a panic stays on screen.
+CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb keep_bootcon loglevel=5 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
 rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"
