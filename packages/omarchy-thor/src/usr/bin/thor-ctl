@@ -7,7 +7,7 @@
 #   thor-ctl get KEY                    print one value
 #   thor-ctl is KEY VALUE               exit 0 when KEY currently equals VALUE
 #       KEY: fan-profile fan-mode fan-speed rgb-mode rgb-color rgb-brightness
-#            inputplumber remap
+#            inputplumber remap gpu-profile gpu-governor gpu-min gpu-max
 # Changes (re-executes itself through `sudo -n`; /etc/sudoers.d/50-thor-ctl lets
 # wheel members run exactly these argument lists without a password):
 #   thor-ctl fan-profile quiet|moderate|aggressive    curve profile, back to automatic
@@ -17,6 +17,8 @@
 #   thor-ctl rgb-brightness 0-255
 #   thor-ctl inputplumber on|off
 #   thor-ctl remap rocknix|upstream
+#   thor-ctl gpu-profile balanced|performance|powersave   GPU devfreq governor, no limits
+#   thor-ctl gpu-limits MIN MAX                        Hz from available_frequencies or auto
 #   thor-ctl pacman-sandbox                            keep DisableSandboxFilesystem
 #   thor-ctl debug-report                              write /boot/thor-debug-report.txt
 #
@@ -36,9 +38,11 @@ SELF=/usr/bin/thor-ctl
 
 BYTE='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 PCT='(100|[1-9]?[0-9])'
+HZ='(auto|[1-9][0-9]{5,9})'
+GPU_PROFILES='balanced|performance|powersave'
 
 die() { printf 'thor-ctl: %s\n' "$*" >&2; exit 2; }
-usage() { sed -n '3,22p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,24p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # ---- reading (never sources the file) ------------------------------------
 conf_get() { # KEY DEFAULT
@@ -59,6 +63,14 @@ get() {
     rgb-brightness) conf_get THORCH_RGB_BRIGHTNESS 255 ;;
     inputplumber) [[ $(systemctl is-enabled inputplumber.service 2>/dev/null) == enabled ]] && echo on || echo off ;;
     remap) [[ -f $IP_DEV ]] && echo rocknix || echo upstream ;;
+    gpu-governor) conf_get THORCH_GPU_GOVERNOR simple_ondemand ;;
+    gpu-min) conf_get THORCH_GPU_MIN_FREQ auto ;;
+    gpu-max) conf_get THORCH_GPU_MAX_FREQ auto ;;
+    gpu-profile) # derived: a named profile only when no clock limit is set
+      if [[ $(get gpu-min) != auto || $(get gpu-max) != auto ]]; then echo custom; return; fi
+      case $(get gpu-governor) in
+        simple_ondemand) echo balanced ;; performance) echo performance ;; powersave) echo powersave ;; *) echo custom ;;
+      esac ;;
     *) die "unknown key: $1" ;;
   esac
 }
@@ -74,6 +86,22 @@ status() {
     [[ -r $n/brightness ]] && echo "screen ${d##*:}: $(( $(cat "$n/brightness") * 100 / $(cat "$n/max_brightness") ))% (${d%%:*})"
   done
   echo "keyboard:   $(thor-osk status 2>/dev/null || true)"
+  echo "gpu:        profile $(get gpu-profile) (governor $(get gpu-governor), min $(get gpu-min), max $(get gpu-max)); live: thor-gpu"
+}
+
+gpu_devfreq() { # same lookup as thor-hw-defaults
+  local d
+  for d in /sys/class/devfreq/3d00000.gpu /sys/devices/platform/soc@0/3d00000.gpu/devfreq/3d00000.gpu; do
+    [[ -r $d/available_frequencies ]] && { printf '%s\n' "$d"; return 0; }
+  done
+  return 1
+}
+# auto, or an exact OPP of the running kernel
+gpu_hz_ok() {
+  local d
+  [[ $1 == auto ]] && return 0
+  d=$(gpu_devfreq) || die "GPU devfreq not found (msm not loaded?)"
+  [[ " $(tr -s '[:space:]' ' ' <"$d/available_frequencies") " == *" $1 "* ]] || die "$1 Hz is not a GPU OPP; see: thor-gpu list"
 }
 
 # ---- validation (the allowlist; also what sudoers enumerates) -------------
@@ -87,6 +115,8 @@ valid() {
   [[ $a =~ ^rgb-brightness\ $BYTE$ ]] && return 0
   [[ $a =~ ^inputplumber\ (on|off)$ ]] && return 0
   [[ $a =~ ^remap\ (rocknix|upstream)$ ]] && return 0
+  [[ $a =~ ^gpu-profile\ ($GPU_PROFILES)$ ]] && return 0
+  [[ $a =~ ^gpu-limits\ $HZ\ $HZ$ ]] && return 0
   [[ $a == pacman-sandbox ]] && return 0
   [[ $a == debug-report ]] && return 0
   return 1
@@ -166,6 +196,10 @@ esac
 valid "$@" || die "refused: $*"
 
 case $1 in
+  gpu-limits)
+    gpu_hz_ok "$2"; gpu_hz_ok "$3"
+    [[ $2 == auto || $3 == auto ]] || (( $2 <= $3 )) || die "GPU min $2 is above max $3"
+    as_root "$@" ;;
   fan-mode)
     # The mode file is group-writable for group thor (tmpfiles), so this works
     # without root for members; root via sudo otherwise.
@@ -206,8 +240,23 @@ case $1 in
     else
       rm -f "$IP_DEV" "$IP_CAP"
     fi
-    if systemctl is-active --quiet inputplumber.service; then systemctl restart inputplumber.service; fi
+    if systemctl is-active --quiet inputplumber.service; then
+      systemctl restart inputplumber.service
+      # a restart reloads profiles/default.yaml; put the Thor back in desktop mode
+      [[ $2 == rocknix ]] && command -v thor-pad-mode >/dev/null && timeout 15 thor-pad-mode desktop --wait --quiet || true
+    fi
     echo "remap profile: $2" ;;
+  gpu-profile|gpu-limits)
+    if [[ $1 == gpu-profile ]]; then
+      case $2 in balanced) g=simple_ondemand ;; *) g=$2 ;; esac
+      conf_set "THORCH_GPU_GOVERNOR=$g" "THORCH_GPU_MIN_FREQ=auto" "THORCH_GPU_MAX_FREQ=auto"
+    else
+      gpu_hz_ok "$2"; gpu_hz_ok "$3"
+      conf_set "THORCH_GPU_MIN_FREQ=$2" "THORCH_GPU_MAX_FREQ=$3"
+    fi
+    THORCH_GPU_GOVERNOR=$(get gpu-governor) THORCH_GPU_MIN_FREQ=$(get gpu-min) THORCH_GPU_MAX_FREQ=$(get gpu-max) \
+      /usr/bin/thor-hw-defaults apply-gpu
+    echo "GPU: profile $(get gpu-profile), governor $(get gpu-governor), min $(get gpu-min), max $(get gpu-max)" ;;
   pacman-sandbox) pacman_sandbox ;;
   debug-report)
     systemctl start thor-debug-report.service

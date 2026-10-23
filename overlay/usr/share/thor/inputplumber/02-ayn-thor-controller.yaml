@@ -54,3 +54,4 @@ options:
 target_devices:
   - ds5
   - keyboard
+  - mouse

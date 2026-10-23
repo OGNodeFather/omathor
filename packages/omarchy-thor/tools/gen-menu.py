@@ -10,9 +10,11 @@ I = dict(thor="\U000F0B82", info="\U000F02FD", fan="\U000F0210", fanauto="\U000F
          light="\U000F0335", bat="\U000F0084", led="\U000F032C", off="\U000F081D",
          ledoff="\U000F032D", palette="\U000F03D8", circle="\U000F0765", pick="\U000F0D31",
          b5="\U000F00DE", b6="\U000F00DF", b7="\U000F00E0", pad="\U000F0297",
-         toggle="\U000F0521", toggleoff="\U000F0522", swap="\U000F04E1", target="\U000F04FE", gamepad="\U000F0EB5",
+         toggle="\U000F0521", toggleoff="\U000F0522", swap="\U000F04E1", target="\U000F04FE", gamepad="\U000F0EB5", mouse="\U000F037D",
          mon="\U000F037A", top="\U000F0379", up="\U000F005D", down="\U000F0045",
-         kbd="\U000F030C", steth="\U000F04D9", doc="\U000F09EE", hw="\U000F061A")
+         kbd="\U000F030C", steth="\U000F04D9", doc="\U000F09EE", hw="\U000F061A",
+         gpu="\U000F08AE", sp_med="\U000F0F85", rocket="\U000F14DE", leaf="\U000F032A",
+         cap="\U000F0795", floor="\U000F0792")
 FT = "omarchy-launch-floating-terminal-with-presentation"
 def is_(k, v): return f'thor-ctl is {k} {v}'
 rows = []
@@ -48,12 +50,24 @@ for pct, val, ic in ((25, 64, "b5"), (50, 128, "b6"), (75, 191, "b6"), (100, 255
     add(f"setup.thor.lights.brightness.{pct}", ic, f"{pct}%", checked=is_("rgb-brightness", val), action=f"thor-menu ctl rgb-brightness {val}")
 # Controller
 add("setup.thor.controller", "pad", "Controller", title="Controller")
+DM = W + " && omarchy-cmd-present thor-pad-mode && thor-ctl is inputplumber on && thor-ctl is remap rocknix"
+add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (stick = mouse)", when=DM, checked="thor-pad-mode is desktop", action="thor-pad-mode desktop")
+add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (for games)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
 add("setup.thor.controller.inputplumber-on", "toggle", "InputPlumber on (remapping)", checked=is_("inputplumber", "on"), action="thor-menu ctl inputplumber on")
 add("setup.thor.controller.inputplumber-off", "toggleoff", "InputPlumber off (raw gamepad)", checked=is_("inputplumber", "off"), action="thor-menu ctl inputplumber off")
 add("setup.thor.controller.remap-rocknix", "swap", "Remap: ROCKNIX (DualSense)", checked=is_("remap", "rocknix"), action="thor-menu ctl remap rocknix")
 add("setup.thor.controller.remap-upstream", "swap", "Remap: InputPlumber default (Xbox Elite)", checked=is_("remap", "upstream"), action="thor-menu ctl remap upstream")
 add("setup.thor.controller.calibrate", "target", "Calibrate sticks (GPcal)", when=W + " && omarchy-cmd-present thor-start-gpcal", action=f"{FT} thor-start-gpcal")
 add("setup.thor.controller.tester", "gamepad", "Gamepad tester", when=W + " && omarchy-cmd-present thor-start-gamepad-tester", action="thor-start-gamepad-tester")
+# GPU clock (thor-gpu; profiles as Thorch thorch-hardwarectl's GPU governors)
+add("setup.thor.gpu", "gpu", "GPU Clock", title="GPU Clock")
+for p, ic, lab in (("balanced", "sp_med", "Balanced (load-driven, default)"),
+                   ("performance", "rocket", "Performance (max clock, hotter)"),
+                   ("powersave", "leaf", "Power saver (lowest clock)")):
+    add(f"setup.thor.gpu.{p}", ic, lab, checked=is_("gpu-profile", p), action=f"thor-menu ctl gpu-profile {p}")
+add("setup.thor.gpu.max", "cap", "Clock cap…", checked='[[ $(thor-ctl get gpu-max) != auto ]]', action="thor-menu gpu-max")
+add("setup.thor.gpu.min", "floor", "Clock floor…", checked='[[ $(thor-ctl get gpu-min) != auto ]]', action="thor-menu gpu-min")
+add("setup.thor.gpu.status", "info", "GPU status", action=f"{FT} thor-gpu")
 # Screens
 add("setup.thor.screens", "mon", "Screens", title="Screens")
 for scr, lab in (("top", "Top screen"), ("bottom", "Bottom screen")):

@@ -1,3 +1,5 @@
+# From ROCKNIX projects/ROCKNIX/devices/SM8550/filesystem/usr/share/inputplumber/capability_maps/ayn_mcu.yaml
+# @ 8b70f693; one change: "Home Key" (AYN key) targets KeyF24 instead of KeyHome (see below).
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/capability_map_v2.json
 # Schema version number
 version: 2
@@ -99,7 +101,11 @@ mapping:
           event_code: KEY_F24
           value_type: button
     target_event:
-      keyboard: KeyHome
+      # omathor change (ROCKNIX maps it to KeyHome): keep the AYN key as F24 so it is
+      # the desktop/gamepad toggle in every InputPlumber profile, including default.yaml.
+      # Unmapped events pass through untranslated (IP 0.83 composite_device/mod.rs:1498-1499);
+      # the keyboard target emits KEY_F24 (target/keyboard.rs:417). Hyprland binds F24.
+      keyboard: KeyF24
 
   - name: Right Trigger
     source_events:

@@ -30,7 +30,8 @@ ROCKNIX  https://github.com/ROCKNIX/distribution
   commit 8b70f693b87464efb2ad0febe570db8eb67b6563:
     /etc/inputplumber/devices.d/02-ayn-thor-controller.yaml (one change: gpio-keys-ayn
       phys_path "gpio-keys/input0", see header) and
-    /etc/inputplumber/capability_maps.d/ayn_mcu.yaml
+    /etc/inputplumber/capability_maps.d/ayn_mcu.yaml (one change: the AYN key targets
+      KeyF24 instead of KeyHome, see header)
   (copies in /usr/share/thor/inputplumber/).
 ROCKNIX extra-firmware  https://github.com/ROCKNIX/extra-firmware @88b363e6
   Proprietary vendor firmware, see /usr/share/licenses/thor-extra-firmware/README.

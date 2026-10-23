@@ -1,0 +1,74 @@
+#!/bin/bash
+# thor-pad-mode — switch the AYN Thor InputPlumber profile between desktop
+# (mouse/keyboard) and gamepad. Source of truth = InputPlumber's own ProfileName
+# property, so there is no state file and every boot starts in desktop mode.
+#   thor-pad-mode desktop|gamepad|toggle [--wait] [--quiet]
+#   thor-pad-mode status            -> prints desktop|gamepad|unknown
+#   thor-pad-mode is desktop|gamepad (exit 0/1, for menu "checked")
+# Uses org.shadowblip.Input.CompositeDevice.LoadProfilePath(s) (IP 0.83
+# src/dbus/interface/composite_device.rs:153). Polkit: wheel/inputplumber group
+# is allowed by /usr/share/polkit-1/rules.d/org.shadowblip.InputPlumber.rules,
+# so no sudo is needed for the omarchy user (uid 1000, group wheel).
+set -u
+SVC=org.shadowblip.InputPlumber
+IFACE=org.shadowblip.Input.CompositeDevice
+DEV_NAME="AYN Thor Layout"            # name: in 02-ayn-thor-controller.yaml
+PDIR=/usr/share/thor/inputplumber/profiles
+DESKTOP="$PDIR/thor-desktop.yaml"; GAMEPAD="$PDIR/thor-gamepad.yaml"
+
+cmd=${1:-status}; shift || true
+wait=0; quiet=0
+for a in "$@"; do case $a in --wait) wait=1;; --quiet) quiet=1;; esac; done
+[[ $cmd == is ]] && { want=${1:-desktop}; }
+
+bus() { timeout 3 busctl --system "$@"; }
+
+find_dev() {   # prints the CompositeDevice object path for the Thor, or nothing
+  local p n
+  for p in $(bus --list tree "$SVC" 2>/dev/null | grep -E '/CompositeDevice[0-9]+$'); do
+    n=$(bus get-property "$SVC" "$p" "$IFACE" Name 2>/dev/null) || continue
+    [[ $n == "s \"$DEV_NAME\"" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+notify() {
+  (( quiet )) && return 0
+  [[ $EUID -eq 0 ]] && return 0    # boot/guard path: no user session
+  if command -v omarchy-notification-send >/dev/null; then
+    omarchy-notification-send "$1" "$2" -g input-gaming 2>/dev/null && return 0
+  fi
+  notify-send -a "AYN Thor" -i input-gaming -h string:x-canonical-private-synchronous:thor-pad-mode "$1" "$2" 2>/dev/null || true
+}
+
+dev=$(find_dev)
+if [[ -z $dev && $wait -eq 1 ]]; then
+  for _ in $(seq 40); do sleep 0.5; dev=$(find_dev) && break; done
+fi
+
+current() {
+  local n; n=$(bus get-property "$SVC" "$dev" "$IFACE" ProfileName 2>/dev/null)
+  case $n in *"Thor Desktop"*) echo desktop;; "") echo unknown;; *) echo gamepad;; esac
+}
+
+load() {   # $1 = mode
+  local f=$DESKTOP; [[ $1 == gamepad ]] && f=$GAMEPAD
+  if [[ -z $dev ]]; then
+    notify "Controller" "InputPlumber is not running — raw gamepad only"; exit 1
+  fi
+  if bus call "$SVC" "$dev" "$IFACE" LoadProfilePath s "$f" >/dev/null; then
+    if [[ $1 == desktop ]]; then notify "Desktop mode" "Right stick = pointer · R2/A click · L2/B right click · AYN key = gamepad"
+    else notify "Gamepad mode" "Controller goes to games · AYN key = desktop"; fi
+    logger -t thor-pad-mode "loaded $1 ($f) on $dev"
+  else
+    notify "Controller" "Could not load $1 profile"; exit 1
+  fi
+}
+
+case $cmd in
+  desktop|gamepad) load "$cmd" ;;
+  toggle) [[ -z $dev ]] && load desktop; [[ $(current) == desktop ]] && load gamepad || load desktop ;;
+  status) [[ -z $dev ]] && echo unknown || current ;;
+  is) [[ -n $dev && $(current) == "$want" ]] ;;
+  *) echo "usage: thor-pad-mode desktop|gamepad|toggle|status|is MODE [--wait] [--quiet]" >&2; exit 2 ;;
+esac

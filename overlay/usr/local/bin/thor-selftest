@@ -53,7 +53,11 @@ fi
 
 hr "InputPlumber (controller remap)"
 info "service: $(systemctl is-enabled inputplumber 2>/dev/null)/$(systemctl is-active inputplumber 2>/dev/null); guard: $(cat /run/thor/inputplumber-guard 2>/dev/null || echo none)"
-vg=""; for d in /sys/devices/virtual/input/input*; do ls "$d" 2>/dev/null | grep -q '^js' && vg="$(cat $d/name)"; done
+# IP 0.83 ds5 target = UHID (hid-playstation input under /sys/devices/virtual/misc/uhid);
+# uinput targets live under /sys/devices/virtual/input. Same check as inputplumber-guard.
+vg=""; for d in /sys/devices/virtual/misc/uhid/*/input/input* /sys/devices/virtual/input/input*; do
+  compgen -G "$d/js[0-9]*" >/dev/null && { vg="$(cat "$d/name")"; break; }
+done
 if systemctl is-active --quiet inputplumber; then [[ -n $vg ]] && ok "virtual gamepad: $vg" || bad "InputPlumber active but no virtual gamepad"; else info "InputPlumber not active - raw RSInput gamepad in use (thor-remap on to enable)"; fi
 
 hr "Displays (DRM connectors)"

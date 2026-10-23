@@ -147,7 +147,7 @@ Every boot writes to the FAT ESP (p1, the card's `OMARCHYBOOT` volume, readable 
   hooks even when the root mount failed; the hook then keeps logging, and its emergency
   hook marks `initramfs-state.txt` before mkinitcpio drops to its interactive shell
   ("Failed to mount the real root device.") instead of panicking.
-* `dmesg.txt`, `journal.txt`, `state.txt`, `display.txt`: from `thor-bootlog.service` (every 10 s for
+* `dmesg.txt`, `journal.txt`, `state.txt`, `display.txt`, `wifi.txt`: from `thor-bootlog.service` (every 10 s for
   3 min, then every 60 s for 15 min, and at shutdown). It writes only if `/boot` is
   `/dev/mmcblkNp1` with the ESP PARTUUID and the root is `p2` of the same card.
 * `plymouth` was removed from the initramfs HOOKS so the console shows kernel/initramfs
@@ -158,6 +158,9 @@ Every boot writes to the FAT ESP (p1, the card's `OMARCHYBOOT` volume, readable 
 `efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth`,
 plus `/sys/kernel/debug/devices_deferred` (debugfs mounted if needed), `ls -l /etc/modprobe.d/qualcomm-adsp-nofw.conf`
 and `lsmod | grep q6v5_pas`.
+`wifi.txt`: dmesg lines matching `ath12k|pcie|pwrseq|pwrctrl|wcn|mhi|qrtr|firmware|board`,
+`devices_deferred`, `lsmod | grep -E 'ath12k|pwrseq|pwrctrl|mhi'`, `lspci -nnk`, `rfkill list`, `nmcli radio`,
+`nmcli dev` and the last 50 lines of `journalctl -b -u NetworkManager`. The full dmesg is in `dmesg.txt`.
 No EFI variables are written (`efi=noruntime` stays). Not covered: a kernel that dies before
 the initramfs starts. pstore/ramoops is not enabled: the Thor DT has no ramoops region and
 the Sony SM8550 one (0xffd00000) overlaps the Thor's `llcc_lpi_region@ff800000`; EFI pstore
@@ -220,6 +223,89 @@ and if it gets deleted or replaced, the next boot restores it.
 * **Sticks**: `kernel/dts-patches/0001-...-set-gamepad-axis-range.patch` (Thorch dts-patches/0007) sets
   `&gamepad { axis-range = <1024>; }`, because the rsinput default range of 1408 gives only about 73% deflection.
   `scripts/build-kernel.sh` applies kernel/dts-patches after the ROCKNIX dts rsync.
+
+## GPU clock controls (fixes-15)
+
+* **Lowest OPP**: `kernel/dts-patches/0002-arm64-dts-qcom-sm8550-add-lowest-gpu-opp.patch` (Thorch
+  dts-patches/0003, Thorch 966d360d) adds 124.8 MHz at `LOW_SVS_D2` with the same 2136718 kBps DDR vote
+  as 220 MHz. It has no `qcom,opp-acd-level`, and `a6xx_gmu_acd_probe()` skips levels without one
+  (a6xx_gmu.c, `-EINVAL` -> `continue`). The table grows to 9 levels (the GMU limit is 16 GX votes).
+* **Who picks the clock**: msm's devfreq (`simple_ondemand`, 50 ms polling, msm_gpu_devfreq.c) picks
+  an OPP, and `a6xx_gmu_set_freq()` sends that level to the GMU. There is no separate
+  GMU DCVS loop to fight. The user `min_freq`/`max_freq` are PM QoS limits on that devfreq
+  (drivers/devfreq/devfreq.c, `0` = no limit). The GPU stays a devfreq cooling device for the
+  sm8550.dtsi thermal zones, so thermal throttling still goes below a user max, even with `performance`.
+* **Controls**: `thor-gpu` (status, `list`, `balanced|performance|powersave`, `max|min auto|MHz`,
+  `custom MIN MAX`) and Setup > AYN Thor > GPU Clock. Both call `thor-ctl gpu-profile` /
+  `thor-ctl gpu-limits` (sudoers `50-thor-ctl`). These write `THORCH_GPU_GOVERNOR`, `THORCH_GPU_MIN_FREQ`
+  and `THORCH_GPU_MAX_FREQ` in `/etc/thor/hardware.conf`, then run `thor-hw-defaults apply-gpu`.
+  At boot, `thor-hw-defaults apply` applies the same keys. Limits must be exact entries of
+  `available_frequencies`. Any other value is ignored, so a stale value can't pin the GPU.
+* **Profiles** are the devfreq governors Thorch's `thorch-hardwarectl` offers (and ROCKNIX's
+  `gpu_performance_level`): balanced = `simple_ondemand` (default, as on ROCKNIX/Thorch), performance =
+  `performance` (always the highest allowed OPP: more heat and battery draw, the fan will ramp),
+  powersave = `powersave` (pinned to the lowest OPP, 124.8 MHz; the desktop may stutter). A cap
+  or floor shows as `custom`. CPU governors are separate (`THORCH_CPU_GOVERNOR`, untouched).
+
+## Omarchy hardware reinstall guard (fixes-15)
+
+Omarchy's `install/hardware/qualcomm/firmware.sh` runs `qcom-firmware-extract --install`. That tool
+mounts NTFS partitions on internal disks to copy Windows firmware when anything the DT names is
+missing. On the Thor, a manual `omarchy-apply-hardware` runs this leaf directly once the image manifest
+is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,sm8550`.
+* `/usr/share/qcom-firmware-extract/provided.d/ayn,thor.list` lists every DT `firmware-name` of the Thor
+  (zap from linux-firmware-qcom, ADSP/CDSP/speaker from thor-extra-firmware). This is the tool's
+  documented board interface: listed names are never searched for. "When nothing else is missing, the
+  disks are not touched." It also skips the zap-shader mkinitcpio FILES drop-in. Checked offline
+  against qcom-firmware-extract 1-5 with a fake DT: `--install` made no mount/lsblk/blkid calls.
+* `omarchy-provision-hardware.service.d/10-thor-skip-qualcomm.conf` strips `install/hardware/qualcomm/*`
+  from the deferred-steps queue before every run, with the same sed `finalize-rootfs-2.sh` runs at
+  build time, in case a reinstall re-queues them while the manifest exists.
+* The udev rule `10-thor-ufs-readonly.rules` still keeps the UFS read-only. A read-only mount could
+  still read it, which is what the two guards above prevent.
+* Not guarded: the other qualcomm leaves of a manual `omarchy-apply-hardware` (`dtb-uki.sh`,
+  `kernel-params.sh`, `initramfs.sh`) write Limine/mkinitcpio config on the SD card only. Don't run
+  `omarchy-apply-hardware` on the Thor.
+
+## Controller: desktop mode by default (combined-16)
+
+* Every boot loads the InputPlumber profile `thor-desktop.yaml` (`thor-inputplumber-guard` runs
+  `thor-pad-mode desktop` once the InputPlumber target is up). IP 0.83 reloads `default.yaml` on every
+  start (composite_device/mod.rs:238), so no mode is remembered across boots.
+* Desktop mode: right stick = pointer (relative "InputPlumber Mouse", libinput adaptive accel),
+  R2/A = left click, L2/B = right click, R1 = middle (hold R1 + right stick = scroll), left stick and
+  D-pad = arrow keys, Start = Enter, Select = Super+Space, Y = Esc. Gamepad mode: everything to the DS5.
+* Toggle: the AYN key, or Setup > AYN Thor > Controller. `ayn_mcu.yaml` maps the AYN key to KeyF24
+  (ROCKNIX maps it to KeyHome); unmapped events pass through every profile untranslated
+  (composite_device/mod.rs:1498-1499), so the key reaches Hyprland as KEY_F24 even if loading
+  `thor-desktop.yaml` failed and IP is on `default.yaml`, and also with InputPlumber off (raw
+  gpio-keys-ayn). Hyprland binds the keysym `F24` (xkeyboard-config 2.48
+  symbols/inet:113; not KEY_F20, which is XF86AudioMicMute = Omarchy's mic mute). With InputPlumber off, or under the upstream (Xbox Elite) remap, the toggle only shows
+  "InputPlumber is not running" / the mode entries are hidden.
+* `61-thor-gamepad-joystick.rules` tags the raw "AYN Odin2 Gamepad" as a joystick and sets
+  LIBINPUT_IGNORE_DEVICE: its BTN_BACK made udev classify it as an absolute mouse, so libinput moved
+  the cursor with the left stick (snapping back to centre) whenever InputPlumber was not grabbing it.
+* Check on the device: `thor-pad-mode status`, `inputplumber device 0 profile name`,
+  `journalctl -t thor-pad-mode -t thor-inputplumber-guard`.
+
+## Firewall first boot vs NetworkManager (combined-16)
+
+* `thor-firewall-firstboot.service` lacked `DefaultDependencies=no`, so it was implicitly
+  `After=basic.target` while being `Before=ufw.service`, and Arch's `ufw.service` is
+  `DefaultDependencies=no`, `Before=sysinit.target`, which made an ordering cycle. The cycle exists even when the
+  unit is condition-skipped (ordering is resolved before conditions). systemd broke it by deleting
+  jobs at random. On both logged boots that included `dbus-broker.service`, and
+  NetworkManager (`BindsTo=dbus.service`) was cascade-deleted with it (logged only at debug level). So there was
+  no NM, no Wi-Fi and no running ufw, while `systemctl --failed` still showed 0 units.
+* Now: `DefaultDependencies=no`, `After=local-fs.target systemd-sysctl.service`,
+  `Before=ufw.service sysinit.target network-pre.target shutdown.target`, `Conflicts=shutdown.target`.
+  The script only needs /usr, writable /etc and /var/lib, and /tmp, all of which local-fs.target provides.
+* ufw also needs the `hl` match (`/etc/ufw/before6.rules`: `-m hl`). Without it, it fails with "Extension hl
+  revision 0 not supported". `scripts/build-kernel.sh` now builds `NETFILTER_XT_MATCH_HL` and
+  `IP6_NF_MATCH_HL` as modules, which land in /usr/lib/modules on the rootfs and load on demand.
+  `kernel/config-7.2.0-thor-omarchy+` records the previous kernel build and still shows them unset until the next build.
+* Check on the device: `journalctl -b | grep -i "ordering cycle"` (expect nothing),
+  `systemctl is-active NetworkManager ufw`, `ufw status`.
 
 ## Safety: why this cannot write the Thor's internal storage
 

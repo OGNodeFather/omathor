@@ -1,7 +1,8 @@
 #!/bin/bash
 # thor-inputplumber-guard: boot-time safety net for InputPlumber on the AYN Thor.
-# If inputplumber.service fails or no virtual gamepad (a uinput device under
-# /sys/devices/virtual/input with a jsN handler) appears within $TIMEOUT s, stop
+# If inputplumber.service fails or no InputPlumber target (D-Bus CompositeDevice,
+# or the DS5 UHID gamepad under /sys/devices/virtual/misc/uhid, or a uinput
+# device under /sys/devices/virtual/input) appears within $TIMEOUT s, stop
 # InputPlumber and remove its device-hiding udev rules so the raw RSInput gamepad
 # ("AYN Odin2 Gamepad") and gpio-keys stay usable in Hyprland and on the TTY.
 # InputPlumber hides sources with /run/udev/rules.d/*-inputplumber-hide-* rules
@@ -12,25 +13,37 @@ TIMEOUT=${THOR_IP_GUARD_TIMEOUT:-15}
 state=/run/thor/inputplumber-guard; mkdir -p /run/thor
 log() { echo "$*"; logger -t thor-inputplumber-guard "$*"; echo "$*" >"$state"; }
 virt_gamepad() {
+  # 0.83 targets: ds5 = UHID (target/dualsense.rs) -> hid-playstation input under
+  # /sys/devices/virtual/misc/uhid/*/input/; xbox/keyboard/mouse = uinput under
+  # /sys/devices/virtual/input/. The old check only looked at the latter.
   local d
-  for d in /sys/devices/virtual/input/input*; do
-    ls "$d" 2>/dev/null | grep -q '^js[0-9]' && { cat "$d/name"; return 0; }
+  for d in /sys/devices/virtual/misc/uhid/*/input/input* /sys/devices/virtual/input/input*; do
+    compgen -G "$d/js[0-9]*" >/dev/null && { cat "$d/name"; return 0; }
   done
+  # Composite device registered on D-Bus = InputPlumber is managing the Thor.
+  timeout 2 busctl --system --list tree org.shadowblip.InputPlumber 2>/dev/null |
+    grep -q '/CompositeDevice[0-9]' && { echo "CompositeDevice (D-Bus)"; return 0; }
   return 1
 }
 fallback() {
   log "FALLBACK: $1 - stopping InputPlumber, raw rsinput/gpio-keys devices restored"
-  systemctl stop inputplumber.service 2>/dev/null
+  # --no-block: never wait on InputPlumber's own stop (default TimeoutStopSec 90 s)
+  timeout 5 systemctl stop --no-block inputplumber.service 2>/dev/null
   rm -f /run/udev/rules.d/*-inputplumber-hide-*
   rm -rf /dev/inputplumber/by-hidden
   udevadm control --reload
-  udevadm trigger --subsystem-match=input --action=add
+  timeout 10 udevadm trigger --subsystem-match=input --action=add
   exit 0
 }
 systemctl is-enabled --quiet inputplumber.service || { log "inputplumber disabled (thor-remap off) - raw devices in use"; exit 0; }
-for ((i = 0; i < TIMEOUT; i++)); do
+while ((SECONDS < TIMEOUT)); do  # wall-clock bound (busctl probes can take up to 2 s)
   systemctl is-failed --quiet inputplumber.service && fallback "inputplumber.service failed"
-  if n=$(virt_gamepad); then log "OK: InputPlumber virtual gamepad '$n' after ${i}s"; exit 0; fi
+  if n=$(virt_gamepad); then
+    log "OK: InputPlumber target '$n' after ${SECONDS}s"
+    # Boot default = desktop (mouse) mode; never fatal.
+    command -v thor-pad-mode >/dev/null && timeout 10 thor-pad-mode desktop --wait --quiet
+    exit 0
+  fi
   sleep 1
 done
 fallback "no virtual gamepad within ${TIMEOUT}s"

@@ -6,6 +6,8 @@ Wants=inputplumber.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Bound the boot job (was infinite for Type=oneshot -> "no limit" on the console).
+TimeoutStartSec=60s
 ExecStart=/usr/lib/thor/inputplumber-guard
 
 [Install]

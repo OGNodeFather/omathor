@@ -54,7 +54,11 @@ fi
 
 hr "InputPlumber (controller remap)"
 info "service: $(systemctl is-enabled inputplumber 2>/dev/null)/$(systemctl is-active inputplumber 2>/dev/null); guard: $(cat /run/thor/inputplumber-guard 2>/dev/null || echo none)"
-vg=""; for d in /sys/devices/virtual/input/input*; do ls "$d" 2>/dev/null | grep -q '^js' && vg="$(cat $d/name)"; done
+# IP 0.83 ds5 target = UHID (hid-playstation input under /sys/devices/virtual/misc/uhid);
+# uinput targets live under /sys/devices/virtual/input. Same check as inputplumber-guard.
+vg=""; for d in /sys/devices/virtual/misc/uhid/*/input/input* /sys/devices/virtual/input/input*; do
+  compgen -G "$d/js[0-9]*" >/dev/null && { vg="$(cat "$d/name")"; break; }
+done
 if systemctl is-active --quiet inputplumber; then [[ -n $vg ]] && ok "virtual gamepad: $vg" || bad "InputPlumber active but no virtual gamepad"; else info "InputPlumber not active - raw RSInput gamepad in use (thor-remap on to enable)"; fi
 
 hr "Displays (DRM connectors)"
@@ -110,7 +114,13 @@ hr "Boot-time hardware defaults (thor-hw-defaults)"
 d=/sys/devices/system/cpu/cpu0/cpuidle/state1/disable
 [[ -r $d ]] && { [[ $(cat $d) == 1 ]] && ok "cpu0 cpuidle state1 disabled (ROCKNIX SM8550 GMU workaround)" || bad "cpu0 cpuidle state1 NOT disabled"; }
 for p in /sys/devices/system/cpu/cpufreq/policy*; do [[ -r $p/scaling_governor ]] && info "${p##*/}: $(cat $p/scaling_governor)"; done
-for g in /sys/class/devfreq/*gpu*; do [[ -r $g/governor ]] && info "GPU devfreq ${g##*/}: $(cat $g/governor)"; done
+for g in /sys/class/devfreq/*gpu*; do
+  [[ -r $g/governor ]] || continue
+  mhz(){ awk '{printf "%g", $1/1000000}' "$1" 2>/dev/null; }
+  info "GPU devfreq ${g##*/}: governor $(cat $g/governor), cur $(mhz $g/cur_freq) MHz, min $(mhz $g/min_freq) MHz, max $(mhz $g/max_freq) MHz (thor-gpu)"
+  info "GPU OPPs (MHz): $(tr -s ' ' '\n' < $g/available_frequencies | awk 'NF{printf "%g ", $1/1000000}')"
+  grep -qw 124800000 $g/available_frequencies && ok "lowest GPU OPP 124.8 MHz present (kernel/dts-patches/0002, from Thorch)" || info "no 124.8 MHz GPU OPP (kernel without dts patch 0002)"
+done
 systemctl is-failed --quiet thor-hw-defaults && bad "thor-hw-defaults.service failed" || ok "thor-hw-defaults.service not failed"
 
 hr "Stick RGB LEDs (thor-rgb)"
