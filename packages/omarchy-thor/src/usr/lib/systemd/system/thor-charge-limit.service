@@ -1,0 +1,9 @@
+[Unit]
+Description=AYN Thor: apply the battery charge limit (THOR_CHARGE_LIMIT)
+# Started by 85-thor-charge-limit.rules when the battery power supply appears.
+ConditionPathExists=/etc/thor/hardware.conf
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/thor/hardware.conf
+ExecStart=/usr/bin/thor-hw-defaults apply-charge-limit

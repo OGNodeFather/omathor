@@ -7,7 +7,7 @@
 #     --dry-run  report what would change, write nothing
 #     --remove   take the Thor menu block, bar widgets and Hypr blocks out again
 # What it touches (each part can be switched off with KEY=no in
-# ~/.config/omarchy-thor/sync.conf, keys: menu widgets hypr bindings hooks plugins):
+# ~/.config/omarchy-thor/sync.conf, keys: menu widgets hypr bindings hooks plugins power):
 #   menu      ~/.config/omarchy/extensions/omarchy-menu.jsonc: the block between
 #             "// >>> omarchy-thor menu" and "// <<< omarchy-thor menu <<<"
 #             (copied from /usr/share/omarchy-thor/menu.jsonc). Entries you add
@@ -20,6 +20,8 @@
 #   hooks     ~/.config/omarchy/hooks/{post-boot,pre-refresh-pacman}.d/50-omarchy-thor
 #   plugins   ~/.config/omarchy/plugins/<id> -> /usr/share/omarchy-thor/plugins/<id>
 #             (only plugins that ship a manifest.json; none in stage 1)
+#   power     ~/.local/state/omarchy/powerprofiles/ac = balanced if missing (Omarchy
+#             otherwise picks performance on AC; on the Thor that is max GPU + CPU)
 # Backups of every file it changes: ~/.local/state/omarchy-thor/backup/
 set -uo pipefail
 SHARE=/usr/share/omarchy-thor
@@ -29,7 +31,7 @@ force=0 quiet=0 dry=0 remove=0
 for a in "$@"; do
   case $a in
     --force) force=1 ;; --quiet) quiet=1 ;; --dry-run) dry=1 ;; --remove) remove=1 ;;
-    -h|--help) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "omarchy-thor-sync: unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -357,7 +359,24 @@ sync_plugins() {
   done
 }
 
+# ---------------------------------------------------------------- power profile default
+# omarchy-powerprofiles-set (Omarchy bin/) uses performance on AC when
+# ~/.local/state/omarchy/powerprofiles/ac is missing. Seed balanced once; a profile
+# picked later in the Omarchy shell overwrites the file and is kept.
+sync_power() {
+  local f=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/powerprofiles/ac
+  (( remove )) && return 0
+  [[ -e $f ]] && return 0
+  (( dry )) && { say "would set the AC power profile default to balanced"; return 0; }
+  mkdir -p "${f%/*}" && printf 'balanced\n' >"$f" || return 1
+  say "AC power profile default: balanced"
+  # login autostart (omarchy-powerprofiles-init) may already have picked performance
+  command -v omarchy-powerprofiles-set >/dev/null && { timeout 10 omarchy-powerprofiles-set autodetect >/dev/null 2>&1 || true; }
+  return 0
+}
+
 rc=0
+enabled power    && { sync_power    || rc=1; }
 enabled hooks    && { sync_hooks    || rc=1; }
 enabled menu     && { sync_menu     || rc=1; }
 enabled widgets  && { sync_widgets  || rc=1; }

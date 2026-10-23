@@ -11,6 +11,12 @@
 #  - on daemon exit the fan is left at max_speed with pwm1_enable=1 instead of
 #    pwm1_enable=0 (Thorch/ROCKNIX), which switches PWM *and* the fan regulator off;
 #    a stopped/crashed daemon must not leave a hot SoC without airflow.
+#  - omathor fixes-19: (a) only cpu*/gpuss* thermal zones by default, as ROCKNIX SM8550
+#    quirks/platforms/SM8550/005-thermal_path @3421d7d (THORCH_FAN_SENSORS=all for the old
+#    every-zone set); (b) the speed only drops after THORCH_FAN_HOLD_SECONDS (15) without a
+#    reading that needs the higher speed, so one-tick spikes no longer give 3 s blips;
+#    (c) starting from a stopped fan, a low duty is preceded by 1 s at full duty so the
+#    motor actually starts (THORCH_FAN_KICK_SECONDS, 0 = off).
 # Temperature profiles and SM8550 sensor filtering are adapted from ROCKNIX
 # commit 524d0c9941452da4d29a635b31de11cb2bf82312.
 set -euo pipefail
@@ -54,6 +60,11 @@ speed5=153
 speed6=204
 max_speed=255
 last_bucket=""
+sensor_set="cpu-gpu"
+hold_seconds=15
+kick_seconds=1
+last_speed=0
+hold_until=0
 
 die() {
   printf 'thor-fancontrol: %s\n' "$*" >&2
@@ -105,6 +116,9 @@ load_config() {
   fan_pwm_path="${THORCH_FAN_PWM_PATH:-${DEVICE_PWM_FAN:-}}"
   temp_sensor_words="${THORCH_FAN_TEMP_SENSORS:-${THORCH_DEVICE_TEMP_SENSOR:-${DEVICE_TEMP_SENSOR:-}}}"
   temp_sensor_mode="${THORCH_FAN_SENSOR_MODE:-${THORCH_FAN_TEMP_MODE:-${temp_sensor_mode}}}"
+  sensor_set="${THORCH_FAN_SENSORS:-${sensor_set}}"
+  hold_seconds="${THORCH_FAN_HOLD_SECONDS:-${hold_seconds}}"
+  kick_seconds="${THORCH_FAN_KICK_SECONDS:-${kick_seconds}}"
 
   case "${profile}" in
     auto|quiet|moderate|aggressive|custom) ;;
@@ -117,6 +131,12 @@ load_config() {
 
   require_uint_range "THORCH_FAN_POLL_SECONDS" "${poll_seconds}" 1 3600
   require_uint_range "THORCH_FAN_WAIT_SECONDS" "${wait_seconds}" 0 300
+  require_uint_range "THORCH_FAN_HOLD_SECONDS" "${hold_seconds}" 0 600
+  require_uint_range "THORCH_FAN_KICK_SECONDS" "${kick_seconds}" 0 5
+  case "${sensor_set}" in
+    cpu-gpu|all) ;;
+    *) die "THORCH_FAN_SENSORS must be cpu-gpu or all" ;;
+  esac
 }
 
 set_profile_thresholds() {
@@ -198,7 +218,7 @@ resolve_pwm_path() {
 }
 
 detect_temp_sensors() {
-  local zones=() zone type sensors=()
+  local zones=() zone type sensors=() socs=()
 
   shopt -s nullglob
   zones=("${thermal_root}"/thermal_zone*)
@@ -211,10 +231,15 @@ detect_temp_sensors() {
       pm8550-thermal|pm8550b-thermal|pm8550ve-thermal|battery)
         continue
         ;;
+      cpu*|gpuss*)
+        socs+=("${zone}/temp")
+        ;;
     esac
     sensors+=("${zone}/temp")
   done
 
+  # CPU and GPU zones only unless THORCH_FAN_SENSORS=all (or none of them exist).
+  [[ "${sensor_set}" == cpu-gpu && ${#socs[@]} -gt 0 ]] && sensors=("${socs[@]}")
   ((${#sensors[@]} > 0)) || return 1
   printf '%s\n' "${sensors[@]}"
 }
@@ -337,10 +362,26 @@ apply_current_pwm() {
   read -r bucket speed < <(fan_speed_for_temp "${temp}")
   apply_manual_override
 
+  # Hold: slow down only after hold_seconds with no reading that needed the current speed.
+  # A manual speed applies at once.
+  if [[ "${bucket}" != manual-* && "${last_bucket}" != manual-* ]] && ((speed < last_speed)); then
+    if ((SECONDS < hold_until)); then
+      speed="${last_speed}"; bucket="${last_bucket}"
+    fi
+  else
+    hold_until=$((SECONDS + hold_seconds))
+  fi
+
   if [[ "${force}" == "1" || "${bucket}" != "${last_bucket}" ]]; then
+    # Kick-start: a stopped fan may not spin up on a low duty.
+    if ((last_speed == 0 && speed > 0 && speed < 128 && kick_seconds > 0)); then
+      write_pwm "${max_speed}"
+      sleep "${kick_seconds}"
+    fi
     write_pwm "${speed}"
     last_bucket="${bucket}"
-    log "temperature ${temp} mC, setting fan PWM ${speed}"
+    last_speed="${speed}"
+    log "temperature ${temp} mC (${temp_source}), setting fan PWM ${speed}"
   fi
 }
 

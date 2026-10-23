@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# omathor fixes-19: follow power-profiles-daemon's ActiveProfile and apply it with
+# "thor-ctl power-profile X" (runs as root from thor-power-profile.service).
+# D-Bus names from power-profiles-daemon 0.30 src/power-profiles-daemon.c l.28-30.
+# Applies only when the profile differs from THOR_POWER_PROFILE in hardware.conf,
+# so a boot or daemon restart does not overwrite the Thor-menu GPU/fan choices.
+# No THOR_POWER_PROFILE (upgrade): treated as balanced.
+# THOR_POWER_PROFILE_SYNC=0 in /etc/thor/hardware.conf turns this off.
+set -uo pipefail
+export PATH=/usr/bin LC_ALL=C
+[[ ${THOR_POWER_PROFILE_SYNC:-1} == 0 ]] && { echo "THOR_POWER_PROFILE_SYNC=0: not following"; exit 0; }
+
+NAME=org.freedesktop.UPower.PowerProfiles
+OBJ=/org/freedesktop/UPower/PowerProfiles
+
+active() {
+  gdbus call --system --dest "$NAME" --object-path "$OBJ" \
+    --method org.freedesktop.DBus.Properties.Get "$NAME" ActiveProfile 2>/dev/null |
+    sed -n "s/^(<'\([a-z-]*\)'>,)$/\1/p"
+}
+stored() { sed -n 's/^THOR_POWER_PROFILE=//p' /etc/thor/hardware.conf 2>/dev/null | tail -n1; }
+
+sync_now() {
+  local p s
+  p=$(active); s=$(stored)
+  case $p in power-saver|balanced|performance) ;; *) return 0 ;; esac
+  # No key yet (upgraded hardware.conf kept, .pacnew not merged): the pre-19 knobs
+  # are the balanced ones, so only a non-balanced profile changes anything.
+  [[ -n $s ]] || s=balanced
+  [[ $p == "$s" ]] && return 0
+  echo "power profile $s -> $p"
+  /usr/bin/thor-ctl power-profile "$p" || echo "thor-ctl power-profile $p failed" >&2
+}
+
+sync_now
+# gdbus monitor prints one line per signal; re-read the property on each.
+gdbus monitor --system --dest "$NAME" --object-path "$OBJ" | while IFS= read -r line; do
+  [[ $line == *PropertiesChanged* && $line == *ActiveProfile* ]] && sync_now
+done
+exit 1   # monitor ended (daemon restarted): let systemd restart us

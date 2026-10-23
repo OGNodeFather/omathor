@@ -326,6 +326,39 @@ is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,s
 * Check on the device: SUPER+O on a terminal and Menu > About should each stay on one screen.
   `hyprctl clients -j | jq '.[] | select(.floating) | {class, size}'` should show no width over 691.
 
+## Bluetooth, Wi-Fi region, power, battery and fan (fixes-19)
+
+* Bluetooth headset mic, calls and tethering: the kernel now builds `BT_RFCOMM` (with TTY) and
+  `BT_BNEP` (with filters) as modules (`scripts/build-kernel.sh`); the build stops if they are not `=m`.
+* Wi-Fi region: `regulatory.db` and its signature are in the initramfs (`zz-thor.conf` FILES;
+  cfg80211 is built in, so it reads the database before the root filesystem is mounted).
+  `85-thor-regdom.rules` runs `set-wireless-regdom` when a Wi-Fi device appears.
+  The package depends on `wireless-regdb` and `iw`.
+* Brightness floor rule: `10%%` (udev needs `%%` for a literal `%`).
+* Logout and shutdown stall: `bt-agent` user service stop timeout 1 s (drop-in), instead of
+  Omarchy's 5 s user-manager timeout.
+* Power profiles: power-profiles-daemon has no Thor driver, so it only offered power-saver and
+  balanced. A drop-in turns on its upstream fake driver (all three profiles; it only prints).
+  `thor-power-profile.service` (pulled in by the same drop-in) follows the active profile and runs
+  `thor-ctl power-profile`: power-saver = CPU cap 60 %, GPU powersave, quiet fan curve;
+  balanced = no cap, GPU balanced, moderate curve; performance = no cap, GPU performance,
+  aggressive curve. It only acts on a change from `THOR_POWER_PROFILE`, so Thor-menu choices
+  survive reboots. `THOR_POWER_PROFILE_SYNC=0` turns it off. `omarchy-thor-sync` seeds
+  `~/.local/state/omarchy/powerprofiles/ac` with `balanced` once (Omarchy otherwise picks
+  performance on AC).
+* Charge limit: Setup > AYN Thor > Battery > Charge limit (100/90/80/60 %), through
+  `thor-ctl charge-limit` -> `charge_control_end_threshold` of qcom_battmgr. The limit is not
+  kept by the kernel across boots, so `85-thor-charge-limit.rules` starts
+  `thor-charge-limit.service` when the battery appears; it retries for up to 60 s while the
+  ADSP battery service starts. 100 is left alone when no limit was ever set.
+* Fan: the curve starts at 55 C and idle is 34-46 C, so 0 % at idle is by design. The daemon
+  now follows only the CPU and GPU thermal zones (as ROCKNIX), keeps a speed 15 s before slowing
+  down, and gives a stopped fan 1 s at full duty before a low duty. Fan > Fixed 25/50/75/100 %
+  set a speed with one tap (the curve still takes over above 85 C). Full speed at shutdown is
+  intentional: the daemon leaves the fan at full speed when it stops.
+* Check on the device: `sudo thor-selftest` has a fixes-19 section; `powerprofilesctl list` should
+  show performance; `thor-ctl status` shows the power profile and charge limit.
+
 ## Safety: why this cannot write the Thor's internal storage
 
 * AYN's U-Boot applies EFI **capsules** found in `\EFI\UpdateCapsule\` to the internal

@@ -1,0 +1,14 @@
+[Unit]
+Description=AYN Thor: apply the Omarchy power profile (CPU cap, GPU, fan curve)
+# Pulled in by power-profiles-daemon.service.d/50-thor-fake-driver.conf (Wants=),
+# so no enable step is needed on new images or upgrades.
+After=power-profiles-daemon.service thor-hw-defaults.service
+PartOf=power-profiles-daemon.service
+ConditionPathExists=/usr/bin/thor-ctl
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/thor/hardware.conf
+ExecStart=/usr/lib/thor/power-profile-follow
+Restart=on-failure
+RestartSec=5

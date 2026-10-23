@@ -7,6 +7,8 @@
 # Changes: renamed thorch-* -> thor-*, config /etc/thorch -> /etc/thor.
 #   omathor: GPU devfreq min/max limits (THORCH_GPU_MIN_FREQ / THORCH_GPU_MAX_FREQ,
 #   Hz or "auto") and the apply-gpu action thor-ctl runs after a GPU change.
+#   omathor fixes-19: THOR_CPU_MAX_PCT CPU frequency cap (apply-cpu, used by the
+#   power-saver profile) and THOR_CHARGE_LIMIT (apply-charge-limit).
 set -euo pipefail
 
 sysfs_root="${THORCH_HW_DEFAULTS_SYSFS_ROOT:-/sys}"
@@ -17,6 +19,9 @@ gpu_devfreq_path="${THORCH_GPU_DEVFREQ_PATH:-}"
 gpu_min_freq_setting="${THORCH_GPU_MIN_FREQ:-auto}"
 gpu_max_freq_setting="${THORCH_GPU_MAX_FREQ:-auto}"
 disable_cpu0_idle_state1_setting="${THORCH_DISABLE_CPU0_IDLE_STATE1:-1}"
+cpu_max_pct_setting="${THOR_CPU_MAX_PCT:-100}"
+charge_limit_setting="${THOR_CHARGE_LIMIT:-100}"
+charge_limit_wait="${THOR_CHARGE_LIMIT_WAIT:-60}"
 
 boolean_to_sysfs() {
   case "$1" in
@@ -135,10 +140,29 @@ apply_cpu_boost() {
   done < <(cpu_boost_paths)
 }
 
-apply_cpu_max_freq() {
-  local policy max_freq max_path
+# omathor: highest listed frequency at or below PCT % of the policy maximum.
+policy_capped_frequency() {
+  local policy="$1" pct="$2" max="$3"
+  local file token limit best=0
+  limit=$(( max * pct / 100 ))
+  for file in scaling_available_frequencies scaling_boost_frequencies; do
+    [[ -r "${policy}/${file}" ]] || continue
+    while IFS= read -r token; do
+      [[ "${token}" =~ ^[0-9]+$ ]] || continue
+      (( token <= limit && token > best )) && best="${token}"
+    done < <(tr '[:space:]' '\n' < "${policy}/${file}")
+  done
+  (( best > 0 )) && printf '%s\n' "${best}"
+}
 
-  [[ "$(boolean_to_sysfs "${cpu_boost_setting}")" == "1" ]] || return 0
+apply_cpu_max_freq() {
+  local policy max_freq max_path pct boost
+
+  pct="${cpu_max_pct_setting}"
+  [[ "${pct}" =~ ^[0-9]+$ ]] && (( pct >= 10 && pct <= 100 )) || pct=100
+  boost="$(boolean_to_sysfs "${cpu_boost_setting}")"
+  # Unchanged Thorch behaviour when nothing is capped.
+  [[ "${boost}" == "1" || "${pct}" != 100 ]] || return 0
 
   while IFS= read -r policy; do
     [[ -n "${policy}" ]] || continue
@@ -146,8 +170,52 @@ apply_cpu_max_freq() {
     [[ -w "${max_path}" ]] || continue
     max_freq="$(policy_max_frequency "${policy}")"
     [[ -n "${max_freq}" ]] || continue
+    if [[ "${pct}" != 100 ]]; then
+      max_freq="$(policy_capped_frequency "${policy}" "${pct}" "${max_freq}")"
+      [[ -n "${max_freq}" ]] || continue
+    fi
     write_sysfs "${max_path}" "${max_freq}" || true
   done < <(cpu_policy_paths)
+}
+
+# omathor: qcom_battmgr (SM8550 variant) exposes charge_control_end_threshold
+# (drivers/power/supply/qcom_battmgr.c l.920 sm8550_bat_props; set l.703-723
+# clamps to 55..100 and sends BATTMGR_CHG_CTRL_LIMIT_EN; set_property l.779-780
+# returns -EAGAIN until the ADSP battery service is up). The value is only read
+# from nvmem at probe (l.725-755), so it is written again at every boot.
+battery_threshold_path() {
+  local psy
+  shopt -s nullglob
+  for psy in "${sysfs_root}"/class/power_supply/*; do
+    [[ "$(cat "${psy}/type" 2>/dev/null)" == Battery && -e "${psy}/charge_control_end_threshold" ]] || continue
+    printf '%s\n' "${psy}/charge_control_end_threshold"
+    shopt -u nullglob
+    return 0
+  done
+  shopt -u nullglob
+  return 1
+}
+
+apply_charge_limit() {
+  local path value cur i=0
+  value="${charge_limit_setting}"
+  [[ "${value}" =~ ^[0-9]+$ ]] && (( value >= 55 && value <= 100 )) || {
+    printf 'warning: THOR_CHARGE_LIMIT=%s is not 55..100; ignored\n' "${value}" >&2; return 0; }
+  while :; do
+    if path="$(battery_threshold_path)"; then
+      cur="$(cat "${path}" 2>/dev/null || true)"
+      # 100 with no limit ever set (reads 0): leave the firmware default alone.
+      [[ "${value}" == 100 && ( "${cur}" == 0 || "${cur}" == 100 ) ]] && return 0
+      [[ "${cur}" == "${value}" ]] && return 0
+      if { printf '%s\n' "${value}" > "${path}"; } 2>/dev/null; then
+        return 0
+      fi
+    fi
+    (( i >= charge_limit_wait )) && break
+    sleep 2; i=$(( i + 2 ))
+  done
+  printf 'warning: could not set the battery charge limit to %s%%\n' "${value}" >&2
+  return 1
 }
 
 apply_cpu_governor() {
@@ -271,6 +339,13 @@ case "${1:-apply}" in
     apply_cpu_governor
     apply_gpu_governor
     apply_gpu_freq_limits
+    # the charge limit is applied by thor-charge-limit.service (85-thor-charge-limit.rules)
+    ;;
+  apply-cpu)
+    apply_cpu_max_freq
+    ;;
+  apply-charge-limit)
+    apply_charge_limit
     ;;
   apply-gpu)
     apply_gpu_governor
@@ -282,7 +357,7 @@ case "${1:-apply}" in
     status_governors
     ;;
   *)
-    printf 'usage: %s [apply|apply-gpu|status]\n' "$0" >&2
+    printf 'usage: %s [apply|apply-gpu|apply-cpu|apply-charge-limit|status]\n' "$0" >&2
     exit 2
     ;;
 esac

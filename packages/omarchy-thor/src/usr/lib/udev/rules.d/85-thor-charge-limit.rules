@@ -1,0 +1,4 @@
+# omathor fixes-19: re-apply THOR_CHARGE_LIMIT once the battery appears. The limit is
+# volatile (qcom_battmgr.c reads nvmem only at probe), and writes fail with EAGAIN
+# until the ADSP battery service is up, so the service retries for up to 60 s.
+ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TAG+="systemd", ENV{SYSTEMD_WANTS}+="thor-charge-limit.service"

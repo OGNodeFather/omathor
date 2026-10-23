@@ -31,7 +31,16 @@ add("setup.thor.fan", "fan", "Fan", title="Fan")
 add("setup.thor.fan.auto", "fanauto", "Automatic (profile curve)", checked=is_("fan-mode", "auto"), action="thor-menu ctl fan-mode auto")
 for p, ic, lab in (("quiet", "f1", "Quiet curve"), ("moderate", "f2", "Moderate curve"), ("aggressive", "f3", "Aggressive curve")):
     add(f"setup.thor.fan.{p}", ic, lab, checked=is_("fan-profile", p), action=f"thor-menu ctl fan-profile {p}")
+# fixes-19: tap-able fixed speeds (the old entry needs typing); thor-ctl get fan-speed
+# is empty unless the mode is manual, so only the chosen one is checked.
+for pct, ic in ((25, "b5"), (50, "b6"), (75, "b6"), (100, "b7")):
+    add(f"setup.thor.fan.manual-{pct}", ic, f"Fixed {pct}%", checked=is_("fan-speed", pct), action=f"thor-menu ctl fan-mode manual {pct}")
 add("setup.thor.fan.manual", "tune", "Manual speed…", checked=is_("fan-mode", "manual"), action="thor-menu fan-manual")
+# Battery (fixes-19): qcom_battmgr charge_control_end_threshold through thor-ctl
+add("setup.thor.battery", "bat", "Battery", title="Battery")
+add("setup.thor.battery.limit", "bat", "Charge limit", title="Charge limit")
+for pct, lab in ((100, "100% (full)"), (90, "90%"), (80, "80%"), (60, "60% (always plugged in)")):
+    add(f"setup.thor.battery.limit.{pct}", "bat", lab, checked=is_("charge-limit", pct), action=f"thor-menu ctl charge-limit {pct}")
 # Lights
 add("setup.thor.lights", "light", "Stick Lights", title="Stick Lights")
 add("setup.thor.lights.battery", "bat", "Battery level", checked=is_("rgb-mode", "battery"), action="thor-menu ctl rgb-mode battery")

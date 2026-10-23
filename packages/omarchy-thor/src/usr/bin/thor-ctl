@@ -8,6 +8,7 @@
 #   thor-ctl is KEY VALUE               exit 0 when KEY currently equals VALUE
 #       KEY: fan-profile fan-mode fan-speed rgb-mode rgb-color rgb-brightness
 #            inputplumber remap gpu-profile gpu-governor gpu-min gpu-max
+#            power-profile charge-limit
 # Changes (re-executes itself through `sudo -n`; /etc/sudoers.d/50-thor-ctl lets
 # wheel members run exactly these argument lists without a password):
 #   thor-ctl fan-profile quiet|moderate|aggressive    curve profile, back to automatic
@@ -19,6 +20,10 @@
 #   thor-ctl remap rocknix|upstream
 #   thor-ctl gpu-profile balanced|performance|powersave   GPU devfreq governor, no limits
 #   thor-ctl gpu-limits MIN MAX                        Hz from available_frequencies or auto
+#   thor-ctl power-profile power-saver|balanced|performance   CPU cap + GPU + fan curve
+#                                                      (run by thor-power-profile.service when
+#                                                      the Omarchy power profile changes)
+#   thor-ctl charge-limit 60|70|80|90|100              stop charging at N % (100 = full)
 #   thor-ctl pacman-sandbox                            keep DisableSandboxFilesystem
 #   thor-ctl debug-report                              write /boot/thor-debug-report.txt
 #
@@ -40,9 +45,11 @@ BYTE='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 PCT='(100|[1-9]?[0-9])'
 HZ='(auto|[1-9][0-9]{5,9})'
 GPU_PROFILES='balanced|performance|powersave'
+POWER_PROFILES='power-saver|balanced|performance'
+CHARGE_LIMITS='60|70|80|90|100'
 
 die() { printf 'thor-ctl: %s\n' "$*" >&2; exit 2; }
-usage() { sed -n '3,24p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,29p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # ---- reading (never sources the file) ------------------------------------
 conf_get() { # KEY DEFAULT
@@ -66,6 +73,9 @@ get() {
     gpu-governor) conf_get THORCH_GPU_GOVERNOR simple_ondemand ;;
     gpu-min) conf_get THORCH_GPU_MIN_FREQ auto ;;
     gpu-max) conf_get THORCH_GPU_MAX_FREQ auto ;;
+    power-profile) conf_get THOR_POWER_PROFILE "" ;;
+    cpu-max-pct) conf_get THOR_CPU_MAX_PCT 100 ;;
+    charge-limit) conf_get THOR_CHARGE_LIMIT 100 ;;
     gpu-profile) # derived: a named profile only when no clock limit is set
       if [[ $(get gpu-min) != auto || $(get gpu-max) != auto ]]; then echo custom; return; fi
       case $(get gpu-governor) in
@@ -86,6 +96,7 @@ status() {
     [[ -r $n/brightness ]] && echo "screen ${d##*:}: $(( $(cat "$n/brightness") * 100 / $(cat "$n/max_brightness") ))% (${d%%:*})"
   done
   echo "keyboard:   $(thor-osk status 2>/dev/null || true)"
+  echo "power:      profile $(get power-profile) (CPU cap $(get cpu-max-pct)%), charge limit $(get charge-limit)%"
   echo "gpu:        profile $(get gpu-profile) (governor $(get gpu-governor), min $(get gpu-min), max $(get gpu-max)); live: thor-gpu"
 }
 
@@ -117,6 +128,8 @@ valid() {
   [[ $a =~ ^remap\ (rocknix|upstream)$ ]] && return 0
   [[ $a =~ ^gpu-profile\ ($GPU_PROFILES)$ ]] && return 0
   [[ $a =~ ^gpu-limits\ $HZ\ $HZ$ ]] && return 0
+  [[ $a =~ ^power-profile\ ($POWER_PROFILES)$ ]] && return 0
+  [[ $a =~ ^charge-limit\ ($CHARGE_LIMITS)$ ]] && return 0
   [[ $a == pacman-sandbox ]] && return 0
   [[ $a == debug-report ]] && return 0
   return 1
@@ -257,6 +270,29 @@ case $1 in
     THORCH_GPU_GOVERNOR=$(get gpu-governor) THORCH_GPU_MIN_FREQ=$(get gpu-min) THORCH_GPU_MAX_FREQ=$(get gpu-max) \
       /usr/bin/thor-hw-defaults apply-gpu
     echo "GPU: profile $(get gpu-profile), governor $(get gpu-governor), min $(get gpu-min), max $(get gpu-max)" ;;
+  power-profile)
+    # One Omarchy power profile = one set of the existing Thor knobs. It overwrites them
+    # in hardware.conf (so the Thor menu checkmarks follow); later Thor-menu changes win
+    # until the next profile change. A manual fan speed (fan-mode manual) is kept.
+    case $2 in
+      power-saver) c=60;  g=powersave;       f=quiet ;;
+      balanced)    c=100; g=simple_ondemand; f=moderate ;;
+      performance) c=100; g=performance;     f=aggressive ;;
+    esac
+    conf_set "THOR_POWER_PROFILE=$2" "THOR_CPU_MAX_PCT=$c" "THORCH_GPU_GOVERNOR=$g" \
+             "THORCH_GPU_MIN_FREQ=auto" "THORCH_GPU_MAX_FREQ=auto" "THORCH_FAN_PROFILE=$f"
+    THOR_CPU_MAX_PCT=$c THORCH_CPU_BOOST=$(conf_get THORCH_CPU_BOOST 1) /usr/bin/thor-hw-defaults apply-cpu
+    THORCH_GPU_GOVERNOR=$g THORCH_GPU_MIN_FREQ=auto THORCH_GPU_MAX_FREQ=auto /usr/bin/thor-hw-defaults apply-gpu
+    systemctl try-restart thor-fancontrol.service
+    echo "power profile: $2 (CPU cap $c%, GPU $(get gpu-profile), fan curve $f)" ;;
+  charge-limit)
+    conf_set "THOR_CHARGE_LIMIT=$2"
+    if THOR_CHARGE_LIMIT=$2 THOR_CHARGE_LIMIT_WAIT=0 /usr/bin/thor-hw-defaults apply-charge-limit; then
+      echo "charge limit: $2%"
+    else
+      echo "charge limit: $2% saved; the battery does not accept it right now (re-applied at boot)"
+      exit 1
+    fi ;;
   pacman-sandbox) pacman_sandbox ;;
   debug-report)
     systemctl start thor-debug-report.service

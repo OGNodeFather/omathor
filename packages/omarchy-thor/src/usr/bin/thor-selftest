@@ -200,6 +200,25 @@ grep -q 'omarchy-thor' "$UH/.config/hypr/bindings.lua" 2>/dev/null && ok "per-sc
 old=$(grep -rlsE '/usr/local/(bin/thor|lib/thor)' "$UH/.config/hypr" "$UH/.config/omarchy" /etc/systemd/system /etc/udev/rules.d /etc/sudoers.d 2>/dev/null)
 [[ -z $old ]] && ok "no stale /usr/local/{bin,lib}/thor references" || bad "stale /usr/local thor paths in: $(echo $old)"
 
+hr "Fixes-19: Bluetooth profiles, Wi-Fi region, power, battery, fan"
+for m in rfcomm bnep; do
+  modinfo -n "$m" >/dev/null 2>&1 && ok "kernel module $m available (BT headset mic / tethering)" || bad "kernel module $m missing (kernel built without BT_RFCOMM/BT_BNEP?)"
+done
+if have iw; then
+  rd=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9]*\):.*/\1/p' | head -1)
+  [[ -n $rd && $rd != 00 ]] && ok "Wi-Fi regulatory domain $rd" || info "Wi-Fi regulatory domain ${rd:-unknown} (00 = world; set WIRELESS_REGDOM in /etc/conf.d/wireless-regdom)"
+fi
+journalctl -k -b --no-pager 2>/dev/null | grep -q 'failed to load regulatory.db' && bad "kernel could not load regulatory.db this boot" || ok "no regulatory.db load failure this boot"
+if have powerprofilesctl; then
+  pl=$(powerprofilesctl list 2>/dev/null | grep -c 'performance:')
+  (( pl > 0 )) && ok "power profiles: performance offered (active: $(powerprofilesctl get 2>/dev/null))" || bad "power profiles: no performance profile (fake-driver drop-in not active?)"
+fi
+systemctl is-active --quiet thor-power-profile.service && ok "thor-power-profile.service running (Thor knobs: $(thor-ctl get power-profile 2>/dev/null))" || info "thor-power-profile.service not running"
+ct=$(for p in /sys/class/power_supply/*; do [[ $(cat "$p/type" 2>/dev/null) == Battery && -r $p/charge_control_end_threshold ]] && cat "$p/charge_control_end_threshold"; done | head -1)
+[[ -n $ct ]] && ok "battery charge limit: kernel $ct, configured $(thor-ctl get charge-limit 2>/dev/null)% (0 = never set)" || info "battery charge_control_end_threshold not exported"
+ft=$(thor-fancontrol status 2>/dev/null | sed -n 's/^temperature: //p')
+[[ -n $ft ]] && ok "fan control temperature $((ft / 1000)) C from $(thor-fancontrol status 2>/dev/null | sed -n '/^sensors:/,$p' | grep -c thermal_zone) CPU/GPU zones" || info "thor-fancontrol status unavailable (needs root?)"
+
 hr "Internal UFS protection (must be read-only, never written)"
 found=0
 for b in /sys/class/block/*; do
