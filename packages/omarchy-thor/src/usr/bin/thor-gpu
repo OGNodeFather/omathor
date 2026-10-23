@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# thor-gpu: show and set the AYN Thor GPU (Adreno 740) clock policy (omarchy-thor).
+#   thor-gpu [status]              governor, current/min/max clock, OPPs, saved profile
+#   thor-gpu list                  available clocks in MHz
+#   thor-gpu balanced              simple_ondemand, full range (default; ROCKNIX/Thorch)
+#   thor-gpu performance           performance governor: highest allowed clock (hot)
+#   thor-gpu powersave             powersave governor: lowest clock (124.8 MHz)
+#   thor-gpu max auto|MHZ          cap the clock (keeps the governor)
+#   thor-gpu min auto|MHZ          floor the clock (keeps the governor)
+#   thor-gpu custom MIN MAX        both at once; MHz (e.g. 124.8, 680) or auto
+# Changes go through thor-ctl (sudoers 50-thor-ctl), persist in
+# /etc/thor/hardware.conf and are re-applied at boot by thor-hw-defaults.
+# The thermal framework (devfreq cooling) can still lower the clock below max.
+set -euo pipefail
+export LC_ALL=C
+
+dev() {
+  local d
+  for d in /sys/class/devfreq/3d00000.gpu /sys/devices/platform/soc@0/3d00000.gpu/devfreq/3d00000.gpu; do
+    [[ -r $d/available_frequencies ]] && { printf '%s\n' "$d"; return 0; }
+  done
+  echo "thor-gpu: GPU devfreq not found (msm not loaded?)" >&2; return 1
+}
+mhz() { awk '{printf "%g\n", $1/1000000}'; }
+list() { tr -s '[:space:]' '\n' <"$(dev)/available_frequencies" | awk 'NF' | sort -n | mhz; }
+
+# MHz (or Hz) -> exact OPP in Hz; "auto" stays auto
+to_hz() {
+  local d f
+  [[ ${1,,} == auto ]] && { echo auto; return 0; }
+  [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "thor-gpu: not a clock: $1" >&2; return 1; }
+  d=$(dev)
+  for f in $(<"$d/available_frequencies"); do
+    if [[ $f == "$1" || $(mhz <<<"$f") == $(awk -v v="$1" 'BEGIN{printf "%g", v}') ]]; then echo "$f"; return 0; fi
+  done
+  echo "thor-gpu: $1 is not an available clock; one of (MHz): $(list | tr '\n' ' ')" >&2; return 1
+}
+
+status() {
+  local d; d=$(dev)
+  echo "profile:   $(thor-ctl get gpu-profile) (saved: governor $(thor-ctl get gpu-governor), min $(thor-ctl get gpu-min), max $(thor-ctl get gpu-max))"
+  echo "governor:  $(<"$d/governor") (available: $(<"$d/available_governors"))"
+  echo "clock:     $(mhz <"$d/cur_freq") MHz now, min $(mhz <"$d/min_freq") MHz, max $(mhz <"$d/max_freq") MHz"
+  echo "OPPs MHz:  $(list | tr '\n' ' ')"
+}
+
+case ${1:-status} in
+  status) status ;;
+  list) list ;;
+  balanced|performance|powersave) exec thor-ctl gpu-profile "$1" ;;
+  max) (( $# == 2 )) || exec "$0" help; hi=$(to_hz "$2"); exec thor-ctl gpu-limits "$(thor-ctl get gpu-min)" "$hi" ;;
+  min) (( $# == 2 )) || exec "$0" help; lo=$(to_hz "$2"); exec thor-ctl gpu-limits "$lo" "$(thor-ctl get gpu-max)" ;;
+  custom) (( $# == 3 )) || exec "$0" help; lo=$(to_hz "$2"); hi=$(to_hz "$3"); exec thor-ctl gpu-limits "$lo" "$hi" ;;
+  *) sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

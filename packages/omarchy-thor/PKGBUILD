@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=6
+pkgrel=7
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -40,6 +40,9 @@ package_omarchy-thor() {
   cd "omarchy-thor-$pkgver"
   cp -a --no-preserve=ownership . "$pkgdir/"
   chmod 755 "$pkgdir/usr/lib/thor/bootlog"   # git may check it out 644; the service execs it
+  chmod 755 "$pkgdir/usr/bin/thor-gpu"         # new in fixes-15; a plain diff/patch creates it 644
+  chmod 755 "$pkgdir/usr/bin/thor-pad-mode"    # new in combined-16 (desktop/gamepad mode); same reason
+  chmod 755 "$pkgdir/usr/lib/thor/inputplumber-guard"   # ExecStart of thor-inputplumber-guard.service
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

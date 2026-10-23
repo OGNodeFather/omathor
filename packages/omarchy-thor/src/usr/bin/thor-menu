@@ -4,6 +4,7 @@
 #   thor-menu ctl ARGS...          run thor-ctl ARGS, notify only when it fails
 #   thor-menu fan-manual           ask for a fan speed (0-100 %)
 #   thor-menu rgb-custom           ask for a colour (R G B or #rrggbb)
+#   thor-menu gpu-max | gpu-min    pick a GPU clock cap / floor (thor-gpu)
 #   thor-menu brightness SCREEN STEP    top|bottom, +N% | N%- | N%
 #   thor-menu bar-lights           JSON for the thor.rgb bar widget
 set -u
@@ -34,6 +35,13 @@ case ${1:-} in
       if [[ -z ${extra:-} && ${r:-x} =~ $b8 && ${g:-x} =~ $b8 && ${b:-x} =~ $b8 ]]; then ctl rgb-color "$r" "$g" "$b"
       else notify "AYN Thor" "Enter three numbers 0-255 (e.g. 255 128 0) or #ff8000." "󰏘"; exit 1; fi
     fi ;;
+  gpu-max|gpu-min)
+    if [[ $1 == gpu-max ]]; then mapfile -t f < <(thor-gpu list 2>/dev/null | sort -rn); p="GPU clock cap"
+    else mapfile -t f < <(thor-gpu list 2>/dev/null); p="GPU clock floor"; fi
+    (( ${#f[@]} )) || { notify "AYN Thor" "GPU clocks not readable (msm not loaded?)" "󰢮"; exit 1; }
+    v=$(omarchy-menu-select "$p" "No limit" "${f[@]/%/ MHz}") || exit 0
+    [[ $v == "No limit" ]] && v=auto || v=${v% MHz}
+    if ! out=$(thor-gpu "${1#gpu-}" "$v" 2>&1); then notify "AYN Thor: change failed" "$out" ""; exit 1; fi ;;
   brightness)
     [[ ${2:-} == top || ${2:-} == bottom ]] || exit 2
     exec thor-brightness --screen "$2" "${3:-}" ;;
@@ -48,5 +56,5 @@ case ${1:-} in
       *) g="󰌭"; d=$m ;;
     esac
     printf '{"text":"%s","tooltip":"Stick lights: %s, brightness %s/255 | click: Stick Lights menu"}\n' "$g" "$d" "$br" ;;
-  *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

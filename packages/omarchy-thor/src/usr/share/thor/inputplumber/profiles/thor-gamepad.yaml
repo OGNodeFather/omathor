@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
+# AYN Thor gamepad mode: everything passes through to the DS5 target. The AYN key
+# stays the desktop/gamepad toggle: ayn_mcu.yaml emits it as KeyF24 (keyboard target)
+# in every profile, and Hyprland binds F24 -> thor-pad-mode toggle.
+version: 1
+kind: DeviceProfile
+name: Thor Gamepad
+description: Pass-through gamepad; AYN key toggles back to desktop mode
+mapping: []

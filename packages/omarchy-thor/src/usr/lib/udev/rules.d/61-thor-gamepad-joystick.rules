@@ -1,0 +1,14 @@
+# AYN Thor: the raw RSInput gamepad is a joystick, never a pointer.
+# rsinput.c keymap[] reports BTN_BACK (0x116), which lies in the mouse-button range
+# BTN_MOUSE(0x110)..BTN_JOYSTICK(0x120). systemd input_id (udev-builtin-input_id.c
+# test_pointers: has_abs_coordinates && has_mouse_button -> is_abs_mouse, checked before
+# the joystick branch) therefore tags it ID_INPUT_MOUSE=1 and NOT ID_INPUT_JOYSTICK, so
+# libinput (evdev.c evdev_device_is_joystick_or_gamepad) does not ignore it and drives an
+# absolute pointer from ABS_X/ABS_Y = the left stick (moves while held, snaps to centre).
+# Runs after 60-input-id.rules (which imports input_id). Same pattern as ROCKNIX
+# projects/ROCKNIX/devices/SM8250/filesystem/usr/lib/udev/rules.d/99-retroid-pocket.rules.
+# InputPlumber 0.83 still claims it (matches name/phys; ID_INPUT_JOYSTICK -> Gamepad
+# driver, src/input/source/evdev.rs:185); libinput just stops opening it as a pointer.
+ACTION!="remove", SUBSYSTEM=="input", ATTRS{name}=="AYN Odin2 Gamepad", ATTRS{phys}=="rsinput-gamepad/input0", \
+  ENV{ID_INPUT_JOYSTICK}="1", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_TABLET}="", \
+  ENV{ID_INPUT_TOUCHSCREEN}="", ENV{ID_INPUT_TOUCHPAD}="", ENV{LIBINPUT_IGNORE_DEVICE}="1"

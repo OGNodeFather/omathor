@@ -2,6 +2,7 @@
 # AYN Thor boot logger (systemd part, thor-bootlog.service). Continues the log the
 # initramfs hook (thorlog) started on the microSD ESP (/boot = SD p1), so every boot
 # leaves dmesg + journal on the card even when the screens stay black.
+# Files per boot: dmesg.txt (full), journal.txt, state.txt, display.txt, wifi.txt.
 # Writes only under /boot/thor-logs, and only if /boot is the SD card ESP.
 set -u
 # Same checks as the initramfs hook: /boot must be /dev/mmcblkNp1 with the image's p1
@@ -52,6 +53,18 @@ dump() {
     echo "--- dmesg | grep -iE efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth"
     dmesg | grep -iE 'efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth'
   } > "$d/display.txt" 2>&1
+  # Wi-Fi (WCN7850 / ath12k on PCIe0) bring-up summary. Read-only; same dir, same SD-only checks.
+  { echo "time: $(date -Is)  uptime: $(cut -d' ' -f1 /proc/uptime)"
+    echo "--- dmesg | grep -iE ath12k|pcie|pwrseq|pwrctrl|wcn|mhi|qrtr|firmware|board"
+    dmesg | grep -iE 'ath12k|pcie|pwrseq|pwrctrl|wcn|mhi|qrtr|firmware|board'
+    echo "--- /sys/kernel/debug/devices_deferred"; cat /sys/kernel/debug/devices_deferred 2>&1
+    echo "--- lsmod | grep -E ath12k|pwrseq|pwrctrl|mhi"; lsmod 2>&1 | grep -E 'ath12k|pwrseq|pwrctrl|mhi'
+    echo "--- lspci -nnk"; timeout 5 lspci -nnk 2>&1
+    echo "--- rfkill list"; timeout 5 rfkill list 2>&1
+    echo "--- nmcli radio"; timeout 5 nmcli radio 2>&1
+    echo "--- nmcli dev"; timeout 5 nmcli dev 2>&1
+    echo "--- journalctl -b -u NetworkManager (last 50)"; journalctl -b -u NetworkManager --no-pager 2>&1 | tail -n 50
+  } > "$d/wifi.txt" 2>&1
   sync -f "$d" 2>/dev/null || sync
 }
 case "${1:-run}" in

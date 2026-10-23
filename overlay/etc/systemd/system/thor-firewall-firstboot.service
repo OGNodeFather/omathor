@@ -1,8 +1,13 @@
 [Unit]
 Description=AYN Thor image: apply Omarchy's ufw rules once on the real kernel
-After=local-fs.target
-Before=ufw.service network-pre.target
+# Early-boot unit (combined-16): without DefaultDependencies=no it got After=basic.target, and
+# Before=ufw.service (DefaultDependencies=no, Before=sysinit.target) closed an ordering cycle that
+# systemd broke by deleting jobs (ufw, dbus-broker -> NetworkManager via BindsTo=dbus.service).
+DefaultDependencies=no
+After=local-fs.target systemd-sysctl.service
+Before=ufw.service sysinit.target network-pre.target shutdown.target
 Wants=network-pre.target
+Conflicts=shutdown.target
 ConditionPathExists=!/var/lib/thor/firewall.done
 
 [Service]

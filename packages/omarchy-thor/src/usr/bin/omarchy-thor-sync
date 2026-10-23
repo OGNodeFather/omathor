@@ -286,6 +286,21 @@ o.rebind("ALT + XF86MonBrightnessDown", "Brightness down precisely (focused scre
 -- lid binds never fire. Same actions as those defaults.
 o.bind("switch:on:gpio-keys-lid", nil, "omarchy-system-lid-close", { locked = true })
 o.bind("switch:off:gpio-keys-lid", nil, "omarchy-hyprland-monitor-clamshell", { locked = true })
+-- AYN Thor controller: the AYN key toggles desktop (mouse) / gamepad mode. It is KEY_F24
+-- both raw (gpio-keys-ayn) and through InputPlumber (ayn_mcu.yaml -> KeyF24, any profile).
+-- xkeyboard-config 2.48 (symbols/inet:113) gives <FK24> the keysym F24 (KEY_F20 would be
+-- XF86AudioMicMute, Omarchy's mic-mute key). A keysym bind, not code:202: a code: bind also
+-- matches any other no-keysym key with the same modifiers.
+o.bind("F24", "Controller: desktop/gamepad mode", "thor-pad-mode toggle", { locked = true })
+-- Cursor: keep it visible for the stick pointer. Hyprland defaults hide_on_touch = true,
+-- so any touch hid it until the next motion; software cursors avoid the msm DPU
+-- cursor plane (same fix Omarchy ships in install/user/hardware/fix-nouveau-cursor.sh).
+hl.config({ cursor = { no_hardware_cursors = true, hide_on_touch = false, inactive_timeout = 0 } })
+-- InputPlumber's uinput mouse (target/mouse.rs MouseConfig::default name "InputPlumber Mouse").
+-- 0.83 stick->mouse is linear with a fixed 0.20 deadzone (event/value.rs:703-760): libinput
+-- adds acceleration. Hold R1 (BTN_MIDDLE) + move the right stick to scroll both axes.
+hl.device({ name = "inputplumber-mouse", accel_profile = "adaptive", sensitivity = 0.0,
+            scroll_method = "on_button_down", scroll_button = 274 })
 LUA
 )
   # OSK shortcut only if the user has not bound thor-osk themselves
@@ -302,7 +317,7 @@ PY
       osk=$'\n-- AYN Thor: on-screen keyboard (wvkbd) on the bottom screen\no.bind("SUPER + SHIFT + K", "On-screen keyboard", "thor-osk toggle")'
     fi
   fi
-  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys, lid)" \
+  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys, lid, controller mode, cursor)" \
     '-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>' '-- <<< omarchy-thor <<<' \
     "$blk$osk" "$legacy"
 }

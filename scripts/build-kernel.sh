@@ -43,11 +43,14 @@ $C --enable EFI --enable EFI_STUB --enable EFI_GENERIC_STUB \
 # Arch linux-firmware ships *.zst files; without FW_LOADER_COMPRESS_ZSTD the kernel cannot load them
 # (drivers/base/firmware_loader/main.c tries "<name>.zst" only when CONFIG_FW_LOADER_COMPRESS_ZSTD=y).
 # Netfilter pieces needed by Omarchy's ufw (install/config/firewall.sh enables ufw; Arch iptables = iptables-nft):
+# (HL: /etc/ufw/before6.rules uses "-m hl"; without it ufw fails "Extension hl revision 0 not supported";
+#  ROCKNIX leaves both unset, Arch/ALARM =m.)
 for o in NFT_COMPAT NFT_CT NFT_LIMIT NFT_LOG NFT_REJECT NFT_NAT NFT_MASQ NFT_FIB_INET NFT_FIB_IPV4 NFT_FIB_IPV6 \
          NETFILTER_XT_MATCH_RECENT NETFILTER_XT_MATCH_LIMIT NETFILTER_XT_MATCH_COMMENT NETFILTER_XT_MATCH_MULTIPORT \
          NETFILTER_XT_MATCH_STATE NETFILTER_XT_MATCH_HASHLIMIT NETFILTER_XT_MATCH_PKTTYPE NETFILTER_XT_TARGET_LOG \
          IP_NF_FILTER IP_NF_TARGET_REJECT IP_NF_MANGLE IP_NF_NAT IP_NF_TARGET_MASQUERADE \
-         IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_TARGET_REJECT IP6_NF_MANGLE IP6_NF_MATCH_IPV6HEADER IP6_NF_MATCH_RT; do
+         IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_TARGET_REJECT IP6_NF_MANGLE IP6_NF_MATCH_IPV6HEADER IP6_NF_MATCH_RT \
+         NETFILTER_XT_MATCH_HL IP6_NF_MATCH_HL; do
   $C --module "$o"; done
 # msm DRM as a module (ROCKNIX builds it in). Built in, it probes before the initramfs and
 # a hang in its MDSS/DSI takeover of the live U-Boot/ABL display leaves no log anywhere

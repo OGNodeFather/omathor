@@ -1,0 +1,12 @@
+# omarchy-thor: firmware the AYN Thor gets from its own packages, never from a
+# Windows partition (qcom-firmware-extract provided.d interface, see its header).
+# With every device-tree firmware-name listed here or installed, the tool has
+# nothing missing and never mounts or reads the internal UFS.
+# adsp*: installed by thor-extra-firmware before any hardware check runs, as the
+# provided.d rules require for the ADSP image Omarchy's qualcomm/firmware.sh checks.
+qcom/sm8550/a740_zap.mbn                  # linux-firmware-qcom
+qcom/sm8550/ayn/thor/adsp.mbn             # thor-extra-firmware (ROCKNIX extra-firmware)
+qcom/sm8550/ayn/thor/adsp_dtb.mbn         # thor-extra-firmware
+qcom/sm8550/ayn/cdsp.mbn                  # thor-extra-firmware
+qcom/sm8550/ayn/cdsp_dtb.mbn              # thor-extra-firmware
+qcom/sm8550/ayn/thor/aw883xx_acf.bin      # thor-extra-firmware

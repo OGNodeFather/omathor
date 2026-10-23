@@ -5,6 +5,8 @@
 # Thorch is licensed GPL-2.0-or-later unless a file says otherwise (Thorch LICENSE).
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Changes: renamed thorch-* -> thor-*, config /etc/thorch -> /etc/thor.
+#   omathor: GPU devfreq min/max limits (THORCH_GPU_MIN_FREQ / THORCH_GPU_MAX_FREQ,
+#   Hz or "auto") and the apply-gpu action thor-ctl runs after a GPU change.
 set -euo pipefail
 
 sysfs_root="${THORCH_HW_DEFAULTS_SYSFS_ROOT:-/sys}"
@@ -12,6 +14,8 @@ cpu_boost_setting="${THORCH_CPU_BOOST:-1}"
 cpu_governor_setting="${THORCH_CPU_GOVERNOR:-performance}"
 gpu_governor_setting="${THORCH_GPU_GOVERNOR:-simple_ondemand}"
 gpu_devfreq_path="${THORCH_GPU_DEVFREQ_PATH:-}"
+gpu_min_freq_setting="${THORCH_GPU_MIN_FREQ:-auto}"
+gpu_max_freq_setting="${THORCH_GPU_MAX_FREQ:-auto}"
 disable_cpu0_idle_state1_setting="${THORCH_DISABLE_CPU0_IDLE_STATE1:-1}"
 
 boolean_to_sysfs() {
@@ -180,6 +184,43 @@ apply_gpu_governor() {
   done < <(gpu_devfreq_paths)
 }
 
+# devfreq user limits (drivers/devfreq/devfreq.c min_freq_store/max_freq_store):
+# Hz in, rounded to kHz PM QoS requests; 0 removes the limit. Thermal throttling
+# (the GPU is a cooling device in sm8550.dtsi) still caps below the user max.
+# Only exact entries of available_frequencies are written; anything else is
+# reset to "no limit" with a warning, so a stale value can't pin the GPU.
+gpu_limit_value() {
+  local gpu="$1" value="$2"
+  case "${value}" in
+    ""|auto|0) printf '0'; return 0 ;;
+  esac
+  if [[ "${value}" =~ ^[0-9]+$ && -r "${gpu}/available_frequencies" ]] &&
+     [[ " $(tr -s '[:space:]' ' ' < "${gpu}/available_frequencies") " == *" ${value} "* ]]; then
+    printf '%s' "${value}"
+    return 0
+  fi
+  printf 'warning: %s is not one of %s/available_frequencies; no limit\n' "${value}" "${gpu}" >&2
+  printf '0'
+}
+
+apply_gpu_freq_limits() {
+  local gpu min max
+  while IFS= read -r gpu; do
+    [[ -n "${gpu}" && -w "${gpu}/min_freq" && -w "${gpu}/max_freq" ]] || continue
+    min="$(gpu_limit_value "${gpu}" "${gpu_min_freq_setting}")"
+    max="$(gpu_limit_value "${gpu}" "${gpu_max_freq_setting}")"
+    if [[ "${min}" != 0 && "${max}" != 0 ]] && (( min > max )); then
+      printf 'warning: GPU min %s is above max %s; min limit dropped\n' "${min}" "${max}" >&2
+      min=0
+    fi
+    # Clear both first so the new pair never conflicts with the old one.
+    write_sysfs "${gpu}/min_freq" 0 || true
+    write_sysfs "${gpu}/max_freq" 0 || true
+    write_sysfs "${gpu}/max_freq" "${max}" || true
+    write_sysfs "${gpu}/min_freq" "${min}" || true
+  done < <(gpu_devfreq_paths)
+}
+
 cpu0_idle_state1_disable_path() {
   printf '%s\n' "${sysfs_root}/devices/system/cpu/cpu0/cpuidle/state1/disable"
 }
@@ -200,7 +241,7 @@ status_cpu0_idle_workaround() {
 }
 
 status_governors() {
-  local gpu policy
+  local f gpu policy
   while IFS= read -r policy; do
     [[ -n "${policy}" && -r "${policy}/scaling_governor" ]] || continue
     printf '%s/scaling_governor=%s\n' "${policy}" "$(cat "${policy}/scaling_governor")"
@@ -208,6 +249,9 @@ status_governors() {
   while IFS= read -r gpu; do
     [[ -n "${gpu}" && -r "${gpu}/governor" ]] || continue
     printf '%s/governor=%s\n' "${gpu}" "$(cat "${gpu}/governor")"
+    for f in cur_freq min_freq max_freq; do
+      if [[ -r "${gpu}/${f}" ]]; then printf '%s/%s=%s\n' "${gpu}" "${f}" "$(cat "${gpu}/${f}")"; fi
+    done
   done < <(gpu_devfreq_paths)
 }
 
@@ -226,6 +270,11 @@ case "${1:-apply}" in
     apply_cpu_max_freq
     apply_cpu_governor
     apply_gpu_governor
+    apply_gpu_freq_limits
+    ;;
+  apply-gpu)
+    apply_gpu_governor
+    apply_gpu_freq_limits
     ;;
   status)
     status_defaults
@@ -233,7 +282,7 @@ case "${1:-apply}" in
     status_governors
     ;;
   *)
-    printf 'usage: %s [apply|status]\n' "$0" >&2
+    printf 'usage: %s [apply|apply-gpu|status]\n' "$0" >&2
     exit 2
     ;;
 esac

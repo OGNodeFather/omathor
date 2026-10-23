@@ -33,3 +33,22 @@ hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale
 -- Check with: hyprctl devices
 hl.device({ name = "top_touchscreen", output = "DSI-2" })
 hl.device({ name = "bottom_touchscreen", output = "DSI-1" })
+
+-- Floating windows on the Thor panels.
+-- Omarchy sizes its floating windows in fixed logical pixels and centres them on
+-- the window's monitor (/usr/share/omarchy/default/hypr/apps/system.lua:2-4 and
+-- 26-28, apps/localsend.lua). At scale 2.5 the panels are only 768x432 (top) and
+-- 496x432 (bottom), so an 875x600 terminal hangs off its monitor and Hyprland
+-- draws the overflow on the other panel (DefaultFloatingAlgorithm.cpp centres on
+-- the work area without clamping). These rules load after Omarchy's and override
+-- the size (a later static size rule replaces an earlier one,
+-- WindowRuleApplicator.cpp readStaticRules/applyStaticRule). min() keeps
+-- Omarchy's size on a large external display; monitor_w/monitor_h are the logical
+-- size of the window's own monitor (Window.cpp calculateSingleExpr), the same
+-- expressions Omarchy uses in default/hypr/workspace-modes.lua:201-202.
+local function thor_float_size(w, h)
+  return { string.format("min(%d,monitor_w*0.9)", w), string.format("min(%d,monitor_h*0.8)", h) }
+end
+hl.window_rule({ match = { tag = "floating-window" }, size = thor_float_size(875, 600) })
+hl.window_rule({ match = { class = "org.omarchy.about" }, size = thor_float_size(920, 480) })
+hl.window_rule({ match = { class = "(org\\.localsend\\.)?localsend(_app)?" }, size = thor_float_size(1100, 700) })
