@@ -219,6 +219,11 @@ ct=$(for p in /sys/class/power_supply/*; do [[ $(cat "$p/type" 2>/dev/null) == B
 ft=$(thor-fancontrol status 2>/dev/null | sed -n 's/^temperature: //p')
 [[ -n $ft ]] && ok "fan control temperature $((ft / 1000)) C from $(thor-fancontrol status 2>/dev/null | sed -n '/^sensors:/,$p' | grep -c thermal_zone) CPU/GPU zones" || info "thor-fancontrol status unavailable (needs root?)"
 
+# fixes-20: desktop-mode L1 shortcut layer (thor-desktop.yaml L1 -> F19, Hyprland submap thor-l1)
+grep -q 'keyboard: KeyF19' /usr/share/thor/inputplumber/profiles/thor-desktop.yaml 2>/dev/null && ok "desktop profile maps L1 -> F19 (shortcut layer)" || bad "desktop profile has no L1 -> F19 mapping"
+u=${SUDO_USER:-${USER:-$(id -un)}}; hb=$(getent passwd "$u" | cut -d: -f6)/.config/hypr/bindings.lua
+grep -q 'thor-l1.lua' "$hb" 2>/dev/null && ok "L1 layer referenced in $hb" || info "L1 layer not in $hb yet (run omarchy-thor-sync)"
+
 hr "Internal UFS protection (must be read-only, never written)"
 found=0
 for b in /sys/class/block/*; do

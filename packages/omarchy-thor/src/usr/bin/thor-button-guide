@@ -1,0 +1,66 @@
+#!/bin/bash
+# thor-button-guide — the AYN Thor controller's desktop-mode button map (fixes-20).
+#   thor-button-guide          open it in a small floating terminal (menu: Setup >
+#                              AYN Thor > Controller > Button guide)
+#   thor-button-guide --show   print it here and wait for any button/key/click/tap
+#   thor-button-guide --text   print it and exit
+# The window is an org.omarchy.terminal, which Omarchy floats (default/hypr/apps/system.lua:6-11)
+# and omarchy-thor's thor.lua caps to one screen. It closes on any key (Y = Esc,
+# Start = Enter, D-pad) or any click (A/B/R1/R2/L2, a touch tap): xterm mouse reporting
+# (DECSET 1000) turns a click into input on stdin, so no keyboard is needed.
+# Keep in sync with /usr/share/omarchy-thor/hypr/thor-l1.lua and docs/BOOT.md.
+set -u
+
+guide() {
+  local w=${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}
+  local -a normal=(
+    "DESKTOP MODE (AYN key = gamepad)"
+    "Right stick  pointer"
+    "A / R2       left click"
+    "B / L2       right click"
+    "R1           middle click"
+    "R1 + R.stick scroll"
+    "D-pad/L.stick arrow keys"
+    "Start        Enter"
+    "Y            Escape"
+    "Select       Omarchy menu"
+    "AYN key      desktop <-> gamepad"
+  )
+  local -a layer=(
+    "HOLD L1 +"
+    "D-pad up     window to top screen"
+    "D-pad down   window to bottom screen"
+    "D-pad l / r  prev / next window"
+    "A            app launcher"
+    "B            close window"
+    "X            on-screen keyboard"
+    "Y            fullscreen"
+    "Start        Omarchy menu"
+    "Select       toggle floating"
+    "R1           terminal"
+  )
+  local i n=${#normal[@]}
+  (( ${#layer[@]} > n )) && n=${#layer[@]}
+  if (( w >= 76 )); then
+    for ((i = 0; i < n; i++)); do printf ' %-34s %s\n' "${normal[i]-}" "${layer[i]-}"; done
+  else
+    printf ' %s\n' "${normal[@]}" "" "${layer[@]}"
+  fi
+  echo
+  echo " Hold L1 ~1 s for this list as a notification.  Any button closes."
+}
+
+case ${1:-} in
+  --text) guide; exit 0 ;;
+  --show)
+    printf '\e[?1049h\e[H\e[2J\e[?25l'               # alt screen, clear, hide cursor
+    trap 'printf "\e[?1000l\e[?25h\e[?1049l"' EXIT
+    guide
+    printf '\e[?1000h'                                  # report mouse clicks (and taps)
+    IFS= read -rsn1 _ </dev/tty                         # any key or click
+    exit 0 ;;
+  "")
+    exec setsid uwsm-app -- xdg-terminal-exec --app-id=org.omarchy.terminal \
+      --title="Thor button guide" -e thor-button-guide --show ;;
+  *) echo "usage: thor-button-guide [--show|--text]" >&2; exit 2 ;;
+esac

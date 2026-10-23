@@ -293,7 +293,19 @@ o.bind("switch:off:gpio-keys-lid", nil, "omarchy-hyprland-monitor-clamshell", { 
 -- xkeyboard-config 2.48 (symbols/inet:113) gives <FK24> the keysym F24 (KEY_F20 would be
 -- XF86AudioMicMute, Omarchy's mic-mute key). A keysym bind, not code:202: a code: bind also
 -- matches any other no-keysym key with the same modifiers.
-o.bind("F24", "Controller: desktop/gamepad mode", "thor-pad-mode toggle", { locked = true })
+-- submap_universal: also works while L1 holds the shortcut layer (KeybindManager.cpp:652).
+o.bind("F24", "Controller: desktop/gamepad mode", "thor-pad-mode toggle", { locked = true, submap_universal = true })
+-- Desktop mode: hold L1 (F19 via thor-desktop.yaml) = shortcut layer, submap "thor-l1".
+-- Shipped by the package, so updates apply without a re-sync; skipped if it is missing.
+do
+  local f = io.open("/usr/share/omarchy-thor/hypr/thor-l1.lua", "r")
+  if f then
+    f:close()
+    -- pcall: an error in the layer must not stop the user's lines after this block
+    local ok, err = pcall(dofile, "/usr/share/omarchy-thor/hypr/thor-l1.lua")
+    if not ok then hl.exec_cmd("notify-send 'Thor L1 layer not loaded' " .. "'" .. tostring(err):gsub("[^%w%s%.:/_-]", "?") .. "'") end
+  end
+end
 -- Cursor: keep it visible for the stick pointer. Hyprland defaults hide_on_touch = true,
 -- so any touch hid it until the next motion; software cursors avoid the msm DPU
 -- cursor plane (same fix Omarchy ships in install/user/hardware/fix-nouveau-cursor.sh).
@@ -319,7 +331,7 @@ PY
       osk=$'\n-- AYN Thor: on-screen keyboard (wvkbd) on the bottom screen\no.bind("SUPER + SHIFT + K", "On-screen keyboard", "thor-osk toggle")'
     fi
   fi
-  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys, lid, controller mode, cursor)" \
+  lua_block "$H/bindings.lua" "bindings.lua (Thor brightness keys, lid, controller mode + L1 layer, cursor)" \
     '-- >>> omarchy-thor (managed by omarchy-thor-sync) >>>' '-- <<< omarchy-thor <<<' \
     "$blk$osk" "$legacy"
 }

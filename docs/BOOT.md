@@ -274,7 +274,8 @@ is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,s
   start (composite_device/mod.rs:238), so no mode is remembered across boots.
 * Desktop mode: right stick = pointer (relative "InputPlumber Mouse", libinput adaptive accel),
   R2/A = left click, L2/B = right click, R1 = middle (hold R1 + right stick = scroll), left stick and
-  D-pad = arrow keys, Start = Enter, Select = Super+Space, Y = Esc. Gamepad mode: everything to the DS5.
+  D-pad = arrow keys, Start = Enter, Select = Super+Space (Omarchy menu), Y = Esc. Hold L1 = shortcut
+  layer (fixes-20, below). Gamepad mode: everything to the DS5.
 * Toggle: the AYN key, or Setup > AYN Thor > Controller. `ayn_mcu.yaml` maps the AYN key to KeyF24
   (ROCKNIX maps it to KeyHome); unmapped events pass through every profile untranslated
   (composite_device/mod.rs:1498-1499), so the key reaches Hyprland as KEY_F24 even if loading
@@ -358,6 +359,46 @@ is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,s
   intentional: the daemon leaves the fan at full speed when it stops.
 * Check on the device: `sudo thor-selftest` has a fixes-19 section; `powerprofilesctl list` should
   show performance; `thor-ctl status` shows the power profile and charge limit.
+
+## Controller: L1 shortcut layer and button guide (fixes-20)
+
+Desktop mode only (gamepad mode unchanged; the AYN key still toggles the mode). Hold L1, press a
+button, let go of L1; without L1 every button does what the table above says.
+
+| Desktop mode      | Action                         | Hold L1 +    | Action                                  |
+|-------------------|--------------------------------|--------------|-----------------------------------------|
+| Right stick       | pointer                        | D-pad up     | send window to the top screen (DSI-2)   |
+| A / R2            | left click                     | D-pad down   | send window to the bottom screen (DSI-1)|
+| B / L2            | right click                    | D-pad left   | previous window on this screen          |
+| R1                | middle click (+ R.stick scroll)| D-pad right  | next window on this screen              |
+| D-pad / L.stick   | arrow keys                     | A            | app launcher (Omarchy Apps)             |
+| Start             | Enter                          | B            | close window                            |
+| Y                 | Esc                            | X            | on-screen keyboard (thor-osk toggle)    |
+| Select            | Omarchy menu (Super+Space)     | Y            | fullscreen                              |
+| L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
+| X                 | nothing on its own             | Select       | toggle floating                         |
+| AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
+
+* Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
+  L1 + R2 = L1 + A, L1 + L2 = L1 + B and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
+  that needs a button that is not already a click.
+* Screenshot (L1 + the "play" button) is not bound yet: the evdev code of that button is still to be
+  confirmed (BTN_BACK -> F1 or BTN_MODE -> Guide); it is one commented row in `thor-l1.lua`.
+* How: `thor-desktop.yaml` maps L1 -> KeyF19 and X -> KeyF18 (keysyms F19 / XF86Launch9,
+  xkeyboard-config 2.48 symbols/inet:104/202; no Omarchy bind uses them). InputPlumber passes press
+  and release (IP 0.83 event/value.rs:237). `/usr/share/omarchy-thor/hypr/thor-l1.lua`, loaded from the
+  omarchy-thor block of `~/.config/hypr/bindings.lua` (omarchy-thor-sync replaces older blocks in
+  place), enters the Hyprland submap `thor-l1` on F19 press and leaves it on release. Hyprland 0.56.2
+  only matches a submap's binds inside it (KeybindManager.cpp:652) and passes unbound keys through.
+* Never stuck: the enter/leave binds work in any submap; the leave bind cannot be shadowed by the
+  shortcut that just fired (transparent, KeybindManager.cpp:867-868; Omarchy's o.bind_hold pattern);
+  a 1 s watchdog leaves the layer once F19 is no longer held; `thor-pad-mode` resets the submap on
+  every mode switch. If anything still looks odd: press and release L1 once.
+* Legend: Setup > AYN Thor > Controller > Button guide opens this map in a small floating terminal
+  that closes on any button, key, click or tap (`thor-button-guide`). Holding L1 ~1 s without another
+  button also shows the L1 list as a notification, hidden again on release.
+* Check on the device: `sudo thor-selftest` (fixes-20 lines); `hyprctl submap` while holding L1
+  should print `thor-l1`.
 
 ## Safety: why this cannot write the Thor's internal storage
 

@@ -57,9 +57,15 @@ load() {   # $1 = mode
     notify "Controller" "InputPlumber is not running — raw gamepad only"; exit 1
   fi
   if bus call "$SVC" "$dev" "$IFACE" LoadProfilePath s "$f" >/dev/null; then
-    if [[ $1 == desktop ]]; then notify "Desktop mode" "Right stick = pointer · R2/A click · L2/B right click · AYN key = gamepad"
+    if [[ $1 == desktop ]]; then notify "Desktop mode" "Right stick = pointer · R2/A click · L2/B right click · hold L1 = shortcuts · AYN key = gamepad"
     else notify "Gamepad mode" "Controller goes to games · AYN key = desktop"; fi
     logger -t thor-pad-mode "loaded $1 ($f) on $dev"
+    # fixes-20: never leave Hyprland in the L1 shortcut submap across a mode switch (the
+    # gamepad profile sends no F19 release). Lua form first, legacy form as fallback
+    # (the pattern of Omarchy's bin/omarchy-launch-signal:10).
+    if [[ $EUID -ne 0 ]] && command -v hyprctl >/dev/null; then
+      hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null 2>&1 || hyprctl dispatch submap reset >/dev/null 2>&1 || true
+    fi
   else
     notify "Controller" "Could not load $1 profile"; exit 1
   fi
