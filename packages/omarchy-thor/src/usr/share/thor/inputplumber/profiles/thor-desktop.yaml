@@ -1,14 +1,18 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
 # AYN Thor desktop (mouse) mode for InputPlumber 0.83.
-# Y = Esc. Unmapped inputs (X, Guide, L1, stick clicks, paddles) still pass
-# through to the DS5 target. The AYN key is not mapped here: ayn_mcu.yaml emits it
-# as KeyF24 in every profile, and Hyprland binds F24 -> thor-pad-mode toggle.
+# Y = Esc. L1 = KeyF19 and X = KeyF18 (fixes-20): holding L1 is the shortcut layer,
+# Hyprland submap "thor-l1" (/usr/share/omarchy-thor/hypr/thor-l1.lua); X is a shortcut
+# only with L1 (alone it is XF86Launch9, which nothing binds). Button mappings pass
+# press and release through (IP 0.83 event/value.rs:237), so L1 is a real held key.
+# Unmapped inputs (Guide, stick clicks, paddles) still pass through to the DS5 target.
+# The AYN key is not mapped here: ayn_mcu.yaml emits it as KeyF24 in every profile,
+# and Hyprland binds F24 -> thor-pad-mode toggle.
 # No top-level target_devices on purpose: loading this
 # profile must NOT re-create the targets (composite_device/mod.rs:1922).
 version: 1
 kind: DeviceProfile
 name: Thor Desktop
-description: Right stick = pointer, R2/A = left click, L2/B = right click, R1 = middle (hold + right stick = scroll)
+description: Right stick = pointer, R2/A = left click, L2/B = right click, R1 = middle (hold + right stick = scroll), hold L1 = shortcuts (Setup > AYN Thor > Controller > Button guide)
 mapping:
   # --- Pointer (0.83: fixed 0.20 deadzone, linear speed; accel comes from libinput) ---
   - name: Pointer
@@ -143,3 +147,17 @@ mapping:
         button: North
     target_events:
       - keyboard: KeyEsc
+  # --- L1 shortcut layer (fixes-20): keys no Omarchy bind uses (xkeyboard-config 2.48
+  # symbols/inet "evdev": FK19 -> F19 l.104, FK18 -> XF86Launch9 l.202) ---
+  - name: L1 = F19 (hold = shortcut layer)
+    source_event:
+      gamepad:
+        button: LeftBumper
+    target_events:
+      - keyboard: KeyF19
+  - name: X = F18 (L1 + X = on-screen keyboard)
+    source_event:
+      gamepad:
+        button: West
+    target_events:
+      - keyboard: KeyF18

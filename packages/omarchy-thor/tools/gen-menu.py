@@ -62,6 +62,8 @@ add("setup.thor.controller", "pad", "Controller", title="Controller")
 DM = W + " && omarchy-cmd-present thor-pad-mode && thor-ctl is inputplumber on && thor-ctl is remap rocknix"
 add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (stick = mouse)", when=DM, checked="thor-pad-mode is desktop", action="thor-pad-mode desktop")
 add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (for games)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
+# fixes-20: desktop-mode button map incl. the L1 layer (closes on any button or tap)
+add("setup.thor.controller.guide", "info", "Button guide (desktop mode)", when=W + " && omarchy-cmd-present thor-button-guide", action="thor-button-guide")
 add("setup.thor.controller.inputplumber-on", "toggle", "InputPlumber on (remapping)", checked=is_("inputplumber", "on"), action="thor-menu ctl inputplumber on")
 add("setup.thor.controller.inputplumber-off", "toggleoff", "InputPlumber off (raw gamepad)", checked=is_("inputplumber", "off"), action="thor-menu ctl inputplumber off")
 add("setup.thor.controller.remap-rocknix", "swap", "Remap: ROCKNIX (DualSense)", checked=is_("remap", "rocknix"), action="thor-menu ctl remap rocknix")
