@@ -2,6 +2,8 @@
 # Turn the pacman-populated ALARM rootfs into the Thor Omarchy root. Run as root.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"; R=$B/rootfs; K=$B/kernel-out
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount point (lib/env.sh)
 KVER=$(cat $K/KRELEASE)
 CH="arch-chroot $R"
 

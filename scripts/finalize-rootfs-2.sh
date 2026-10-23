@@ -2,6 +2,8 @@
 # Part 2 (after omarchy-apply-system): Thor-specific user/session/services setup.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"; R=$B/rootfs; CH="arch-chroot $R"
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount point (lib/env.sh)
 
 # Overlay again (adds fan/firewall/growroot units written after part 1)
 tar -C $OVERLAY --owner=0 --group=0 -c . | tar -C "$R" -x --no-overwrite-dir  # root-owned; keep existing dir metadata

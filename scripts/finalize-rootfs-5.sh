@@ -9,6 +9,8 @@
 # Dependencies (systemd-ukify etc.) must already be installed (manifest/omarchy-packages.txt).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"; R=$B/rootfs; P=$OMATHOR_REPO/packages/omarchy-thor
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount point (lib/env.sh)
 C() { arch-chroot "$R" "$@"; }
 pkgver=$(sed -n 's/^pkgver=//p' "$P/PKGBUILD"); pkgrel=$(sed -n 's/^pkgrel=//p' "$P/PKGBUILD"); V=$pkgver-$pkgrel
 [[ -f $R/usr/share/omarchy/config/omarchy/shell.json ]] || { echo "rootfs?"; exit 1; }
