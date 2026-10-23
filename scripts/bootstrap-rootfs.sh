@@ -20,6 +20,7 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns
 [[ ${OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP:-0} = 1 ]] || {
   echo "bootstrap-rootfs.sh is reconstructed and has not been re-run; set OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP=1 to run it"; exit 1; }
 R=$B/rootfs
@@ -27,16 +28,30 @@ R=$B/rootfs
 C() { arch-chroot "$R" "$@"; }
 P() { C pacman --disable-sandbox --noconfirm "$@"; }
 
-mkdir -p "$R"
+mkdir -p "$R"; rootfs_bind_self "$R"
 bsdtar -xpf "$B/dl/$ALARM_ROOTFS_FILE" -C "$R"
 # aarch64 host (Multipass VM on Apple Silicon): native chroot. x86_64 host: needs qemu-user-static + binfmt.
 [[ $(C uname -m) = aarch64 ]] || { echo "cannot run aarch64 binaries in the chroot (host $HOST_ARCH: install qemu-user-static + binfmt)"; exit 1; }
 
 C pacman-key --init
 C pacman-key --populate archlinuxarm
-# Omarchy package signing key (same commands as Omarchy bin/omarchy-update-keyring)
-C pacman-key --recv-keys 40DFB630FF42BCFFB047046CF0134EE680CAC571 --keyserver keys.openpgp.org
-C pacman-key --lsign-key 40DFB630FF42BCFFB047046CF0134EE680CAC571
+# Omarchy package signing key (Omarchy bin/omarchy-update-keyring uses --recv-keys from
+# keys.openpgp.org). Fetched over HTTPS (VKS API) instead, because plain HKP (port 11371)
+# is often blocked; the fingerprint is checked before the key is added.
+OMARCHY_KEY=40DFB630FF42BCFFB047046CF0134EE680CAC571
+# (/var/tmp, not /tmp: arch-chroot mounts a fresh tmpfs on /tmp)
+curl -fsSL --retry 3 -m 60 -o "$R/var/tmp/omarchy.asc" "https://keys.openpgp.org/vks/v1/by-fingerprint/$OMARCHY_KEY"
+kh=$(mktemp -d)
+[[ $(gpg --homedir "$kh" --show-keys --with-colons "$R/var/tmp/omarchy.asc" | awk -F: '$1=="fpr"{print $10; exit}') == "$OMARCHY_KEY" ]] \
+  || { echo "Omarchy key fingerprint mismatch"; exit 1; }
+rm -rf "$kh"
+C pacman-key --add /var/tmp/omarchy.asc
+C pacman-key --lsign-key "$OMARCHY_KEY"
+rm -f "$R/var/tmp/omarchy.asc"
+# HTTPS ALARM mirror first (the stock mirrorlist only has http://mirror.archlinuxarm.org, a
+# geo-redirector; plain HTTP/port 80 is blocked on some build hosts). The stock entry stays as fallback.
+grep -q "^Server = ${ALARM_MIRROR}/" "$R/etc/pacman.d/mirrorlist" || \
+  sed -i "0,/^Server/s|^Server|Server = ${ALARM_MIRROR}/\$arch/\$repo\nServer|" "$R/etc/pacman.d/mirrorlist"
 grep -q '^\[omarchy\]' "$R/etc/pacman.conf" || \
   sed -i "/^\[core\]/i [omarchy]\nServer = ${OMARCHY_PKG_SERVER}\n" "$R/etc/pacman.conf"
 

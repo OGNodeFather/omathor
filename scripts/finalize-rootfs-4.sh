@@ -6,6 +6,8 @@
 # Run as root after finalize-rootfs-3.sh. qemu-user chroot -> pacman --disable-sandbox.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"; R=$B/rootfs
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount point (lib/env.sh)
 C() { arch-chroot "$R" "$@"; }
 AUR_COMMIT=97e855769a8f37f743c4854faf180b261a79c420
 

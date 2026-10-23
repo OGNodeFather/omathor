@@ -5,6 +5,8 @@
 # inside the emulated chroot (seccomp/Landlock fail under qemu-user).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/env.sh"; R=$B/rootfs
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount point (lib/env.sh)
 C() { arch-chroot "$R" "$@"; }
 
 # 1. Full upgrade (avoid partial upgrades), then terminal, emulators (repo only)

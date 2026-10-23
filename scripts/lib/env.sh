@@ -27,3 +27,12 @@ if [[ $HOST_ARCH == aarch64 || $HOST_ARCH == arm64 ]]; then KCROSS=${KCROSS-}; e
 # shellcheck source=../../manifest/upstream.env
 source "$OMATHOR_REPO/manifest/upstream.env"
 mkdir -p "$B"
+# pacman's CheckSpace needs the chroot root to be a mount point ("could not determine cachedir
+# mount point", then "not enough free disk space"); arch-chroot warns about the same thing.
+# rootfs_private_ns: re-run the calling script (no arguments) in a private mount namespace, so
+# rootfs_bind_self's bind mount of the rootfs onto itself disappears when the script exits.
+rootfs_private_ns() {
+  [[ -n ${OMATHOR_MNTNS:-} ]] && return 0
+  export OMATHOR_MNTNS=1; exec unshare -m --propagation private bash "$0"
+}
+rootfs_bind_self() { mountpoint -q "$1" || mount --bind "$1" "$1"; }
