@@ -108,6 +108,12 @@ Armbian's `patch/kernel/archive/sm8750-7.2/0700-armbian-dispcc-sm8750-knockdown-
 `0154-clk-qcom-elden-reset-live-display.patch`. dmesg lines: "asserting display block resets
 (gdscr=... pll0_mode=...)" before, "display block resets cycled" after. The PLLs are then
 either skipped by 0001 (still on) or cold-configured (if the resets cleared them).
+`kernel/patches/0003-...` (ROCKNIX next 7.2/0017, PR #3495, tested on the Thor) holds every
+DSI panel's reset-gpios asserted from before 0002's BCR reset until dispcc has registered
+its clocks (50 ms settle), so neither the BCR reset nor the PLL configure / MDP RCG park
+glitches a panel that is still emitting. Order in disp_cc_sm8550_probe(): panels into
+reset → 0002 BCR assert/50 ms/deassert → PLL configure (0001 guard) → clock registration →
+panel reset GPIOs released (still asserted) for the panel drivers in msm.ko.
 
 `efi=debug` (cmdline) makes the EFI stub print its progress, ending in "Exiting boot
 services...", on the top screen through U-Boot's console, and makes the kernel log the EFI
