@@ -57,14 +57,21 @@ audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
 usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
 ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
-efi=noruntime log_buf_len=4M printk.devkmsg=on console=tty0 fbcon=rotate:1
-root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
+efi=noruntime log_buf_len=4M printk.devkmsg=on video=efifb:off console=tty0
+fbcon=rotate:1 root=PARTUUID=3f9c2d84-7b1e-4a65-8c0d-5e2f1a7b9c46 rootfstype=ext4
 ```
 
 * Image d: aligned with the known-good ROCKNIX 20261001 Thor KERNEL (boot image header
   cmdline: `quiet rootwait console=tty0 allow_mismatched_32bit_el0 fw_devlink.strict=1 ...`):
   `console=ttyMSM0` and `panic=30` dropped, `log_buf_len=4M printk.devkmsg=on` added so
   the whole boot fits in dmesg/journal.
+* Image e: `video=efifb:off`. Under ROCKNIX the ABL boots a raw Image (no EFI), so there is no
+  screen_info, no efifb and no fbcon until msm DRM binds. On our path U-Boot exposes a GOP
+  over its simple-framebuffer at 0xb8000000 (ayn-uboot `lib/efi_loader/efi_gop.c:468-551`,
+  `qcs8550-ayn-odin2-common.dts:36-44`) and efifb (`FB_EFI=y`, `SYSFB=y`) would bind fb0 there
+  until msm calls `aperture_remove_all_conflicting_devices()` (`drivers/gpu/drm/msm/msm_kms.c:272`).
+  `video=efifb:off` removes that step: `drivers/video/fbdev/efifb.c:377` (`fb_get_options("efifb")`)
+  and `drivers/video/fbdev/core/fb_cmdline.c:48-49` (`"off"` -> disabled). Cost: no text until msm binds (same as ROCKNIX).
 
 * First part: Thorch/ROCKNIX's Thor cmdline (as images a/b), minus `quiet` so boot text shows.
 * `clk_ignore_unused pd_ignore_unused`: firmware leaves the display clocks/power domains on
@@ -94,11 +101,25 @@ LinuxLoader.cfg documents the same class of bug (`DisableDisplayHW = true`, "the
 driver from mainline ... prevents the display hardware from initializing properly if the
 display hardware is not disabled before exiting boot services"), which U-Boot cannot do.
 
+### Boot-path differences still open (image e; source: linux-scout findings-display-handoff.md)
+* **F2, splash reg not fixed up.** Under ROCKNIX the Qualcomm ABL rewrites `/reserved-memory/splash_region`
+  `reg` from the `DisplaySplashBufferInfo` UEFI variable (`UpdateSplashMemInfo()`, CodeLinaro
+  `QcomModulePkg/Library/BootLib/UpdateDeviceTree.c` l.198-288, called at l.1105, tag
+  LA.VENDOR.1.0.r2-09400-WAIPIO.QSSI14.0; ROCKNIX-ABL strings "Splash memory region before/after
+  updating:", ll.strings:1322/1326). On our path the ABL fixes up U-Boot's appended Odin 2 DT, U-Boot
+  uses its built-in FDT (ayn-uboot `arch/arm/mach-snapdragon/board.c:61-95`) and does not touch the
+  OS DT's splash node (`of_fixup.c:159-174`, `boot/image-fdt.c`, `lib/efi_loader/efi_dt_fixup.c:89-128`),
+  so Linux gets the static 0xb8000000+0x2b00000 from the Thor DT. If the real scanout buffer differs,
+  Linux reuses live scanout pages ("static"), then msm takeover leaves black. Unverified; the node is
+  kept as is (no invented regions). The boot logs record the live `splash_region*/reg` and `/proc/iomem`.
+* **F3, efifb on U-Boot's GOP.** ROCKNIX never has an EFI framebuffer; image e turns it off with
+  `video=efifb:off` (see the cmdline section).
+
 ## Boot logs on the SD card (no user action)
 
 Every boot writes to the FAT ESP (p1, the card's `OMARCHYBOOT` volume, readable on any PC):
 `thor-logs/bootcount` and `thor-logs/boot-N/` (last 10 boots kept):
-* `initramfs-info.txt`, `initramfs-dmesg.txt`, `initramfs-state.txt`: from the `thorlog`
+* `initramfs-info.txt`, `initramfs-dmesg.txt`, `initramfs-state.txt`, `initramfs-display.txt`: from the `thorlog`
   initramfs hook (first hook after `base`). It mounts p1 only if the ESP PARTUUID resolves
   to `/dev/mmcblkNp1` *and* the root PARTUUID resolves to `/dev/mmcblkNp2` on the same
   device, so it can never touch the internal UFS (`/dev/sd*`). It rewrites dmesg every 3 s
@@ -106,15 +127,52 @@ Every boot writes to the FAT ESP (p1, the card's `OMARCHYBOOT` volume, readable 
   hooks even when the root mount failed; the hook then keeps logging, and its emergency
   hook marks `initramfs-state.txt` before mkinitcpio drops to its interactive shell
   ("Failed to mount the real root device.") instead of panicking.
-* `dmesg.txt`, `journal.txt`, `state.txt`: from `thor-bootlog.service` (every 10 s for
+* `dmesg.txt`, `journal.txt`, `state.txt`, `display.txt`: from `thor-bootlog.service` (every 10 s for
   3 min, then every 60 s for 15 min, and at shutdown). It writes only if `/boot` is
   `/dev/mmcblkNp1` with the ESP PARTUUID and the root is `p2` of the same card.
 * `plymouth` was removed from the initramfs HOOKS so the console shows kernel/initramfs
   text (no splash over a possible failure).
+`*display.txt` (image e): /proc/cmdline, whether /sys/firmware/efi exists, hexdump of
+`/sys/firmware/devicetree/base/reserved-memory/splash_region*/reg`, `ls /dev/fb* /dev/dri`,
+/proc/iomem, and dmesg lines matching
+`efifb|simpledrm|fb0|dpu|dsi|panel|smmu|splash|dispcc|gdsc|Unhandled context fault|regulator|deferred|msm|mdss|ath12k|board|qca|hci0|bluetooth`,
+plus `/sys/kernel/debug/devices_deferred` (debugfs mounted if needed), `ls -l /etc/modprobe.d/qualcomm-adsp-nofw.conf`
+and `lsmod | grep q6v5_pas`.
 No EFI variables are written (`efi=noruntime` stays). Not covered: a kernel that dies before
 the initramfs starts. pstore/ramoops is not enabled: the Thor DT has no ramoops region and
 the Sony SM8550 one (0xffd00000) overlaps the Thor's `llcc_lpi_region@ff800000`; EFI pstore
 would write EFI variables (forbidden).
+
+## Safe mode (console instead of the desktop)
+
+If the screens light up with boot text but go black when the desktop starts, put the card in
+a Mac/PC and create an **empty file named `thor-safe-mode`** in the root of its FAT partition
+(`OMARCHYBOOT`), e.g. on a Mac: `touch /Volumes/OMARCHYBOOT/thor-safe-mode`. On the next boot
+SDDM (`display-manager.service` -> `sddm.service`, the only unit that starts Hyprland here) is
+skipped by `ConditionPathExists=!/boot/thor-safe-mode`
+(`/usr/lib/systemd/system/sddm.service.d/50-thor-safe-mode.conf`), and the boot ends at the
+text login on tty1 (`getty@tty1`), with the boot logs still written to `thor-logs/`. Typing a
+login there needs a USB keyboard. Delete the file to get the desktop back.
+
+## Brightness floor
+
+Both panels use DCS brightness, with no PWM. Each driver registers its own backlight:
+`ae96000.dsi.0` (top, DSI-2, ICNA3520, max 3413) and `ae94000.dsi.0` (bottom, DSI-1,
+CH13726A, max 255). The brightness keys are rebound by `omarchy-thor-sync` to `thor-brightness`,
+which drives the backlight of the focused screen. Stock `omarchy-brightness-display` drives only
+one device, `omarchy-hw-display`. `systemd-backlight` restores the saved value at boot;
+`/usr/lib/udev/rules.d/90-thor-backlight-clamp.rules` sets `ID_BACKLIGHT_CLAMP=10%` on both
+devices, so a restored value is at least 10% of max (default 5%, systemd-backlight@.service(8)).
+This affects only the value restored at boot; the keys can still go down to 1%.
+
+## ADSP blacklist guard
+
+Omarchy's `install/hardware/qualcomm/firmware.sh` (l.13-27, run from `install/hardware/all.sh:54`)
+can write `blacklist qcom_q6v5_pas` to `/etc/modprobe.d/qualcomm-adsp-nofw.conf`, or delete that file.
+On the Thor, a blacklisted ADSP means no audio, no battery reporting and no DP alt mode. The file is a
+`/dev/null` symlink, created at build time (`scripts/finalize-rootfs.sh`) and re-created on every
+boot by `/usr/lib/tmpfiles.d/thor-adsp.conf` (`L+`, owned by omarchy-thor). So any write to it is discarded,
+and if it gets deleted or replaced, the next boot restores it.
 
 ## Safety: why this cannot write the Thor's internal storage
 

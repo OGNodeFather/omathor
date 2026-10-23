@@ -6,6 +6,8 @@ build() {
     add_binary blkid
     add_binary dmesg
     add_binary sync
+    add_binary hexdump
+    add_binary grep
     add_runscript
 }
 help() {
