@@ -1,5 +1,7 @@
 # AYN Thor: systemd-backlight restores at least 10% of max brightness on both panels
 # (ID_BACKLIGHT_CLAMP takes a percentage; default is 5%, see systemd-backlight@.service(8)).
+# "%%" is a literal % in udev values; a bare "10%" was rejected: "Invalid value \"10%\" for ENV
+# (char 3: invalid substitution type), ignoring" (thor-logs 2bdf616 boot 2 journal l.1052).
 # A brightness saved near 0 (AMOLED looks off) cannot come back as a black screen.
 # top = DSI-2 = ae96000.dsi.0 (ICNA3520), bottom = DSI-1 = ae94000.dsi.0 (CH13726A).
-SUBSYSTEM=="backlight", KERNEL=="ae94000.dsi.0|ae96000.dsi.0", ENV{ID_BACKLIGHT_CLAMP}="10%"
+SUBSYSTEM=="backlight", KERNEL=="ae94000.dsi.0|ae96000.dsi.0", ENV{ID_BACKLIGHT_CLAMP}="10%%"

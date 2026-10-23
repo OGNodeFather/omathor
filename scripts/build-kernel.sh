@@ -59,8 +59,15 @@ for o in NFT_COMPAT NFT_CT NFT_LIMIT NFT_LOG NFT_REJECT NFT_NAT NFT_MASQ NFT_FIB
 # olddefconfig then also makes DRM_EXEC/GPUVM/SCHED, QCOM_MDT_LOADER, QCOM_UBWC_CONFIG and
 # SND_SOC_HDMI_CODEC modules; the panels and DRM_MIPI_DSI stay built in.
 $C --module DRM_MSM
+# Bluetooth HFP/HSP (headset mic, calls) needs RFCOMM: bluetoothd logged "RFCOMM server failed
+# for Hands-Free Voice gateway: socket(STREAM, RFCOMM): Protocol not supported" (thor-logs
+# 2bdf616 boot 2 journal l.2225-2226; PipeWire's native HFP backend registers those profiles).
+# PAN tethering needs BNEP ("kernel lacks bnep-protocol support", l.1389). Same as Arch/ALARM:
+# BT_RFCOMM=m, BT_RFCOMM_TTY=y, BT_BNEP=m, BT_BNEP_MC_FILTER=y, BT_BNEP_PROTO_FILTER=y.
+$C --module BT_RFCOMM --enable BT_RFCOMM_TTY --module BT_BNEP --enable BT_BNEP_MC_FILTER --enable BT_BNEP_PROTO_FILTER
 make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" olddefconfig
 grep -qx "CONFIG_DRM_MSM=m" "$OUT/.config" || { echo "CONFIG_DRM_MSM is not m"; exit 1; }
+for o in BT_RFCOMM BT_BNEP; do grep -qx "CONFIG_$o=m" "$OUT/.config" || { echo "CONFIG_$o is not m"; exit 1; }; done
 for o in EFI_STUB EFI_GENERIC_STUB; do grep -qx "CONFIG_$o=y" "$OUT/.config" || { echo "CONFIG_$o is not y"; exit 1; }; done
 for o in EFI_CAPSULE_LOADER QCOM_QSEECOM_UEFISECAPP EFI_BOOTLOADER_CONTROL; do
   ! grep -Eq "^CONFIG_$o=(y|m)" "$OUT/.config" || { echo "CONFIG_$o must be off"; exit 1; }; done
