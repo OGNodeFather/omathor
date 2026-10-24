@@ -236,6 +236,154 @@ assert m.fmt_watts(4.2) == "4.2W"
 assert m.fmt_wh(12.8) == "12.8Wh"
 PY
 
+echo "=== refresh worker / no tick-path pgrep ==="
+python3 - "$SRC/usr/bin/thor-panel-ui" "$FAKE" <<'PY' && ok "collect_stats/osk_running spawn no pgrep/subprocess" || bad "tick path still forks"
+import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, time, threading
+from pathlib import Path
+
+ui, fake = sys.argv[1], sys.argv[2]
+os.environ["THOR_PANEL_SYSROOT"] = fake
+# Isolated runtime so a host wvkbd pidfile cannot leak into the check.
+rt = tempfile.mkdtemp()
+os.environ["XDG_RUNTIME_DIR"] = rt
+loader = importlib.machinery.SourceFileLoader("thor_panel_ui_refresh", ui)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+
+calls = []
+orig = {
+    "run": subprocess.run,
+    "Popen": subprocess.Popen,
+    "check_output": subprocess.check_output,
+}
+
+def boom(name):
+    def _fn(*a, **k):
+        calls.append((name, a))
+        raise AssertionError(f"subprocess.{name} {a}")
+    return _fn
+
+subprocess.run = boom("run")
+subprocess.Popen = boom("Popen")
+subprocess.check_output = boom("check_output")
+try:
+    m.invalidate_sensor_caches()
+    walks = {"n": 0}
+    real_zones = m._thermal_zones_uncached
+
+    def counted_zones():
+        walks["n"] += 1
+        return real_zones()
+
+    m._thermal_zones_uncached = counted_zones
+    m._thermal_zones()
+    m._thermal_zones()
+    m._hottest_cpu()
+    m._temp_matching(("gpu", "gpuss", "adreno"))
+    assert walks["n"] == 1, walks
+    st = m.collect_stats()
+    assert isinstance(st["fan"], dict), st["fan"]
+    assert m.osk_running() is False
+    # Fake a wvkbd comm under SYSROOT /proc — must be visible without pgrep.
+    proc = Path(fake) / "proc" / "4242"
+    proc.mkdir(parents=True, exist_ok=True)
+    (proc / "comm").write_text("wvkbd-mobintl\n")
+    m._osk_pid = None
+    m._osk_neg_until = 0.0
+    assert m.osk_running() is True, "osk_running should see /proc/4242/comm"
+    # Cached pid path
+    assert m.osk_running() is True
+    # Pidfile path (comm gone → pidfile)
+    m._osk_pid = None
+    m._osk_neg_until = 0.0
+    (proc / "comm").write_text("not-osk\n")
+    pidfile = Path(rt) / f"thor-osk-{os.getuid()}.pid"
+    pidfile.write_text("4242")
+    # comm mismatch: not OSK
+    assert m.osk_running() is False
+    (proc / "comm").write_text("wvkbd-mobintl\n")
+    m._osk_pid = None
+    m._osk_neg_until = 0.0
+    assert m.osk_running() is True
+    # Worker delivers collect_stats from thor-panel-stats, not the caller thread.
+    names = []
+    applied = []
+    real_collect = m.collect_stats
+
+    def wrapped():
+        names.append(threading.current_thread().name)
+        return real_collect()
+
+    m.collect_stats = wrapped
+
+    def idle_add(fn, *a):
+        fn(*a)
+        return 0
+
+    def apply(st2):
+        applied.append(st2)
+
+    pump = m.StatsPump(idle_add, apply)
+    pump.request()
+    deadline = time.monotonic() + 2.0
+    while not applied and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert names == ["thor-panel-stats"], names
+    assert applied and "cpu_pct" in applied[0] and "osk" in applied[0]
+    assert not calls, calls
+finally:
+    subprocess.run = orig["run"]
+    subprocess.Popen = orig["Popen"]
+    subprocess.check_output = orig["check_output"]
+    import shutil
+    shutil.rmtree(rt, ignore_errors=True)
+PY
+
+# Source-level: refresh must only wake the worker; apply_stats mutates labels.
+python3 - "$SRC/usr/bin/thor-panel-ui" <<'PY' && ok "refresh() does not collect_stats or set_text" || bad "refresh still blocks/mutates"
+import ast, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+mod = ast.parse(src)
+
+def nested(fn_name):
+    for node in ast.walk(mod):
+        if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+            return node
+    raise SystemExit(f"missing {fn_name}")
+
+def calls_named(fn, name):
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == name
+               for n in ast.walk(fn))
+
+refresh = nested("refresh")
+apply = nested("apply_stats")
+osk = next(n for n in ast.walk(mod) if isinstance(n, ast.FunctionDef) and n.name == "osk_running")
+assert not calls_named(refresh, "collect_stats"), "refresh must not call collect_stats"
+assert not calls_named(refresh, "osk_running"), "refresh must not call osk_running"
+assert not calls_named(refresh, "set_pair"), "refresh must not mutate labels"
+assert not calls_named(apply, "collect_stats"), "apply_stats must not collect"
+assert calls_named(apply, "set_pair"), "apply_stats should update labels"
+assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "pgrep"
+               for n in ast.walk(osk))
+# osk_running body must not reference subprocess
+assert "subprocess" not in ast.unparse(osk)
+PY
+
+if grep -nE '\["pgrep"|'"'"'pgrep'"'"'|[^[:alnum:]_]pgrep[[:space:]-]' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "thor-panel-ui still spawns pgrep"
+else
+  ok "thor-panel-ui does not spawn pgrep"
+fi
+if grep -n 'timeout_add(400, lambda' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "duplicate OSK timer still on the main loop"
+else
+  ok "no duplicate OSK pgrep timer"
+fi
+grep -q 'class StatsPump' "$SRC/usr/bin/thor-panel-ui" && ok "StatsPump worker present" || bad "no StatsPump"
+grep -q 'GLib.idle_add' "$SRC/usr/bin/thor-panel-ui" && ok "GLib.idle_add used for label apply" || bad "no idle_add"
+grep -q 'thor-osk-\$UID.pid' "$SRC/usr/bin/thor-osk" && ok "thor-osk writes a pidfile" || bad "thor-osk has no pidfile"
+
 echo "=== L1 / menu / guide ==="
 grep -q 'thor-panel toggle' "$SRC/usr/share/omarchy-thor/hypr/thor-l1.lua" && ok "L1+Y = panel" || bad "L1+Y"
 grep -q 'Home".*fullscreen' "$SRC/usr/share/omarchy-thor/hypr/thor-l1.lua" && ok "L1+Home = fullscreen" || bad "L1+Home"

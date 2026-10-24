@@ -5,9 +5,10 @@
 Started by `thor-panel show`. Exclusive layer on DSI-1 only (gtk4-layer-shell)
 with a dense 2×4 dashboard (CPU|GPU, RAM|Battery, Wi-Fi|BT, Fan|LED) plus a
 thin power/brightness strip. Session-only: no "panel on" file under ~/.config.
-Refresh reads absolute sysfs/proc paths (no helper subprocesses per tick).
-Writes still go through thor-ctl / thor-brightness / thor-rgb / powerprofilesctl
-or Omarchy's own Wi-Fi/BT pickers.
+Refresh collects sysfs/proc stats on a worker thread; GLib.idle_add applies
+label updates on the GTK main loop. No helper subprocesses per tick (OSK is a
+/proc comm or pidfile check, not pgrep). Writes still go through thor-ctl /
+thor-brightness / thor-rgb / powerprofilesctl or Omarchy's own Wi-Fi/BT pickers.
 
   thor-panel-ui                run the panel (Wayland)
   thor-panel-ui --dump-stats   print JSON stats (no display; for tests)
@@ -43,6 +44,11 @@ PPD_STEPS = ("power-saver", "balanced", "performance")
 LED_STEPS = ("battery", "static", "off")
 REFRESH_MS = 400
 SSID_TTL = 8.0
+THERMAL_TTL = 1.0
+BT_TTL = 1.5
+CONF_TTL = 2.0
+PATH_TTL = 5.0
+OSK_NEG_TTL = 0.35
 # Same glyphs as Setup > AYN Thor (Nerd Font already used by Omarchy).
 ICONS = {
     "cpu": "\uF4BC",
@@ -156,6 +162,56 @@ def load_theme() -> dict[str, str]:
     return colors
 
 
+class _TtlCache:
+    """Thread-safe value cache with a short TTL. Empty results are cached too."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._t = 0.0
+        self._v = None
+        self._ok = False
+
+    def get(self, ttl: float, loader):
+        now = time.monotonic()
+        with self._lock:
+            if self._ok and now - self._t < ttl:
+                return self._v
+            val = loader()
+            self._t = now
+            self._v = val
+            self._ok = True
+            return val
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._ok = False
+            self._t = 0.0
+
+
+_thermal_cache = _TtlCache()
+_bt_cache = _TtlCache()
+_pwmfan_cache = _TtlCache()
+_battery_dir_cache = _TtlCache()
+_conf_lock = threading.Lock()
+_CONF_UNSET = object()
+_conf_mtime: object = _CONF_UNSET
+_conf_data: dict[str, str] = {}
+_conf_read_at = 0.0
+
+
+def invalidate_sensor_caches() -> None:
+    """Drop TTL/mtime caches after a write so the next collect sees new values."""
+    global _conf_mtime, _conf_data, _conf_read_at
+    _thermal_cache.invalidate()
+    _bt_cache.invalidate()
+    _pwmfan_cache.invalidate()
+    _battery_dir_cache.invalidate()
+    with _conf_lock:
+        _conf_mtime = _CONF_UNSET
+        _conf_data = {}
+        _conf_read_at = 0.0
+
+
 def _helper(argv: list[str], timeout: float = 1.5) -> str | None:
     if SYSROOT:
         return None
@@ -182,7 +238,7 @@ def _ctl_get(key: str) -> str:
 # sensors — helpers first, then the same absolute paths those helpers use
 # ---------------------------------------------------------------------------
 
-def _thermal_zones() -> list[tuple[str, float]]:
+def _thermal_zones_uncached() -> list[tuple[str, float]]:
     out: list[tuple[str, float]] = []
     base = _p("sys", "class", "thermal")
     if not base.is_dir():
@@ -194,6 +250,11 @@ def _thermal_zones() -> list[tuple[str, float]]:
             continue
         out.append((kind, raw / 1000.0))
     return out
+
+
+def _thermal_zones() -> list[tuple[str, float]]:
+    # Same collect_stats tick used to walk thermal_zone* 2–3 times (CPU + GPU).
+    return _thermal_cache.get(THERMAL_TTL, _thermal_zones_uncached)
 
 
 def _thermal_skipped(kind: str) -> bool:
@@ -295,18 +356,32 @@ def ram_info() -> tuple[int | None, int | None]:
 
 
 def _conf_map() -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in _read(_p("etc", "thor", "hardware.conf")).splitlines():
-        raw = line.strip()
-        if not raw or raw.startswith("#") or "=" not in raw:
-            continue
-        key, val = raw.split("=", 1)
-        val = val.strip().strip('"').strip("'")
-        out[key.strip()] = val
-    return out
+    global _conf_mtime, _conf_data, _conf_read_at
+    path = _p("etc", "thor", "hardware.conf")
+    try:
+        mt = path.stat().st_mtime
+    except OSError:
+        mt = None
+    now = time.monotonic()
+    with _conf_lock:
+        fresh = _conf_mtime is not _CONF_UNSET and mt == _conf_mtime
+        if fresh and now - _conf_read_at < CONF_TTL:
+            return dict(_conf_data)
+        out: dict[str, str] = {}
+        for line in _read(path).splitlines():
+            raw = line.strip()
+            if not raw or raw.startswith("#") or "=" not in raw:
+                continue
+            key, val = raw.split("=", 1)
+            val = val.strip().strip('"').strip("'")
+            out[key.strip()] = val
+        _conf_mtime = mt
+        _conf_data = out
+        _conf_read_at = now
+        return dict(out)
 
 
-def _battery_dir() -> Path | None:
+def _battery_dir_uncached() -> Path | None:
     # Owner's Thor exports /sys/class/power_supply/battery (qcom_battmgr).
     named = _p("sys", "class", "power_supply", "battery")
     if named.is_dir() and _read(named / "type").lower() == "battery":
@@ -318,6 +393,10 @@ def _battery_dir() -> Path | None:
         if _read(psy / "type").lower() == "battery":
             return psy
     return None
+
+
+def _battery_dir() -> Path | None:
+    return _battery_dir_cache.get(PATH_TTL, _battery_dir_uncached)
 
 
 def battery_info() -> dict[str, object]:
@@ -429,7 +508,7 @@ def network_info() -> dict[str, str]:
     }
 
 
-def _pwmfan() -> Path | None:
+def _pwmfan_uncached() -> Path | None:
     # Same walk as thor-fan: hwmon name == pwmfan
     hwmon = _p("sys", "class", "hwmon")
     if not hwmon.is_dir():
@@ -438,6 +517,10 @@ def _pwmfan() -> Path | None:
         if _read(h / "name") == "pwmfan":
             return h
     return None
+
+
+def _pwmfan() -> Path | None:
+    return _pwmfan_cache.get(PATH_TTL, _pwmfan_uncached)
 
 
 def fan_info() -> dict[str, object]:
@@ -490,7 +573,7 @@ def rgb_info() -> dict[str, object]:
     return {"mode": mode, "r": r, "g": g, "b": b, "brightness": br}
 
 
-def bluetooth_info() -> dict[str, object]:
+def _bluetooth_info_uncached() -> dict[str, object]:
     powered = None
     rk = _p("sys", "class", "rfkill")
     if rk.is_dir():
@@ -518,6 +601,10 @@ def bluetooth_info() -> dict[str, object]:
     if names:
         return {"present": True, "powered": True, "name": names[0], "label": names[0]}
     return {"present": True, "powered": True if powered is not False else False, "name": "", "label": "on"}
+
+
+def bluetooth_info() -> dict[str, object]:
+    return _bt_cache.get(BT_TTL, _bluetooth_info_uncached)
 
 
 def collect_stats() -> dict[str, object]:
@@ -745,11 +832,101 @@ def toast(title: str, body: str) -> None:
     _run(["notify-send", "-a", "AYN Thor", "-h", "string:x-canonical-private-synchronous:thor-panel", title, body])
 
 
-def osk_running() -> bool:
+_osk_pid: int | None = None
+_osk_neg_until = 0.0
+
+
+def osk_pidfile() -> Path:
+    # Written by thor-osk when present; optional — /proc comm is the fallback.
+    return runtime_dir() / f"thor-osk-{os.getuid()}.pid"
+
+
+def _pid_is_osk(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    proc = _p("proc", str(pid))
     try:
-        r = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", OSK_BIN], stdout=subprocess.DEVNULL)
-        return r.returncode == 0
+        if proc.stat().st_uid != os.getuid():
+            return False
     except OSError:
+        return False
+    return _read(proc / "comm") == OSK_BIN
+
+
+def _scan_osk_pid() -> int | None:
+    base = _p("proc")
+    if not base.is_dir():
+        return None
+    uid = os.getuid()
+    try:
+        ents = list(base.iterdir())
+    except OSError:
+        return None
+    for ent in ents:
+        name = ent.name
+        if not name.isdigit():
+            continue
+        try:
+            if ent.stat().st_uid != uid:
+                continue
+        except OSError:
+            continue
+        if _read(ent / "comm") == OSK_BIN:
+            return int(name)
+    return None
+
+
+def osk_running() -> bool:
+    """True if wvkbd-mobintl is running for this uid. Never forks pgrep."""
+    global _osk_pid, _osk_neg_until
+    if _osk_pid is not None:
+        if _pid_is_osk(_osk_pid):
+            return True
+        _osk_pid = None
+    raw = _read(osk_pidfile())
+    if re.fullmatch(r"[0-9]+", raw):
+        pid = int(raw)
+        if _pid_is_osk(pid):
+            _osk_pid = pid
+            return True
+    now = time.monotonic()
+    if now < _osk_neg_until:
+        return False
+    found = _scan_osk_pid()
+    if found is not None:
+        _osk_pid = found
+        _osk_neg_until = 0.0
+        return True
+    _osk_neg_until = now + OSK_NEG_TTL
+    return False
+
+
+class StatsPump:
+    """Collect stats on one worker; deliver dicts via idle_add (GTK main loop)."""
+
+    def __init__(self, idle_add, apply) -> None:
+        self._wake = threading.Event()
+        self._idle_add = idle_add
+        self._apply = apply
+        self._thread = threading.Thread(target=self._loop, name="thor-panel-stats", daemon=True)
+        self._thread.start()
+
+    def request(self) -> None:
+        self._wake.set()
+
+    def _loop(self) -> None:
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            try:
+                st = collect_stats()
+                st["osk"] = osk_running()
+            except Exception:
+                continue
+            self._idle_add(self._deliver, st)
+
+    def _deliver(self, st) -> bool:
+        self._apply(st)
         return False
 
 
@@ -1263,7 +1440,8 @@ def build_ui(app) -> None:
     def _run_bg(fn, *args) -> None:
         def work() -> None:
             fn(*args)
-            GLib.idle_add(refresh)
+            invalidate_sensor_caches()
+            GLib.idle_add(lambda: (refresh(), False)[1])
 
         threading.Thread(target=work, name="thor-panel-cmd", daemon=True).start()
 
@@ -1460,9 +1638,9 @@ def build_ui(app) -> None:
         bst = str(st["battery_status"] or "").lower()
         return " · ".join(parts), bst
 
-    def refresh(_=None) -> bool:
+    def apply_stats(st: dict[str, object]) -> None:
+        # GTK main loop only. collect_stats / osk_running run on thor-panel-stats.
         nonlocal theme_mtime, theme_ticks, led_hex, current_theme, last_led_hex
-        st = collect_stats()
         set_pair("cpu", f"{fmt_pct(st['cpu_pct'])}  {fmt_temp(st['cpu_temp'])}", "load + hottest CPU")
         gpu_sub = "load + GPU zone"
         if st["gpu_pct"] is None:
@@ -1502,9 +1680,10 @@ def build_ui(app) -> None:
         labels["ppd"].set_text(str(st["power_profile"] or "—"))
         for key, val in (("brt_top", st["brightness_top"]), ("brt_bot", st["brightness_bottom"])):
             labels[key].set_text("—" if val is None else f"{int(val)}%")
-        now_osk = osk_running()
-        if now_osk != osk:
-            apply_osk_layout(now_osk)
+        if "osk" in st:
+            now_osk = bool(st["osk"])
+            if now_osk != osk:
+                apply_osk_layout(now_osk)
         theme_ticks += 1
         if theme_ticks % 8 == 1:
             try:
@@ -1518,6 +1697,11 @@ def build_ui(app) -> None:
         if led_hex != last_led_hex:
             last_led_hex = led_hex
             css.load_from_data(_css(current_theme, led_hex).encode())
+
+    pump = StatsPump(GLib.idle_add, apply_stats)
+
+    def refresh(_=None) -> bool:
+        pump.request()
         return True
 
     def on_map(_w) -> None:
@@ -1544,7 +1728,6 @@ def build_ui(app) -> None:
 
     threading.Thread(target=guard.listen, name="thor-panel-hypr", daemon=True).start()
     GLib.timeout_add(REFRESH_MS, refresh)
-    GLib.timeout_add(400, lambda: (apply_osk_layout(osk_running()) if osk_running() != osk else None, True)[1])
     GLib.timeout_add(1500, lambda: (guard.sweep(), True)[1])
     GLib.timeout_add(250, lambda: (bind_output() if not bound else True, True)[1])
 
