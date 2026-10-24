@@ -29,4 +29,6 @@ First boot: you are logged in automatically as `omarchy` (placeholder password `
 and a terminal asks you to set a new password (the on-screen keyboard opens on the bottom
 screen). Then run `sudo thor-selftest`. The Audio section covers shipped UCM
 (Speaker / Headphones playback-only / internal Mic / DisplayPort); DP audio is
-skipped until DP video works. The 3.5 mm jack has no headset mic.
+skipped until DP video works. `thor-dp-diag` (Setup > Diagnostics) reports USB-C /
+DRM link state only — DP video/audio are unproven; no cable / no modes is a skip,
+not a failure. The 3.5 mm jack has no headset mic.

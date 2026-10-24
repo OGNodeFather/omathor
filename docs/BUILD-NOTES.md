@@ -51,6 +51,12 @@ Building and running it never flashes ABL/OpenABL and never writes internal UFS.
     Mic DMIC3/SWR_MIC7, DisplayPort), firmware presence, `aplay`/`arecord` when a card
     is up. DP audio is skipped until a DP/HDMI connector is connected. Offline:
     `packages/omarchy-thor/tools/test-audio-ucm.sh`.
+  - **DP / Type-C:** `thor-dp-diag` (also under Setup > Diagnostics). Read-only DRM
+    `DP-*`/`HDMI-*` status+modes, typec partner/alt-mode if sysfs is there, PipeWire
+    or ALSA DisplayPort sink names. `[OK]` on shipped files means the stack is
+    present. `[SKIP]` with no cable / no modes is the expected idle result, not a
+    failure. Connected+modes is still **not** a claim that DP video works. Offline:
+    `packages/omarchy-thor/tools/test-dp-diag.sh`.
 
 ## 3a. On-screen keyboard (image b)
 - **What:** wvkbd 0.20 (`wvkbd-mobintl`, GPL-3.0), built from AUR `wvkbd` 0.20-1 (aur.archlinux.org/wvkbd.git @97e855769a8f) as a non-root build user; makepkg verified the source sha512 (`1c5204dc…5f682371`). Licenses in `/usr/share/licenses/wvkbd/`, source tarball in `/usr/share/doc/thor-omarchy/sources/`.
@@ -181,7 +187,7 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
 - RGB and backlight;
 - Wi-Fi (ath12k) and BT;
 - audio listen/record (UCM files are shipped; speakers, jack playback, internal mic, DP audio);
-- DP alt mode;
+- DP alt mode (diagnostics only: `thor-dp-diag`; video/audio still unproven);
 - suspend: research only; s2idle is on the cmdline.
 - image b: wvkbd on Hyprland 0.56 (virtual-keyboard protocol), landing on the bottom screen, focus returning to the password prompt, the top-bar button and touch typing into Ghostty.
 

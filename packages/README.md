@@ -13,7 +13,9 @@
   (`usr/share/alsa/ucm2/AYN/Thor`, BSD-3-Clause): Speaker, Headphones (playback only;
   the 3.5 mm jack is not a headset mic), Mic (DMIC3/SWR_MIC7), DisplayPort. Do not
   re-port; the patch copy is `usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch`.
-  Offline audio checks: `tools/test-audio-ucm.sh`.
+  Offline audio checks: `tools/test-audio-ucm.sh`. DP / Type-C diagnostics:
+  `usr/bin/thor-dp-diag` (read-only; does not claim the link works);
+  offline: `tools/test-dp-diag.sh`.
 * **thor-extra-firmware**: ROCKNIX extra-firmware @88b363e6 `SM8550/` (proprietary
   Qualcomm/AYN blobs, fetched by `scripts/fetch-inputs.sh`, never committed); files that
   linux-firmware also ships go to `/usr/lib/firmware/updates/` instead of overwriting.

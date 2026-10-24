@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=24
+pkgrel=25
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -75,6 +75,7 @@ package_omarchy-thor() {
   chmod 755 "$pkgdir/usr/bin/thor-panel"               # v1 bottom-screen control panel
   chmod 755 "$pkgdir/usr/bin/thor-panel-ui"
   chmod 755 "$pkgdir/usr/lib/thor/notif-top-only"      # stability C: keep overlays off DSI-1
+  chmod 755 "$pkgdir/usr/bin/thor-dp-diag"             # DP / Type-C diagnostics (read-only)
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

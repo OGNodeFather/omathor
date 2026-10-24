@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# thor-dp-diag: read-only DisplayPort / USB-C alt-mode / DRM report for the AYN Thor.
+# Does not enable a link, play audio, or claim DP video/audio work (they are unproven).
+#
+# In-tree inventory this tool reads (not a proof the link works):
+#   Hyprland DP-1:     /usr/share/omarchy-thor/hypr/thor.lua  (preferred, auto-right)
+#   UCM DisplayPort:   /usr/share/alsa/ucm2/AYN/Thor/HiFi.conf  (DP0 Jack, DISPLAY_PORT_RX_0)
+#   ADSP guard:        /usr/lib/tmpfiles.d/thor-adsp.conf  (pmic_glink alt mode needs ADSP)
+#   Kernel (build):    CONFIG_DRM_MSM_DP, CONFIG_TYPEC_DP_ALTMODE, CONFIG_UCSI_PMIC_GLINK
+#
+# THOR_SELFTEST_ROOT prefixes /usr and /sys (package src or a fake sysroot).
+# Run: thor-dp-diag   or   Setup > AYN Thor > Diagnostics > DP / Type-C diag
+set -u
+hr(){ printf '\n=== %s ===\n' "$*"; }
+ok(){ printf '  [OK]   %s\n' "$*"; }
+bad(){ printf '  [FAIL] %s\n' "$*"; }
+info(){ printf '         %s\n' "$*"; }
+skip(){ printf '  [SKIP] %s\n' "$*"; }
+have(){ command -v "$1" >/dev/null 2>&1; }
+rd(){ [[ -r $1 ]] && tr -d '\0\n' <"$1" || true; }
+
+R=${THOR_SELFTEST_ROOT:-}
+shopt -s nullglob
+
+# --- shipped files (offline-safe) ---
+hr "DisplayPort / USB-C (diagnostics only; video and audio are unproven)"
+info "This report is link-state only. A green file check is not a working monitor."
+
+HiFi=$R/usr/share/alsa/ucm2/AYN/Thor/HiFi.conf
+ThorLua=$R/usr/share/omarchy-thor/hypr/thor.lua
+# On a live image the synced copy lives in the user config; still check the package file.
+if [[ ! -f $ThorLua ]]; then
+  for c in \
+    "${HOME:-}/.config/hypr/thor.lua" \
+    "$R/etc/skel/.config/hypr/thor.lua"
+  do
+    [[ -f $c ]] && { ThorLua=$c; break; }
+  done
+fi
+
+if [[ -f $HiFi ]] && grep -q 'SectionDevice."DisplayPort"' "$HiFi"; then
+  ok "UCM DisplayPort device shipped"
+  grep -q 'JackControl "DP0 Jack"' "$HiFi" && ok "UCM DisplayPort uses DP0 Jack" \
+    || info "UCM DisplayPort has no DP0 Jack (unexpected vs ROCKNIX #2675)"
+  grep -q 'DISPLAY_PORT_RX_0' "$HiFi" && ok "UCM routes DISPLAY_PORT_RX_0" \
+    || info "UCM DisplayPort has no DISPLAY_PORT_RX_0 mixer line"
+else
+  bad "UCM DisplayPort SectionDevice missing ($HiFi)"
+fi
+
+if [[ -f $ThorLua ]] && grep -q 'output = "DP-1"' "$ThorLua"; then
+  ok "Hyprland stanza for DP-1 (preferred, auto-right) in ${ThorLua#"$R"}"
+else
+  info "Hyprland DP-1 stanza not found (expected in /usr/share/omarchy-thor/hypr/thor.lua)"
+fi
+
+adsp_guard=$R/usr/lib/tmpfiles.d/thor-adsp.conf
+if [[ -f $adsp_guard ]] && grep -q 'DP alt mode' "$adsp_guard"; then
+  ok "ADSP blacklist guard present (pmic_glink / DP alt mode needs ADSP)"
+else
+  info "ADSP tmpfiles guard not at $adsp_guard"
+fi
+
+# --- ADSP / pmic_glink (alt mode lives here) ---
+adsp_running=0
+if [[ -d $R/sys/class/remoteproc ]]; then
+  found_rp=0
+  for rp in "$R"/sys/class/remoteproc/remoteproc*; do
+    [[ -e $rp/state ]] || continue
+    found_rp=1
+    n=$(rd "$rp/name"); s=$(rd "$rp/state"); f=$(rd "$rp/firmware")
+    if [[ $s == running ]]; then
+      ok "remoteproc $n: $s ($f)"
+      [[ $n == *adsp* || $f == *adsp* ]] && adsp_running=1
+    else
+      info "remoteproc $n: $s ($f) — DP alt mode needs ADSP running"
+    fi
+  done
+  (( found_rp )) || info "no remoteproc entries (offline / sysroot)"
+else
+  info "no $R/sys/class/remoteproc (offline / chroot)"
+fi
+if have lsmod && [[ -z $R ]]; then
+  lsmod | grep -q '^pmic_glink' && ok "pmic_glink loaded" || info "pmic_glink not loaded (UCSI/alt mode waits on ADSP)"
+  lsmod | grep -q '^typec_displayport' && ok "typec_displayport loaded" \
+    || info "typec_displayport not loaded (module appears when a DP alt-mode partner exists)"
+  lsmod | grep -q '^msm' && ok "msm DRM loaded" || info "msm not loaded (no DRM connectors yet)"
+fi
+
+# --- DRM connectors ---
+dp_nodes=0
+dp_connected=0
+dp_modes=0
+hdmi_connected=0
+drm_any=0
+for c in "$R"/sys/class/drm/card*-*; do
+  [[ -e $c/status ]] || continue
+  drm_any=1
+  name=${c##*/}
+  st=$(rd "$c/status")
+  en=$(rd "$c/enabled")
+  dpms=$(rd "$c/dpms")
+  nmodes=0
+  if [[ -r $c/modes ]]; then
+    nmodes=$(wc -l <"$c/modes" 2>/dev/null || echo 0)
+    nmodes=${nmodes//[[:space:]]/}
+  fi
+  [[ $nmodes =~ ^[0-9]+$ ]] || nmodes=0
+  edid_n=0
+  if [[ -r $c/edid ]]; then
+    edid_n=$(wc -c <"$c/edid" 2>/dev/null || echo 0)
+    edid_n=${edid_n//[[:space:]]/}
+  fi
+  [[ $edid_n =~ ^[0-9]+$ ]] || edid_n=0
+  mode1=""
+  [[ -r $c/modes ]] && mode1=$(head -1 "$c/modes" 2>/dev/null || true)
+  printf '         %-22s status=%-12s enabled=%-8s dpms=%-8s modes=%s edid=%sB%s\n' \
+    "$name" "${st:-?}" "${en:-?}" "${dpms:-?}" "$nmodes" "${edid_n:-0}" \
+    "${mode1:+  first=$mode1}"
+  case $name in
+    *-DP-*|*-HDMI-*)
+      dp_nodes=1
+      if [[ $st == connected ]]; then
+        dp_connected=1
+        [[ $name == *-HDMI-* ]] && hdmi_connected=1
+        (( nmodes > 0 )) && dp_modes=1
+      fi
+      ;;
+  esac
+done
+
+if (( ! drm_any )); then
+  skip "DRM connectors: no $R/sys/class/drm/card*-* (offline / msm not bound)"
+elif (( ! dp_nodes )); then
+  skip "no DP/HDMI DRM connector node (msm DP not bound or DT has no DP)"
+else
+  ok "DP/HDMI DRM connector node(s) present"
+fi
+
+if (( dp_connected && dp_modes )); then
+  info "DP/HDMI status=connected with modes — link *looks* ready; video still hardware-unverified"
+elif (( dp_connected )); then
+  skip "DP/HDMI connected but no modes (HPD without EDID/link train; not a working picture)"
+elif (( dp_nodes )); then
+  skip "no cable / no sink: DP/HDMI present but disconnected and no modes"
+fi
+
+if have hyprctl && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -z $R ]]; then
+  hyprctl monitors 2>/dev/null | grep -E '^Monitor|DP-|HDMI-|DSI-' | sed 's/^/         hypr: /' || true
+fi
+
+# --- USB-C / Type-C alt mode ---
+typec_ports=0
+typec_partner=0
+typec_dp_alt=0
+typec_dir=$R/sys/class/typec
+if [[ ! -d $typec_dir ]]; then
+  skip "USB-C typec class missing ($typec_dir) — pmic_glink/UCSI not up (needs ADSP)"
+else
+  for p in "$typec_dir"/port[0-9]*; do
+    [[ -d $p && ! $p =~ partner ]] || continue
+    [[ -e $p/data_role || -e $p/power_role || -e $p/port_type ]] || continue
+    typec_ports=1
+    pn=${p##*/}
+    info "typec $pn: data_role=$(rd "$p/data_role") power_role=$(rd "$p/power_role") port_type=$(rd "$p/port_type")"
+    [[ -e $p/orientation ]] && info "         orientation=$(rd "$p/orientation")"
+    [[ -e $p/power_operation_mode ]] && info "         power_operation_mode=$(rd "$p/power_operation_mode")"
+    [[ -e $p/usb_typec_revision ]] && info "         usb_typec_revision=$(rd "$p/usb_typec_revision")"
+
+    # Port-owned alt-mode nodes (port0.0, …) advertise supported SVIDs.
+    for am in "$p"/"$pn".[0-9]*; do
+      [[ -e $am/svid || -e $am/description ]] || continue
+      svid=$(rd "$am/svid"); desc=$(rd "$am/description"); act=$(rd "$am/active")
+      info "         port alt-mode ${am##*/}: svid=${svid:-?} active=${act:-?} ${desc:+$desc}"
+      if [[ ${svid,,} == ff01 || ${svid,,} == 0xff01 || ${desc,,} == *displayport* ]]; then
+        info "         port lists DisplayPort SVID 0xff01 (capability, not a live sink)"
+      fi
+    done
+
+    partner=""
+    for cand in "$p/$pn-partner" "$typec_dir/$pn-partner"; do
+      [[ -d $cand ]] && { partner=$cand; break; }
+    done
+    if [[ -z $partner ]]; then
+      info "         no Type-C partner (nothing plugged, or partner not enumerated)"
+      continue
+    fi
+    typec_partner=1
+    info "         partner: type=$(rd "$partner/type") accessory=$(rd "$partner/accessory_mode") altmodes=$(rd "$partner/number_of_alternate_modes")"
+    for am in "$partner"/mode[0-9]* "$partner"/"$pn-partner".[0-9]*; do
+      [[ -e $am/svid || -e $am/description || -e $am/active ]] || continue
+      svid=$(rd "$am/svid"); desc=$(rd "$am/description"); act=$(rd "$am/active"); mode=$(rd "$am/mode")
+      info "         partner alt-mode ${am##*/}: svid=${svid:-?} mode=${mode:-?} active=${act:-?} ${desc:+$desc}"
+      if [[ ${svid,,} == ff01 || ${svid,,} == 0xff01 || ${desc,,} == *displayport* ]]; then
+        typec_dp_alt=1
+        if [[ ${act,,} == yes || $act == 1 ]]; then
+          info "         Type-C DP alt mode is *active* in sysfs — still not proof of video"
+        else
+          info "         Type-C DP alt mode advertised but not active"
+        fi
+      fi
+    done
+  done
+  if (( typec_ports )); then
+    ok "USB-C typec port(s) readable"
+  else
+    skip "typec class exists but no port[0-9]* with roles (UCSI not ready)"
+  fi
+  if (( typec_ports && ! typec_partner )); then
+    skip "no Type-C partner — plug a DP/USB-C sink (full-featured cable; charge-only adapters will not alt-mode)"
+  fi
+  if (( typec_partner && ! typec_dp_alt )); then
+    skip "Type-C partner present but no DisplayPort alt-mode (SVID 0xff01) — dock/cable may be USB-only"
+  fi
+fi
+
+# --- PipeWire / ALSA DisplayPort device presence ---
+alsa_dp=0
+pw_dp=0
+if have aplay && [[ -z $R || -d /proc/asound ]]; then
+  cards=$(aplay -l 2>/dev/null || true)
+  if [[ -n $cards ]]; then
+    grep -qiE 'DisplayPort|HDMI|DP0' <<<"$cards" && alsa_dp=1
+  else
+    info "no ALSA playback cards (offline / ADSP not up)"
+  fi
+  if have amixer; then
+    dpj=$(amixer sget 'DP0 Jack' 2>/dev/null | grep -E '\[on\]|\[off\]' | head -1 || true)
+    [[ -n $dpj ]] && info "ALSA DP0 Jack: $dpj" || info "amixer has no DP0 Jack control (card up? sink plugged?)"
+  fi
+fi
+if have pactl && [[ -z $R ]]; then
+  sinks=$(pactl list short sinks 2>/dev/null || true)
+  if grep -qiE 'hdmi|displayport|dp\b' <<<"$sinks"; then
+    pw_dp=1
+    grep -iE 'hdmi|displayport|dp\b' <<<"$sinks" | sed 's/^/         pactl sink: /'
+  else
+    info "pactl: no sink name matching HDMI/DisplayPort"
+  fi
+elif have wpctl && [[ -z $R ]]; then
+  wst=$(wpctl status 2>/dev/null || true)
+  if grep -qiE 'hdmi|displayport' <<<"$wst"; then
+    pw_dp=1
+    grep -iE 'hdmi|displayport' <<<"$wst" | head -5 | sed 's/^/         wpctl: /'
+  else
+    info "wpctl: no HDMI/DisplayPort node listed"
+  fi
+else
+  [[ -n $R ]] && info "PipeWire/ALSA sink scan skipped under THOR_SELFTEST_ROOT" \
+    || info "pactl/wpctl not installed (PipeWire sink names not checked)"
+fi
+
+if (( alsa_dp || pw_dp )); then
+  info "ALSA/PipeWire *lists* a DP/HDMI device — presence only; playback is unverified"
+elif (( dp_connected )); then
+  skip "DP video looks connected but no ALSA/PipeWire DisplayPort sink yet (UCM DisplayPort not enabled, or audio path not up)"
+else
+  skip "DP audio: no DisplayPort sink (DP audio waits on DP video; no cable/no modes)"
+fi
+
+# --- how to read this ---
+hr "How to read this (not a pass/fail of DP video)"
+info "Green file checks (UCM, Hyprland DP-1, typec port, DRM node) mean the *stack is present*."
+info "They do not mean a picture or DP audio has ever been seen on a Thor running this image."
+info "  no cable / disconnected / no modes  → expected [SKIP]; plug a DP or USB-C-to-DP sink and re-run."
+info "  connected + modes                   → HPD/EDID look ready; still hardware-unverified."
+info "  connected but no modes              → cable/HPD without a usable mode list; not a picture."
+info "  no typec / no partner               → ADSP/UCSI down, charge-only cable, or nothing plugged."
+info "On-device steps (read-only except the optional audio enable, which you run by hand):"
+info "  1. Plug a full-featured USB-C cable into a DP/HDMI monitor (not charge-only)."
+info "  2. Re-run: thor-dp-diag   (or sudo thor-selftest)"
+info "  3. Expect: typec partner + DP SVID, DRM DP-1/HDMI status=connected, modes listed."
+info "  4. hyprctl monitors should then show DP-1 (thor.lua places it auto-right)."
+info "  5. DP audio only after video: alsaucm -c AYN-Thor set _verb HiFi _enadev DisplayPort"
+info "     then speaker-test. If video is still unproven, skip audio with that reason."
+info "Do not treat this tool as evidence that DP works."
+echo

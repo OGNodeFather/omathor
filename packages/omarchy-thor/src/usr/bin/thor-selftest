@@ -9,9 +9,27 @@ bad(){ printf '  [FAIL] %s\n' "$*"; }
 info(){ printf '         %s\n' "$*"; }
 have(){ command -v "$1" >/dev/null 2>&1; }
 
+# Locate thor-dp-diag next to this script (package src /usr/bin) or on PATH.
+_thor_dp_diag() {
+  local here d
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  for d in "$here/thor-dp-diag" /usr/bin/thor-dp-diag; do
+    if [[ -x $d ]]; then
+      THOR_SELFTEST_ROOT=${THOR_SELFTEST_ROOT:-} "$d"
+      return 0
+    fi
+  done
+  if have thor-dp-diag; then
+    THOR_SELFTEST_ROOT=${THOR_SELFTEST_ROOT:-} thor-dp-diag
+    return 0
+  fi
+  info "thor-dp-diag not installed (package omarchy-thor)"
+}
+
 # Audio / UCM: offline-safe file checks + on-device listen/record steps.
 # THOR_SELFTEST_ROOT prefixes /usr and /sys (package src or a fake sysroot).
 # THOR_SELFTEST_AUDIO_ONLY=1 runs only this section (used by tools/test-audio-ucm.sh).
+# THOR_SELFTEST_DP_ONLY=1 runs only thor-dp-diag (used by tools/test-dp-diag.sh).
 audio_selftest() {
   local R=${THOR_SELFTEST_ROOT:-}
   local UCM=$R/usr/share/alsa/ucm2
@@ -131,6 +149,10 @@ if [[ ${THOR_SELFTEST_AUDIO_ONLY:-} == 1 ]]; then
   echo
   exit 0
 fi
+if [[ ${THOR_SELFTEST_DP_ONLY:-} == 1 ]]; then
+  _thor_dp_diag
+  exit 0
+fi
 
 hr "System"
 info "kernel: $(uname -r)"
@@ -190,8 +212,6 @@ for c in /sys/class/drm/card*-*; do
   m=$(head -1 "$c/modes" 2>/dev/null); printf '         %-22s %-12s %s\n' "${c##*/}" "$(cat "$c/status")" "$m"
 done
 have hyprctl && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && hyprctl monitors 2>/dev/null | grep -E '^Monitor|transform|scale' | sed 's/^/         /'
-info "USB-C DisplayPort alt mode (needs ADSP running + pmic_glink altmode):"
-ls /sys/class/typec 2>/dev/null | sed 's/^/           typec: /'
 
 for c in /sys/class/drm/card*-DSI-1 /sys/class/drm/card*-DSI-2; do
   [[ -e $c/status ]] && { [[ $(cat $c/status) == connected ]] && ok "${c##*/} connected" || bad "${c##*/} $(cat $c/status)"; } || bad "connector ${c##*-} missing"
@@ -201,6 +221,8 @@ for t in top_touchscreen bottom_touchscreen; do
   ev=$(grep -l "^$t\$" /sys/class/input/event*/device/name 2>/dev/null | head -1)
   [[ -n $ev ]] && ok "$t -> /dev/input/$(basename "$(dirname "$(dirname "$ev")")") (udev WL_OUTPUT=$(udevadm info -q property -n /dev/input/$(basename "$(dirname "$(dirname "$ev")")") 2>/dev/null | sed -n 's/^WL_OUTPUT=//p'))" || bad "$t input device missing"
 done
+
+_thor_dp_diag
 
 hr "GPU (Adreno 740: msm + Mesa freedreno/turnip)"
 for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn; do
@@ -295,7 +317,7 @@ have pacman && { pacman -Q omarchy-thor >/dev/null 2>&1 && ok "$(pacman -Q omarc
 if (( EUID == 0 )) && have pacman; then
   q=$(pacman -Qkk omarchy-thor 2>&1 | grep -v 'backup file' | grep -c 'warning:'); (( q == 0 )) && ok "pacman -Qkk omarchy-thor: no altered files" || bad "pacman -Qkk omarchy-thor: $q warnings"
 fi
-for f in thor-ctl thor-menu thor-brightness omarchy-thor-sync thor-fan thor-osk thor-panel thor-panel-ui; do [[ -x /usr/bin/$f ]] || bad "/usr/bin/$f missing"; done
+for f in thor-ctl thor-menu thor-brightness omarchy-thor-sync thor-fan thor-osk thor-panel thor-panel-ui thor-dp-diag; do [[ -x /usr/bin/$f ]] || bad "/usr/bin/$f missing"; done
 thor-ctl status >/dev/null 2>&1 && ok "thor-ctl status runs" || bad "thor-ctl status fails"
 if (( EUID == 0 )); then
   visudo -cq -f /etc/sudoers.d/50-thor-ctl && ok "sudoers drop-in 50-thor-ctl valid (visudo -c)" || bad "visudo rejects /etc/sudoers.d/50-thor-ctl"

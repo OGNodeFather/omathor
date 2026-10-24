@@ -74,6 +74,7 @@
   "setup.thor.screens.osk": {"icon":"󰌌","label":"On-screen keyboard","checked":"thor-osk status","action":"thor-osk toggle","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl && omarchy-cmd-present thor-osk wvkbd-mobintl"},
   "setup.thor.diagnostics": {"icon":"󰓙","label":"Diagnostics","title":"Diagnostics","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "setup.thor.diagnostics.selftest": {"icon":"󰘚","label":"Hardware selftest","action":"omarchy-launch-floating-terminal-with-presentation thor-selftest","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
+  "setup.thor.diagnostics.dp": {"icon":"󰍺","label":"DP / Type-C diag","action":"omarchy-launch-floating-terminal-with-presentation thor-dp-diag","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl && omarchy-cmd-present thor-dp-diag"},
   "setup.thor.diagnostics.report": {"icon":"󰧮","label":"Debug report (to /boot)","action":"omarchy-launch-floating-terminal-with-presentation 'thor-ctl debug-report'","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "trigger.hardware.thor": {"icon":"󰮂","label":"AYN Thor","target":"setup.thor","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   // <<< omarchy-thor menu <<<
