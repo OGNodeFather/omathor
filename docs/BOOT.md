@@ -379,12 +379,24 @@ button, let go of L1; without L1 every button does what the table above says.
 | X                 | nothing on its own             | Select       | toggle floating                         |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
 | Back              | F1                             | Back         | screenshot (as Print)                   |
+| L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
+| Home              | nothing on its own             | R3           | next workspace on this screen           |
+|                   |                                | Home         | move window to next workspace (follows) |
 
 * Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
   L1 + R2 = L1 + A, L1 + L2 = L1 + B and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
   that needs a button that is not already a click.
 * L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
   already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
+* L1 + L3 / R3 / Home = workspaces (fixes-22). Omarchy gives each screen its own workspaces 1-10
+  (default/hypr/monitor-workspaces.lua). L1 + L3 / R3 = Omarchy's Super+Shift+Tab / Super+Tab
+  (`m-1` / `m+1`, bindings/tiling.lua:36-37): previous / next workspace that exists on this screen,
+  wrapping; with a single workspace they do nothing. L1 + Home moves the focused window to the next
+  slot of this screen's workspaces (10 wraps to 1) with Omarchy's `o.workspaces.move_window` (as
+  Super+Shift+number, follows the window), so it also creates a new workspace. `thor-desktop.yaml`
+  maps L3 -> KeyF15, R3 -> KeyF16, Home (BTN_MODE, Guide) -> KeyF17 (keysyms XF86Launch6/7/8,
+  symbols/inet:199-201; no Omarchy bind uses them); without L1 nothing reacts to them. Before
+  fixes-22 these three passed through to the DS5 in desktop mode too; gamepad mode is unchanged.
 * How: `thor-desktop.yaml` maps L1 -> KeyF19 and X -> KeyF18 (keysyms F19 / XF86Launch9,
   xkeyboard-config 2.48 symbols/inet:104/202; no Omarchy bind uses them). InputPlumber passes press
   and release (IP 0.83 event/value.rs:237). `/usr/share/omarchy-thor/hypr/thor-l1.lua`, loaded from the
