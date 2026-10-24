@@ -26,8 +26,10 @@ hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale
 -- Bind each FocalTech touchscreen to its panel. Names come from the DT
 -- "label" properties (ROCKNIX patch 0015 lets edt-ft5x06 use them).
 -- Check with: hyprctl devices
-hl.device({ name = "top_touchscreen", output = "DSI-2" })
-hl.device({ name = "bottom_touchscreen", output = "DSI-1" })
+-- transform = 0 replaces the KWin udev 90° matrix. Hyprland 0.56 does not also
+-- apply the output transform to touch (see the packaged thor.lua).
+hl.device({ name = "top_touchscreen", output = "DSI-2", transform = 0 })
+hl.device({ name = "bottom_touchscreen", output = "DSI-1", transform = 0 })
 
 -- Floating windows on the Thor panels.
 -- Omarchy sizes its floating windows in fixed logical pixels and centres them on

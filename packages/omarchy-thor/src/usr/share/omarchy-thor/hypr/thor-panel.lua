@@ -12,9 +12,13 @@ hl.window_rule({
   match = { class = "org.omarchy.thor-panel" },
   float = true,
   border_size = 0,
+  monitor = "DSI-1",
+  size = {496, 432},
 })
 hl.window_rule({
   match = { class = "thor-panel" },
   float = true,
   border_size = 0,
+  monitor = "DSI-1",
+  size = {496, 432},
 })

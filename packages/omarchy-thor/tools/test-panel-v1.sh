@@ -89,6 +89,48 @@ assert s["ram_total"] == 8192000 * 1024, s["ram_total"]
 print("cpu_temp", s["cpu_temp"], "fan", s["fan"]["pwm_pct"], "brt", s["brightness_top"], s["brightness_bottom"])
 PY
 
+echo "=== layout + absolute sensor paths ==="
+layout=$(python3 "$SRC/usr/bin/thor-panel-ui" --dump-layout)
+python3 - "$layout" <<'PY' && ok "dump-layout is 496x432 on DSI-1" || bad "dump-layout"
+import json, sys
+s = json.loads(sys.argv[1])
+assert s["output"] == "DSI-1", s["output"]
+assert s["desktop_output"] == "DSI-2", s["desktop_output"]
+assert s["width"] == 496, s["width"]
+assert s["height"] == 432, s["height"]
+assert s["width"] > s["height"], "bottom panel is landscape after transform 3"
+assert s["shortcut_h"] < s["height"]
+assert s["meminfo"] == "/proc/meminfo", s["meminfo"]
+assert s["stat"] == "/proc/stat", s["stat"]
+assert s["dispatch_close"].startswith("hl.dsp.window.close")
+assert "maximized" in s["dispatch_maximize"]
+assert "m-1" in s["dispatch_ws_prev"] and "m+1" in s["dispatch_ws_next"]
+assert s["fallback_monitor"] is False
+PY
+
+# v1 bug: Path("proc","meminfo") was CWD-relative, so a $HOME launch showed "no /proc/meminfo".
+CWD=$(mktemp -d)
+ram=$(cd "$CWD" && python3 "$SRC/usr/bin/thor-panel-ui" --dump-stats)
+rmdir "$CWD"
+python3 - "$ram" <<'PY' && ok "dump-stats from other CWD still reads /proc/meminfo" || bad "CWD-relative sensor paths"
+import json, sys
+s = json.loads(sys.argv[1])
+assert s["ram_total"], s
+assert s["ram_total"] > 0
+PY
+
+python3 - "$SRC/usr/bin/thor-panel-ui" <<'PY' && ok "odd transform swaps 432x496 -> 496x432" || bad "transform swap"
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("thor_panel_ui", sys.argv[1])
+spec = importlib.util.spec_from_loader(loader.name, loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+assert m.logical_size_from_monitor({"width": 432, "height": 496, "transform": 3, "scale": 2.5}) == (496, 432)
+assert m.logical_size_from_monitor({"width": 1080, "height": 1240, "transform": 3, "scale": 2.5}) == (496, 432)
+assert m.logical_size_from_monitor({"width": 496, "height": 432, "transform": 3, "scale": 2.5}) == (496, 432)
+assert m._p("proc", "meminfo").as_posix() == "/proc/meminfo"
+PY
+
 echo "=== L1 / menu / guide ==="
 grep -q 'thor-panel toggle' "$SRC/usr/share/omarchy-thor/hypr/thor-l1.lua" && ok "L1+Y = panel" || bad "L1+Y"
 grep -q 'Home".*fullscreen' "$SRC/usr/share/omarchy-thor/hypr/thor-l1.lua" && ok "L1+Home = fullscreen" || bad "L1+Home"
@@ -103,6 +145,37 @@ grep -q 'setup.thor.panel' "$SRC/usr/share/omarchy-thor/menu.jsonc" && ok "shipp
 "$SRC/usr/bin/thor-button-guide" --l1-show | grep -q 'bottom control panel' && ok "L1 legend: panel" || bad "L1 legend panel"
 "$SRC/usr/bin/thor-button-guide" --l1-show | grep -q 'fullscreen' && ok "L1 legend: Home fullscreen" || bad "L1 legend Home"
 "$SRC/usr/bin/thor-button-guide" --text | grep -q 'bottom control panel' && ok "full guide: panel" || bad "full guide panel"
+
+echo "=== DSI-1 bind / dispatch / touch ==="
+grep -q 'find_panel_gdk_monitor' "$SRC/usr/bin/thor-panel-ui" && ok "GDK monitor lookup is DSI-1-only" || bad "no DSI-1 GDK lookup"
+if grep -n 'get_item(0)' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "panel still falls back to the first/focused GdkMonitor"
+else
+  ok "no first-monitor fallback"
+fi
+grep -q 'hl.dsp.window.close' "$SRC/usr/bin/thor-panel-ui" && ok "Close uses L1 hl.dsp.window.close" || bad "Close not on hl.dsp"
+grep -q 'hl.dsp.window.fullscreen' "$SRC/usr/bin/thor-panel-ui" && ok "Maximize uses hl.dsp.window.fullscreen" || bad "Maximize not on hl.dsp"
+grep -q 'hl.dsp.focus({ workspace' "$SRC/usr/bin/thor-panel-ui" && ok "WS buttons use hl.dsp.focus workspace" || bad "WS not on hl.dsp"
+grep -q 'thor-brightness' "$SRC/usr/bin/thor-panel-ui" && ok "brightness via thor-brightness" || bad "no thor-brightness"
+grep -q 'thor-ctl' "$SRC/usr/bin/thor-panel-ui" && ok "fan/profile via thor-ctl" || bad "no thor-ctl"
+grep -q '3d00000.gpu' "$SRC/usr/bin/thor-panel-ui" && ok "GPU uses thor-gpu devfreq path" || bad "no thor-gpu path"
+if grep -q 'kgsl-3d0' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "panel still guesses kgsl paths"
+else
+  ok "no guessed kgsl paths"
+fi
+grep -q 'g_lastBoundOutput' "$SRC/usr/src/omarchy-thor/thor-touch-cursor/main.cpp" && ok "touch plugin caches bound output" || bad "touch plugin has no bound-output cache"
+if grep -n 'focusState()->monitor' "$SRC/usr/src/omarchy-thor/thor-touch-cursor/main.cpp" | grep -v 'PMONITOR ? PMONITOR'; then
+  :
+fi
+grep -q 'transform = 0' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" && ok "thor.lua touch transform = 0" || bad "thor.lua still transform = 1"
+if grep -q 'transform = 1' "$SRC/usr/share/omarchy-thor/hypr/thor.lua"; then
+  bad "thor.lua still sets touch transform = 1"
+else
+  ok "no leftover touch transform = 1"
+fi
+grep -q 'monitor = "DSI-1"' "$SRC/usr/share/omarchy-thor/hypr/thor-panel.lua" && ok "fallback window rule pins DSI-1" || bad "no DSI-1 window rule"
+grep -q 'size = {496, 432}' "$SRC/usr/share/omarchy-thor/hypr/thor-panel.lua" && ok "fallback window size is 496x432" || bad "fallback size not 496x432"
 
 echo "=== v1 scope ==="
 grep -q 'charge.limit\|charge-limit\|volume' "$SRC/usr/bin/thor-panel-ui" && bad "panel UI mentions charge-limit/volume" || ok "no charge-limit/volume in panel UI"
