@@ -27,4 +27,6 @@ That path only exists with the replacement ROCKNIX-ABL, which we don't flash.
 
 First boot: you are logged in automatically as `omarchy` (placeholder password `omarchy`),
 and a terminal asks you to set a new password (the on-screen keyboard opens on the bottom
-screen). Then run `sudo thor-selftest`.
+screen). Then run `sudo thor-selftest`. The Audio section covers shipped UCM
+(Speaker / Headphones playback-only / internal Mic / DisplayPort); DP audio is
+skipped until DP video works. The 3.5 mm jack has no headset mic.

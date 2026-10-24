@@ -9,6 +9,129 @@ bad(){ printf '  [FAIL] %s\n' "$*"; }
 info(){ printf '         %s\n' "$*"; }
 have(){ command -v "$1" >/dev/null 2>&1; }
 
+# Audio / UCM: offline-safe file checks + on-device listen/record steps.
+# THOR_SELFTEST_ROOT prefixes /usr and /sys (package src or a fake sysroot).
+# THOR_SELFTEST_AUDIO_ONLY=1 runs only this section (used by tools/test-audio-ucm.sh).
+audio_selftest() {
+  local R=${THOR_SELFTEST_ROOT:-}
+  local UCM=$R/usr/share/alsa/ucm2
+  local FW=$R/usr/lib/firmware
+  local HiFi=$UCM/AYN/Thor/HiFi.conf
+  local Card=$UCM/AYN/Thor/AYN-Thor.conf
+  local hp sec d f cards rec dp_connected st c
+
+  hr "Audio (UCM: Speaker / Headphones / Mic / DisplayPort)"
+  info "ROCKNIX #2675-style profile (0005_Add-AYN-Thor.patch). 3.5 mm jack = playback only, not a headset mic."
+  info "DP audio follows DP video and is skipped until a DP sink is connected."
+
+  if [[ -f $HiFi && -f $Card ]]; then
+    ok "UCM AYN/Thor/{AYN-Thor,HiFi}.conf present"
+  else
+    bad "UCM AYN/Thor profile missing ($UCM/AYN/Thor)"
+  fi
+  for f in "$UCM/conf.d/sm8550/AYN-Thor.conf" "$UCM/conf.d/sm8550/ayn-AYNThor-.conf"; do
+    if [[ -L $f || -f $f ]]; then
+      ok "UCM card map ${f##*/}"
+    else
+      bad "UCM card map missing: $f"
+    fi
+  done
+  [[ -f $R/usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch ]] \
+    && ok "UCM provenance patch shipped (rocknix-0005_Add-AYN-Thor-ucm.patch)" \
+    || info "UCM provenance patch not at $R/usr/share/doc/thor-omarchy/"
+
+  if [[ -f $HiFi ]]; then
+    for d in Speaker Headphones Mic DisplayPort; do
+      grep -q "SectionDevice.\"$d\"" "$HiFi" && ok "UCM device $d" || bad "UCM HiFi.conf missing SectionDevice $d"
+    done
+    sec=$(awk '/SectionDevice\."Headphones"/{p=1} p{print} p && /^}$/{exit}' "$HiFi")
+    if grep -q 'PlaybackPCM' <<<"$sec" && ! grep -q 'CapturePCM\|CaptureChannels\|CapturePriority' <<<"$sec"; then
+      ok "Headphones is playback-only (no Capture*; 3.5 mm is not a headset mic)"
+    else
+      bad "Headphones UCM is not playback-only"
+    fi
+    if grep -q "SWR_MIC7" "$HiFi" && grep -q "DMIC3 Switch" "$HiFi"; then
+      ok "Mic route is WCD938x DMIC3 / SWR_MIC7"
+    else
+      bad "Mic route missing DMIC3/SWR_MIC7"
+    fi
+    grep -q 'JackControl "DP0 Jack"' "$HiFi" && ok "DisplayPort UCM uses DP0 Jack" || info "DisplayPort JackControl not found"
+    grep -q 'JackHWMute "Speaker"' "$HiFi" && ok "Headphones/DisplayPort JackHWMute Speaker" || info "JackHWMute Speaker not in HiFi.conf"
+  fi
+
+  for f in \
+    qcom/sm8550/ayn/thor/adsp.mbn \
+    qcom/sm8550/ayn/thor/adsp_dtb.mbn \
+    qcom/sm8550/ayn/cdsp.mbn \
+    qcom/sm8550/ayn/thor/aw883xx_acf.bin
+  do
+    if compgen -G "$FW/$f*" >/dev/null; then
+      ok "firmware $f present"
+    else
+      info "firmware $f not found (thor-extra-firmware; expected off-device)"
+    fi
+  done
+
+  if have aplay; then
+    cards=$(aplay -l 2>/dev/null | grep -E '^card' || true)
+    if [[ -n $cards ]]; then
+      sed 's/^/         /' <<<"$cards"
+      grep -qiE 'AYN-Thor|AYNThor|sm8550' <<<"$cards" \
+        && ok "ALSA playback card looks like AYN-Thor" \
+        || info "ALSA playback cards present (name above); expect AYN-Thor on device"
+    else
+      info "no ALSA playback cards (offline / chroot / ADSP not up)"
+    fi
+  else
+    info "aplay not installed (sudo pacman -S alsa-utils)"
+  fi
+  if have arecord; then
+    rec=$(arecord -l 2>/dev/null | grep -E '^card' || true)
+    if [[ -n $rec ]]; then
+      sed 's/^/         /' <<<"$rec"
+      ok "arecord lists capture device(s) (internal mic = UCM Mic / MultiMedia3)"
+    else
+      info "no ALSA capture cards (offline / chroot / ADSP not up)"
+    fi
+  fi
+  if have amixer && [[ -n ${cards:-} ]]; then
+    hp=$(amixer sget 'Headphone Jack' 2>/dev/null | grep -E '\[on\]|\[off\]' | head -1 || true)
+    [[ -n $hp ]] && info "Headphone Jack: $hp" || info "amixer has no Headphone Jack control (card up?)"
+  fi
+  if have systemctl; then
+    systemctl is-active --quiet pipewire 2>/dev/null && ok "pipewire active" \
+      || info "pipewire not active (expected off-device / chroot)"
+    systemctl is-active --quiet wireplumber 2>/dev/null && ok "wireplumber active" \
+      || info "wireplumber not active (expected off-device / chroot)"
+  fi
+
+  dp_connected=0
+  for c in "$R"/sys/class/drm/card*-DP-* "$R"/sys/class/drm/card*-HDMI-*; do
+    [[ -e $c/status ]] || continue
+    st=$(cat "$c/status" 2>/dev/null || true)
+    info "DP/HDMI connector ${c##*/}: $st"
+    [[ $st == connected ]] && dp_connected=1
+  done
+  if (( dp_connected )); then
+    info "DP video looks connected — try DisplayPort UCM playback (still hardware-unverified)"
+  else
+    info "DP audio: SKIP — no DP/HDMI connector connected (DP audio waits on DP video)"
+  fi
+
+  info "On-device verify (listen/record; not run automatically):"
+  info "  Speakers: speaker-test -c 2 -t wav -l 1   (or play any clip through PipeWire)"
+  info "  Jack:     plug 3.5 mm headphones; speakers should mute (JackHWMute); play as above — playback only, no jack mic"
+  info "  Mic:      arecord -d 3 -f S16_LE -r 48000 /tmp/thor-mic.wav && aplay /tmp/thor-mic.wav"
+  info "  DP audio: only after DP video works; alsaucm -c AYN-Thor set _verb HiFi _enadev DisplayPort, then speaker-test"
+  info "Bluetooth headset mic is a different path (fixes-19 rfcomm/bnep), not the 3.5 mm jack."
+}
+
+if [[ ${THOR_SELFTEST_AUDIO_ONLY:-} == 1 ]]; then
+  audio_selftest
+  echo
+  exit 0
+fi
+
 hr "System"
 info "kernel: $(uname -r)"
 info "model:  $(tr -d '\0' </proc/device-tree/model 2>/dev/null)"
@@ -114,8 +237,7 @@ have wvkbd-mobintl && ok "wvkbd-mobintl installed ($(pacman -Q wvkbd 2>/dev/null
 have thor-osk && ok "thor-osk present (toggle: thor-osk, SUPER+SHIFT+K, top-bar keyboard icon, app launcher)" || bad "thor-osk missing"
 [[ -f /usr/share/applications/thor-osk.desktop ]] && ok "launcher entry thor-osk.desktop" || bad "thor-osk.desktop missing"
 
-hr "Audio"
-have aplay && aplay -l 2>/dev/null | grep -E '^card' | sed 's/^/         /'
+audio_selftest
 
 hr "Battery"
 for p in /sys/class/power_supply/*; do [[ -e $p/type ]] && info "${p##*/}: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null)"; done

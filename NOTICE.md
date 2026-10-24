@@ -24,7 +24,7 @@ This file covers the **source repository**. The notice installed into the image 
 | `etc/udev/rules.d/90-thor-touchscreen.rules` | Thorch `90-thorch-touchscreen-calibration.rules` | GPL-2.0-or-later |
 | `etc/skel/.config/hypr/thor.lua` | ours; the values follow Thorch's display setup | GPL-2.0-or-later |
 | `etc/inputplumber/devices.d/02-ayn-thor-controller.yaml`, `etc/inputplumber/capability_maps.d/ayn_mcu.yaml` (copies in `usr/share/thor/inputplumber/`) | ROCKNIX @8b70f693 (one change: gpio-keys-ayn `phys_path`, see file header) | GPL-2.0 (ROCKNIX) |
-| `usr/share/alsa/ucm2/AYN/Thor/*`, `usr/share/alsa/ucm2/conf.d/sm8550/*` (symlinks), `usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch` | ROCKNIX `packages/audio/alsa-ucm-conf/patches/SM8550/0005_Add-AYN-Thor.patch` (the file is identical at tag 20261001 and at @8b70f693) | BSD-3-Clause (alsa-ucm-conf) |
+| `usr/share/alsa/ucm2/AYN/Thor/*`, `usr/share/alsa/ucm2/conf.d/sm8550/*` (symlinks), `usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch` | ROCKNIX `0005_Add-AYN-Thor.patch` / [#2675](https://github.com/ROCKNIX/distribution/issues/2675) (identical at tag 20261001 and @8b70f693). HiFi: Speaker, Headphones (playback only — not a 3.5 mm headset mic), Mic (DMIC3/SWR_MIC7), DisplayPort. Do not re-port. | BSD-3-Clause (alsa-ucm-conf) |
 | `scripts/patch-gpcal-savepath.py` | ours; it embeds a 5-line excerpt of GPcal `GPcal.py` to find and replace | ours GPL-2.0-or-later; the excerpt is GPcal's, MIT |
 
 **Our own `thor-*` files** (overlay; most are now shipped by the `omarchy-thor` package under `/usr/bin` and `/usr/lib/thor`, see `packages/omarchy-thor/`, including the UEFI tool `mkuki` and the mkinitcpio post hook `thor-uki`):

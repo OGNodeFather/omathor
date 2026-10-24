@@ -209,6 +209,46 @@ On the Thor, a blacklisted ADSP means no audio, no battery reporting and no DP a
 boot by `/usr/lib/tmpfiles.d/thor-adsp.conf` (`L+`, owned by omarchy-thor). So any write to it is discarded,
 and if it gets deleted or replaced, the next boot restores it.
 
+## Audio (UCM + firmware; no re-port)
+
+omathor already ships the ROCKNIX [#2675](https://github.com/ROCKNIX/distribution/issues/2675)
+Thor UCM (`0005_Add-AYN-Thor.patch`) and the SM8550 extra-firmware that card needs.
+**Do not re-port UCM.** The in-tree files are identical in the overlay and in
+`omarchy-thor`:
+
+* `/usr/share/alsa/ucm2/AYN/Thor/{AYN-Thor,HiFi}.conf` — HiFi verb
+* `/usr/share/alsa/ucm2/conf.d/sm8550/{AYN-Thor,ayn-AYNThor-}.conf` — card-name maps
+* Patch copy + BSD-3-Clause notice: `/usr/share/doc/thor-omarchy/rocknix-0005_Add-AYN-Thor-ucm.patch`,
+  `/usr/share/doc/thor-omarchy/NOTICE`
+* Firmware (package `thor-extra-firmware`, never committed): `qcom/sm8550/ayn/thor/{adsp,adsp_dtb}.mbn`,
+  `qcom/sm8550/ayn/cdsp.mbn`, `qcom/sm8550/ayn/thor/aw883xx_acf.bin` (Awinic speaker tuning).
+  Audio also needs ADSP running (see the blacklist guard above).
+
+HiFi devices, matching the ROCKNIX path:
+
+| Device | Role | Notes |
+|---|---|---|
+| Speaker | Playback `hw:CARD,0` | Internal AW88166 pair |
+| Headphones | Playback `hw:CARD,1` only | **3.5 mm jack is playback only.** No headset mic on the jack. `JackControl "Headphone Jack"` mutes Speaker. |
+| Mic | Capture `hw:CARD,2` | Internal mic: WCD938x DMIC3 through SWR_MIC7 (the route #2675 verified) |
+| DisplayPort | Playback via `DISPLAY_PORT_RX_0` | `JackControl "DP0 Jack"`. **DP audio waits on DP video.** Skip until a DP sink shows video. |
+
+Bluetooth headset mic is a different path (`BT_RFCOMM` / PipeWire HFP, fixes-19), not the 3.5 mm jack.
+
+`sudo thor-selftest` (Audio section) checks the UCM files and devices, that Headphones
+has no `Capture*`, the DMIC3/SWR_MIC7 mic route, ADSP-related firmware when installed,
+`aplay`/`arecord` if a card is up, and **skips DP audio** when no DP/HDMI connector is
+connected. It prints listen/record steps; it does not play or record by itself.
+
+On the device (after ADSP is running and PipeWire has the AYN-Thor card):
+
+1. **Speakers:** `speaker-test -c 2 -t wav -l 1` (or play any clip).
+2. **Jack:** plug 3.5 mm headphones; speakers should mute; play as above. Do not expect a jack mic.
+3. **Internal mic:** `arecord -d 3 -f S16_LE -r 48000 /tmp/thor-mic.wav && aplay /tmp/thor-mic.wav`.
+4. **DP audio:** only after DP video works. Then `alsaucm -c AYN-Thor set _verb HiFi _enadev DisplayPort` and `speaker-test`. If DP video is still unproven, skip with that reason.
+
+Offline: `packages/omarchy-thor/tools/test-audio-ucm.sh`.
+
 ## Sleep, lid and sticks (fixes-7)
 
 * **Sleep is off**, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so
