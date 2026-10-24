@@ -92,7 +92,22 @@ if [[ -n $k ]]; then
   else bad "msm never loaded a740_sqe.fw/gmu_gen70200.bin (GPU not initialised; one 'failed to load a740_sqe.fw' from the initramfs is expected)"; fi
   [[ -n $e ]] && sed 's/^/         log: /' <<<"$e"
 else info "kernel log not readable (run: sudo thor-selftest)"; fi
-have vulkaninfo && vulkaninfo --summary 2>/dev/null | grep -m2 -E 'deviceName|driverName' | sed 's/^ */         vulkan: /'
+# Renderer actually in use (fixes-23; eglinfo from mesa-utils, vulkaninfo from vulkan-tools).
+# GBM, then surfaceless (render node only): neither needs a compositor, so this works from
+# a tty/ssh, under sudo and unprivileged (eglinfo -B -p, mesa-demos src/egl/opengl/eglinfo.c).
+if have eglinfo; then
+  r=""
+  for p in gbm surfaceless; do
+    r=$(timeout 10 eglinfo -B -p "$p" 2>/dev/null | grep -m1 'profile renderer:' | sed 's/^.*renderer: //')
+    [[ -n $r ]] && break
+  done
+  if [[ -z $r ]]; then bad "eglinfo reported no OpenGL renderer (GBM/surfaceless)"
+  elif grep -qiE 'llvmpipe|softpipe|swrast' <<<"$r"; then bad "OpenGL renderer: $r (software rendering, GPU not used)"
+  else ok "OpenGL renderer: $r"; fi
+else info "eglinfo not installed (sudo pacman -S mesa-utils)"; fi
+if have vulkaninfo; then
+  timeout 10 vulkaninfo --summary 2>/dev/null | grep -m2 -E 'deviceName|driverName' | sed 's/^ */         vulkan: /'
+else info "vulkaninfo not installed (sudo pacman -S vulkan-tools)"; fi
 
 hr "On-screen keyboard (wvkbd + thor-osk)"
 have wvkbd-mobintl && ok "wvkbd-mobintl installed ($(pacman -Q wvkbd 2>/dev/null || echo 'not from pacman'))" || bad "wvkbd-mobintl not installed (touch-only typing unavailable)"

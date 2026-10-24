@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=14
+pkgrel=15
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -39,7 +39,9 @@ package_omarchy-thor() {
              'limine' 'limine-mkinitcpio-hook' 'limine-snapper-sync')
   optdepends=('inputplumber: controller remapping (Setup > AYN Thor > Controller)'
               'wvkbd: on-screen keyboard (thor-osk)'
-              'evtest: thor-start-gamepad-tester')
+              'evtest: thor-start-gamepad-tester'
+              'mesa-utils: OpenGL renderer line in thor-selftest (eglinfo)'
+              'vulkan-tools: Vulkan renderer line in thor-selftest (vulkaninfo)')
   backup=('etc/thor/hardware.conf'
           'etc/mkinitcpio.conf.d/zz-thor.conf'
           'etc/mkinitcpio.d/thor.preset')

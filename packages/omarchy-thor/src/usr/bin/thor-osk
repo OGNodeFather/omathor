@@ -12,10 +12,27 @@
 # "wvkbd" layer has mapped, then give focus back to the window that had it, so
 # the keys go to that window (e.g. the first-boot password prompt).
 # If DSI-1 is not present (bottom panel off/missing) it opens on the focused monitor.
+#
+# fixes-23 (look): one modest height in every case, 192 logical px = 44% of the bottom
+# panel's 432 (4 key rows of 48 px; the landscape layout has 4 rows, wvkbd
+# layout.mobintl.h keys_landscape). Before, typing on the top screen gave 380 of 432 px
+# (the keyboard filled nearly the whole bottom screen, keys ~95 px tall). THOR_OSK_HEIGHT
+# overrides, clamped to 120-216 (216 = half the bottom panel). wvkbd asks for an exclusive zone by
+# default (main.c:882, 792-793), which squeezed every window on the bottom screen into
+# the 52 px left; now the keyboard only reserves space when the window being typed into is
+# on the same screen (so the text stays visible above it), and otherwise floats over the
+# bottom screen (--non-exclusive, main.c:1058-1059). Colours follow the current Omarchy
+# theme (~/.local/state/omarchy/current/theme/colors.toml; wvkbd --bg/--fg/... take
+# rrggbb, main.c:817-834); without that file wvkbd keeps its own colours.
 set -u
 BOTTOM=${THOR_OSK_OUTPUT:-DSI-1}
+HEIGHT=${THOR_OSK_HEIGHT:-192}
+[[ $HEIGHT =~ ^[1-9][0-9]{0,3}$ ]] || HEIGHT=192
+(( HEIGHT > 216 )) && HEIGHT=216
+(( HEIGHT < 120 )) && HEIGHT=120
 BIN=wvkbd-mobintl
 me=$(id -u)
+THEME=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme/colors.toml
 
 running() { pgrep -u "$me" -x "$BIN" >/dev/null 2>&1; }
 
@@ -31,23 +48,44 @@ layer_mapped() {
   hyprctl layers -j 2>/dev/null | jq -e '[.. | objects | select(.namespace? == "wvkbd")] | length > 0' >/dev/null 2>&1
 }
 
+# colours.toml value of $1 as rrggbb (empty if missing or not #rrggbb)
+color() {
+  sed -n -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"#([0-9A-Fa-f]{6})\".*/\1/p" "$THEME" 2>/dev/null | head -n1
+}
+theme_args() {
+  [[ -r $THEME ]] || return 0
+  local bg fg sp acc tx
+  bg=$(color dark_background); fg=$(color lighter_background); sp=$(color selection)
+  acc=$(color accent); tx=$(color foreground)
+  [[ -n $bg ]] && printf '%s\n' --bg "$bg"
+  [[ -n $fg ]] && printf '%s\n' --fg "$fg"
+  [[ -n $sp ]] && printf '%s\n' --fg-sp "$sp"
+  [[ -n $acc ]] && printf '%s\n' --press "$acc" --press-sp "$acc"
+  [[ -n $tx ]] && printf '%s\n' --text "$tx" --text-sp "$tx"
+  return 0
+}
+
 show() {
   running && { pkill -USR2 -u "$me" -x "$BIN"; return 0; }   # SIGUSR2 = show (if started hidden)
-  local height=200 prev_win="" prev_mon="" target=""
+  local prev_win="" prev_mon="" target="" exclusive=1
+  local -a args
   if hypr; then
     prev_win=$(hyprctl activewindow -j 2>/dev/null | jq -r '.address // empty' 2>/dev/null)
     prev_mon=$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused == true) | .name' 2>/dev/null)
     if hyprctl monitors -j 2>/dev/null | jq -e --arg m "$BOTTOM" 'any(.[]; .name == $m)' >/dev/null 2>&1; then
       target=$BOTTOM
-      # The bottom panel is 496x432 logical (scale 2.5): when the window being typed
-      # into is on the top screen, let the keyboard use most of the bottom panel;
-      # when it is on the bottom panel itself, take only half so it stays visible.
-      if [[ $prev_mon == "$BOTTOM" ]]; then height=216; else height=380; fi
+      # The bottom panel is 496x432 logical (scale 2.5). Typing into a window on the
+      # top screen: float over the bottom screen, leave its windows alone. Typing on
+      # the bottom screen itself: reserve the space so the window shrinks above it.
+      [[ $prev_mon == "$BOTTOM" ]] || exclusive=0
     fi
     [[ -n $target && $target != "$prev_mon" ]] && focus_monitor "$target"
   fi
   # -H portrait / -L landscape height in logical px; the bottom panel is landscape after transform 3.
-  setsid -f "$BIN" -H "$height" -L "$height" >/dev/null 2>&1 </dev/null
+  args=(-H "$HEIGHT" -L "$HEIGHT")
+  (( exclusive )) || args+=(--non-exclusive)
+  mapfile -t -O "${#args[@]}" args < <(theme_args)
+  setsid -f "$BIN" "${args[@]}" >/dev/null 2>&1 </dev/null
   if hypr; then
     for _ in $(seq 1 40); do layer_mapped && break; sleep 0.05; done
     if [[ -n $prev_win ]]; then focus_window "$prev_win"
