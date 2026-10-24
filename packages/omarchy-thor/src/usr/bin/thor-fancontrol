@@ -17,6 +17,8 @@
 #    reading that needs the higher speed, so one-tick spikes no longer give 3 s blips;
 #    (c) starting from a stopped fan, a low duty is preceded by 1 s at full duty so the
 #    motor actually starts (THORCH_FAN_KICK_SECONDS, 0 = off).
+#  - omathor panel UX: SIGUSR1 forces apply_current_pwm immediately so thor-ctl
+#    fan-mode can drive pwm1 on tap instead of waiting for the next poll.
 # Temperature profiles and SM8550 sensor filtering are adapted from ROCKNIX
 # commit 524d0c9941452da4d29a635b31de11cb2bf82312.
 set -euo pipefail
@@ -25,7 +27,7 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   thor-fancontrol status
-  thor-fancontrol once
+  thor-fancontrol once|apply
   thor-fancontrol daemon
 EOF
 }
@@ -427,6 +429,9 @@ run_daemon() {
   trap 'exit 0' HUP INT QUIT ABRT TERM
 
   log "starting ${profile} fan profile"
+  # thor-ctl fan-mode writes /var/lib/thor-fan/mode then signals USR1 so a
+  # tap applies pwm1 now. Sleep is interrupted; the loop then waits again.
+  trap 'apply_current_pwm 1' USR1
   while true; do
     apply_current_pwm
     sleep "${poll_seconds}"
@@ -435,7 +440,7 @@ run_daemon() {
 
 case "${1:-status}" in
   status) print_status ;;
-  once) run_once ;;
+  once|apply) run_once ;;
   daemon) run_daemon ;;
   -h|--help)
     usage

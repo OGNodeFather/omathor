@@ -12,7 +12,8 @@
 # Changes (re-executes itself through `sudo -n`; /etc/sudoers.d/50-thor-ctl lets
 # wheel members run exactly these argument lists without a password):
 #   thor-ctl fan-profile quiet|moderate|aggressive    curve profile, back to automatic
-#   thor-ctl fan-mode auto | fan-mode manual 0-100    (no sudo needed: group thor)
+#   thor-ctl fan-mode auto | fan-mode manual 0-100    (group thor writes the mode
+#                                                      file; root applies pwm1 now)
 #   thor-ctl rgb-mode battery|static|off
 #   thor-ctl rgb-color R G B                           0-255 each; switches to static
 #   thor-ctl rgb-brightness 0-255
@@ -171,6 +172,18 @@ conf_set() { # KEY=VALUE...
 # reads at most one short line from it on every tick.
 fan_state_write() { printf '%s\n' "$1" >"$FAN_STATE"; }
 
+# pwm1 is root-only (90-thor-leds.rules). Writing the mode file alone left the
+# panel showing the requested % while pwm1 (and the top-bar thor-fan widget)
+# stayed at the last duty until the daemon's next poll — or never, if the
+# daemon was not running. Prefer USR1 on the running daemon (keeps last_speed
+# / kick state); otherwise apply once with no kick-start sleep.
+fan_apply_now() {
+  if systemctl is-active --quiet thor-fancontrol.service 2>/dev/null; then
+    systemctl kill -s USR1 --kill-who=main thor-fancontrol.service 2>/dev/null && return 0
+  fi
+  THORCH_FAN_KICK_SECONDS=0 /usr/bin/thor-fancontrol once || return 1
+}
+
 rgb_apply() {
   case $(get rgb-mode) in
     battery) systemctl restart thor-rgb-battery.service ;;
@@ -214,11 +227,27 @@ case $1 in
     [[ $2 == auto || $3 == auto ]] || (( $2 <= $3 )) || die "GPU min $2 is above max $3"
     as_root "$@" ;;
   fan-mode)
-    # The mode file is group-writable for group thor (tmpfiles), so this works
-    # without root for members; root via sudo otherwise.
+    # Mode file is group-writable for group thor (tmpfiles). pwm1 is not —
+    # apply as root so a tap changes the motor, not only the status text.
     v=auto; [[ $2 == manual ]] && v="manual $((10#$3))"
-    if [[ -w $FAN_STATE ]] || (( EUID == 0 )); then fan_state_write "$v"; echo "fan mode: $v"; exit 0; fi
-    as_root "$@" ;;
+    if (( EUID != 0 )); then
+      if [[ -w $FAN_STATE ]]; then fan_state_write "$v"; fi
+      if sudo -n -l "$SELF" "$@" >/dev/null 2>&1; then
+        exec sudo -n -N "$SELF" "$@"
+      fi
+      if [[ -w $FAN_STATE ]]; then
+        echo "fan mode: $v (PWM apply needs wheel; waiting for thor-fancontrol)"
+        exit 0
+      fi
+      die "not permitted: $* (needs group wheel, see /etc/sudoers.d/50-thor-ctl)"
+    fi
+    fan_state_write "$v"
+    if fan_apply_now; then
+      echo "fan mode: $v"
+    else
+      echo "fan mode: $v (PWM apply deferred to thor-fancontrol)"
+    fi
+    exit 0 ;;
   *) as_root "$@" ;;
 esac
 

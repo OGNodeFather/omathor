@@ -11,8 +11,8 @@
 #   thor-fan set N            manual N% (0-100). Ignored while the hottest sensor is
 #                             >= min(profile max temp, 85 C) - the curve then applies.
 #   thor-fan bar              one-line JSON for the Omarchy bar command module
-# Changes go through thor-ctl (members of group 'thor' write the mode file directly;
-# wheel members may change the profile without a password, /etc/sudoers.d/50-thor-ctl).
+# Changes go through thor-ctl (members of group 'thor' write the mode file;
+# wheel applies pwm1 immediately via thor-fancontrol, /etc/sudoers.d/50-thor-ctl).
 STATE=/var/lib/thor-fan/mode
 CONF=/etc/thor/hardware.conf
 fan() { local h; for h in /sys/class/hwmon/hwmon*; do [[ $(cat "$h/name" 2>/dev/null) == pwmfan ]] && { echo "$h"; return; }; done; }

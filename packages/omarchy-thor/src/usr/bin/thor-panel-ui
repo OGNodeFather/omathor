@@ -3,10 +3,11 @@
 """AYN Thor bottom-screen control panel UI (omarchy-thor).
 
 Started by `thor-panel show`. Exclusive layer on DSI-1 only (gtk4-layer-shell)
-with a dense stats dashboard and a shortcut row. Session-only: no "panel on"
-file under ~/.config. Sensors and writes go through the helpers already shipped
-for the Thor (thor-ctl / thor-fan / thor-brightness / thor-gpu / powerprofilesctl)
-or the same absolute sysfs/proc paths those helpers use.
+with a dense 2×4 dashboard (CPU|GPU, RAM|Battery, Wi-Fi|BT, Fan|LED) plus a
+thin power/brightness strip. Session-only: no "panel on" file under ~/.config.
+Refresh reads absolute sysfs/proc paths (no helper subprocesses per tick).
+Writes still go through thor-ctl / thor-brightness / thor-rgb / powerprofilesctl
+or Omarchy's own Wi-Fi/BT pickers.
 
   thor-panel-ui                run the panel (Wayland)
   thor-panel-ui --dump-stats   print JSON stats (no display; for tests)
@@ -34,11 +35,50 @@ SYSROOT = os.environ.get("THOR_PANEL_SYSROOT", "")
 # → logical 1240/2.5 x 1080/2.5 = 496x432. Unrotated 432x496 overflows onto DSI-2.
 DEFAULT_PANEL_W = 496
 DEFAULT_PANEL_H = 432
-SHORTCUT_H = 44
+SHORTCUT_H = 36
 OSK_BIN = "wvkbd-mobintl"
 TOAST_GAP = 2.5
 FAN_STEPS = ("auto", "25", "50", "75", "100")
 PPD_STEPS = ("power-saver", "balanced", "performance")
+LED_STEPS = ("battery", "static", "off")
+REFRESH_MS = 400
+SSID_TTL = 8.0
+# Same glyphs as Setup > AYN Thor (Nerd Font already used by Omarchy).
+ICONS = {
+    "cpu": "\uF4BC",
+    "gpu": "\U000F08AE",
+    "ram": "\U000F035B",
+    "bat": "\U000F0084",
+    "wifi": "\U000F05A9",
+    "bt": "\U000F00AF",
+    "fan": "\U000F0210",
+    "led": "\U000F0335",
+    "ppd": "\U000F0F85",
+    "brt": "\U000F00E0",
+}
+LED_PALETTE = (
+    ("Red", 255, 0, 0),
+    ("Orange", 255, 96, 0),
+    ("Yellow", 255, 200, 0),
+    ("Green", 0, 255, 0),
+    ("Cyan", 0, 255, 255),
+    ("Blue", 0, 128, 255),
+    ("Purple", 160, 0, 255),
+    ("Pink", 255, 0, 128),
+    ("White", 255, 255, 255),
+)
+# Same pickers as the Omarchy top bar (waybar on-click / Super+Ctrl+W/B, then
+# the native shell panels if those wrappers are not on PATH).
+WIFI_LAUNCHERS = (
+    ("omarchy-launch-wifi",),
+    ("omarchy", "menu", "summon", "network"),
+    ("omarchy-menu", "summon", "network"),
+)
+BT_LAUNCHERS = (
+    ("omarchy-launch-bluetooth",),
+    ("omarchy", "menu", "summon", "bluetooth"),
+    ("omarchy-menu", "summon", "bluetooth"),
+)
 # Same skip list as thor-fancontrol detect_temp_sensors.
 THERMAL_SKIP = ("pm8550-thermal", "pm8550b-thermal", "pm8550ve-thermal", "battery")
 # L1 layer (thor-l1.lua) — Hyprland 0.56 evaluates dispatch as Lua.
@@ -254,18 +294,75 @@ def ram_info() -> tuple[int | None, int | None]:
     return info.get("MemTotal"), info.get("MemAvailable")
 
 
-def battery_info() -> tuple[int | None, str]:
-    # Same walk as thor-selftest: /sys/class/power_supply/*/type,capacity,status
+def _conf_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in _read(_p("etc", "thor", "hardware.conf")).splitlines():
+        raw = line.strip()
+        if not raw or raw.startswith("#") or "=" not in raw:
+            continue
+        key, val = raw.split("=", 1)
+        val = val.strip().strip('"').strip("'")
+        out[key.strip()] = val
+    return out
+
+
+def _battery_dir() -> Path | None:
+    # Owner's Thor exports /sys/class/power_supply/battery (qcom_battmgr).
+    named = _p("sys", "class", "power_supply", "battery")
+    if named.is_dir() and _read(named / "type").lower() == "battery":
+        return named
     base = _p("sys", "class", "power_supply")
     if not base.is_dir():
-        return None, ""
+        return None
     for psy in sorted(base.iterdir()):
-        if _read(psy / "type").lower() != "battery":
-            continue
-        cap = _read_int(psy / "capacity")
-        status = _read(psy / "status")
-        return cap, status
-    return None, ""
+        if _read(psy / "type").lower() == "battery":
+            return psy
+    return None
+
+
+def battery_info() -> dict[str, object]:
+    # Verified on owner's Thor: power_now (µW), charge_counter (µAh),
+    # voltage_now (µV), time_to_empty_avg (s). charge_full / energy_* missing.
+    empty: dict[str, object] = {
+        "pct": None,
+        "status": "",
+        "watts": None,
+        "wh": None,
+        "eta_s": None,
+        "path": "",
+    }
+    psy = _battery_dir()
+    if psy is None:
+        return empty
+    cap = _read_int(psy / "capacity")
+    status = _read(psy / "status")
+    watts = None
+    power_now = _read_int(psy / "power_now")
+    voltage = _read_int(psy / "voltage_now")
+    if power_now is not None:
+        watts = abs(power_now) / 1_000_000.0
+    else:
+        current = _read_int(psy / "current_now")
+        if current is not None and voltage is not None:
+            watts = abs(current) * voltage / 1_000_000_000_000.0
+    wh = None
+    counter = _read_int(psy / "charge_counter")
+    if counter is not None and voltage is not None:
+        wh = abs(counter) * voltage / 1_000_000_000_000.0
+    st = status.lower()
+    eta_s = None
+    if st == "discharging":
+        eta_s = _read_int(psy / "time_to_empty_avg")
+    elif st == "charging":
+        eta_s = _read_int(psy / "time_to_full_avg")
+    return {
+        "pct": cap,
+        "status": status,
+        "watts": watts,
+        "wh": wh,
+        "eta_s": eta_s,
+        "path": str(psy),
+    }
 
 
 def _default_iface() -> str:
@@ -283,34 +380,53 @@ def _default_iface() -> str:
     return ""
 
 
+_ssid_cache: dict[str, object] = {"iface": "", "ssid": "", "t": 0.0}
+
+
+def _ssid_for(iface: str, wireless: bool) -> str:
+    if not wireless or SYSROOT or not iface:
+        return ""
+    now = time.monotonic()
+    if _ssid_cache["iface"] == iface and now - float(_ssid_cache["t"]) < SSID_TTL:
+        return str(_ssid_cache["ssid"])
+    ssid = ""
+    try:
+        out = subprocess.check_output(
+            ["iw", "dev", iface, "link"], text=True, timeout=0.4, stderr=subprocess.DEVNULL
+        )
+        m = re.search(r"SSID:\s+(.+)", out)
+        if m:
+            ssid = m.group(1).strip()
+    except (OSError, subprocess.SubprocessError):
+        ssid = str(_ssid_cache["ssid"]) if _ssid_cache["iface"] == iface else ""
+    _ssid_cache.update({"iface": iface, "ssid": ssid, "t": now})
+    return ssid
+
+
 def network_info() -> dict[str, str]:
     iface = _default_iface()
     if not iface:
-        return {"iface": "", "state": "down", "ssid": "", "label": "—"}
+        return {"iface": "", "state": "down", "ssid": "", "wireless": "", "label": "—"}
     state = _read(_p("sys", "class", "net", iface, "operstate")) or "unknown"
     wireless = _p("sys", "class", "net", iface, "wireless").is_dir() or _p(
         "sys", "class", "net", iface, "phy80211"
     ).is_dir()
-    ssid = ""
-    if wireless and not SYSROOT:
-        try:
-            out = subprocess.check_output(
-                ["iw", "dev", iface, "link"], text=True, timeout=1, stderr=subprocess.DEVNULL
-            )
-            m = re.search(r"SSID:\s+(.+)", out)
-            if m:
-                ssid = m.group(1).strip()
-        except (OSError, subprocess.SubprocessError):
-            ssid = ""
+    ssid = _ssid_for(iface, wireless)
     if state != "up":
-        label = f"{iface} {state}"
+        label = "off" if wireless else f"{iface} {state}"
     elif ssid:
         label = ssid
     elif wireless:
         label = f"{iface} up"
     else:
         label = iface
-    return {"iface": iface, "state": state, "ssid": ssid, "label": label}
+    return {
+        "iface": iface,
+        "state": state,
+        "ssid": ssid,
+        "wireless": "1" if wireless else "",
+        "label": label,
+    }
 
 
 def _pwmfan() -> Path | None:
@@ -325,14 +441,9 @@ def _pwmfan() -> Path | None:
 
 
 def fan_info() -> dict[str, object]:
-    mode_raw = ""
-    if not SYSROOT:
-        mode = _ctl_get("fan-mode")
-        speed = _ctl_get("fan-speed")
-        if mode in ("auto", "manual"):
-            mode_raw = f"manual {speed}" if mode == "manual" and speed else mode
-    if not mode_raw:
-        mode_raw = _read(_p("var", "lib", "thor-fan", "mode")) or "auto"
+    # Mode file + pwm1 only — same sources as thor-fan bar. Never spawn
+    # thor-ctl on the refresh tick (that made the panel feel a second late).
+    mode_raw = _read(_p("var", "lib", "thor-fan", "mode")) or "auto"
     if mode_raw.startswith("manual "):
         mode, speed = "manual", mode_raw.split()[-1]
     else:
@@ -349,14 +460,8 @@ def fan_info() -> dict[str, object]:
 
 
 def brightness_of(screen: str) -> int | None:
-    # Live: thor-brightness (same helper as L1+Vol and the brightness keys).
-    if not SYSROOT:
-        out = _helper(["thor-brightness", "--screen", screen])
-        if out is not None:
-            s = out.strip()
-            if re.fullmatch(r"[0-9]+", s):
-                return max(1, min(100, int(s)))
-    # Same sysfs nodes as thor-brightness / thor-ctl status.
+    # Same sysfs nodes as thor-brightness / thor-ctl status. Reads only —
+    # writes still go through thor-brightness.
     dev = "ae96000.dsi.0" if screen == "top" else "ae94000.dsi.0"
     base = _p("sys", "class", "backlight", dev)
     cur, mx = _read_int(base / "brightness"), _read_int(base / "max_brightness")
@@ -366,26 +471,59 @@ def brightness_of(screen: str) -> int | None:
 
 
 def power_profile() -> str:
-    if SYSROOT:
-        return _read(_p("etc", "thor", "hardware.conf"))
+    p = _conf_map().get("THOR_POWER_PROFILE", "")
+    return p if p in PPD_STEPS else p
+
+
+def rgb_info() -> dict[str, object]:
+    conf = _conf_map()
+    mode = conf.get("THORCH_RGB_MODE", "battery")
+    if mode not in LED_STEPS:
+        mode = "battery"
     try:
-        out = subprocess.check_output(["powerprofilesctl", "get"], text=True, timeout=1, stderr=subprocess.DEVNULL)
-        p = out.strip()
-        if p in PPD_STEPS:
-            return p
-    except (OSError, subprocess.SubprocessError):
-        pass
-    try:
-        out = subprocess.check_output(["thor-ctl", "get", "power-profile"], text=True, timeout=2, stderr=subprocess.DEVNULL)
-        return out.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+        r = max(0, min(255, int(conf.get("THORCH_RGB_STATIC_R", "0"))))
+        g = max(0, min(255, int(conf.get("THORCH_RGB_STATIC_G", "128"))))
+        b = max(0, min(255, int(conf.get("THORCH_RGB_STATIC_B", "255"))))
+        br = max(0, min(255, int(conf.get("THORCH_RGB_BRIGHTNESS", "255"))))
+    except ValueError:
+        r, g, b, br = 0, 128, 255, 255
+    return {"mode": mode, "r": r, "g": g, "b": b, "brightness": br}
+
+
+def bluetooth_info() -> dict[str, object]:
+    powered = None
+    rk = _p("sys", "class", "rfkill")
+    if rk.is_dir():
+        for d in sorted(rk.iterdir()):
+            if _read(d / "type") == "bluetooth":
+                powered = _read(d / "state") == "1"
+                break
+    names: list[str] = []
+    base = _p("sys", "class", "bluetooth")
+    present = base.is_dir() and any(base.iterdir())
+    if present:
+        for hci in sorted(base.iterdir()):
+            if not hci.is_dir():
+                continue
+            for child in sorted(hci.iterdir()):
+                if ":" not in child.name:
+                    continue
+                n = _read(child / "name")
+                if n:
+                    names.append(n)
+    if not present and powered is None:
+        return {"present": False, "powered": None, "name": "", "label": "—"}
+    if powered is False:
+        return {"present": present, "powered": False, "name": "", "label": "off"}
+    if names:
+        return {"present": True, "powered": True, "name": names[0], "label": names[0]}
+    return {"present": True, "powered": True if powered is not False else False, "name": "", "label": "on"}
 
 
 def collect_stats() -> dict[str, object]:
     total, avail = ram_info()
     used = (total - avail) if total and avail is not None else None
-    bat_pct, bat_st = battery_info()
+    bat = battery_info()
     return {
         "cpu_pct": cpu_percent(),
         "cpu_temp": _hottest_cpu(),
@@ -393,10 +531,16 @@ def collect_stats() -> dict[str, object]:
         "gpu_temp": _temp_matching(("gpu", "gpuss", "adreno")),
         "ram_total": total,
         "ram_used": used,
-        "battery_pct": bat_pct,
-        "battery_status": bat_st,
+        "battery_pct": bat["pct"],
+        "battery_status": bat["status"],
+        "battery_watts": bat["watts"],
+        "battery_wh": bat["wh"],
+        "battery_eta_s": bat["eta_s"],
+        "battery_path": bat["path"],
         "network": network_info(),
+        "bluetooth": bluetooth_info(),
         "fan": fan_info(),
+        "rgb": rgb_info(),
         "power_profile": power_profile(),
         "brightness_top": brightness_of("top"),
         "brightness_bottom": brightness_of("bottom"),
@@ -417,6 +561,25 @@ def fmt_bytes(n: int | None) -> str:
     if n >= 1 << 30:
         return f"{n / (1 << 30):.1f}G"
     return f"{n / (1 << 20):.0f}M"
+
+
+def fmt_eta(secs: int | None) -> str:
+    if secs is None or secs <= 0:
+        return ""
+    if secs < 60:
+        return "<1m"
+    hours, mins = divmod(secs // 60, 60)
+    if hours:
+        return f"{hours}h {mins:02d}m" if mins else f"{hours}h"
+    return f"{mins}m"
+
+
+def fmt_watts(v: float | None) -> str:
+    return "" if v is None else f"{v:.1f}W"
+
+
+def fmt_wh(v: float | None) -> str:
+    return "" if v is None else f"{v:.1f}Wh"
 
 
 # ---------------------------------------------------------------------------
@@ -569,6 +732,10 @@ def dump_layout() -> dict[str, object]:
         "dispatch_ws_prev": DSP_WS_PREV,
         "dispatch_ws_next": DSP_WS_NEXT,
         "fallback_monitor": False,
+        "tiles": ["cpu", "gpu", "ram", "bat", "wifi", "bt", "fan", "led"],
+        "battery_sysfs": "/sys/class/power_supply/battery",
+        "wifi_launchers": [list(x) for x in WIFI_LAUNCHERS],
+        "bt_launchers": [list(x) for x in BT_LAUNCHERS],
     }
 
 
@@ -586,16 +753,49 @@ def osk_running() -> bool:
         return False
 
 
-def cycle_fan() -> None:
+def _spawn(argv: list[str]) -> bool:
+    try:
+        subprocess.Popen(
+            argv,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def _which(name: str) -> bool:
+    from shutil import which
+
+    return which(name) is not None
+
+
+def open_omarchy_picker(kind: str) -> None:
+    """Open the same Wi-Fi / Bluetooth picker the top bar uses. No new NM UI."""
+    _dsp_focus_monitor(DESKTOP_OUTPUT)
+    cmds = WIFI_LAUNCHERS if kind == "wifi" else BT_LAUNCHERS
+    for argv in cmds:
+        if not _which(argv[0]):
+            continue
+        if _spawn(list(argv)):
+            return
+    toast("AYN Thor", f"Could not open the Omarchy {kind} picker.")
+
+
+def cycle_fan() -> bool:
     info = fan_info()
     cur = "auto" if info["mode"] == "auto" else str(info["speed"] or "auto")
     nxt = FAN_STEPS[(FAN_STEPS.index(cur) + 1) % len(FAN_STEPS)] if cur in FAN_STEPS else "auto"
     if nxt == "auto":
-        ok = _run(["thor-ctl", "fan-mode", "auto"])
+        ok = _run(["thor-ctl", "fan-mode", "auto"], timeout=6)
     else:
-        ok = _run(["thor-ctl", "fan-mode", "manual", nxt])
+        ok = _run(["thor-ctl", "fan-mode", "manual", nxt], timeout=6)
     if not ok:
         toast("AYN Thor", "Could not change fan (need group thor or wheel).")
+    return ok
 
 
 def cycle_ppd() -> None:
@@ -607,6 +807,41 @@ def cycle_ppd() -> None:
         return
     if not _run(["thor-ctl", "power-profile", nxt]):
         toast("AYN Thor", "Could not change the power profile.")
+
+
+def cycle_led() -> bool:
+    cur = str(rgb_info()["mode"])
+    nxt = LED_STEPS[(LED_STEPS.index(cur) + 1) % len(LED_STEPS)] if cur in LED_STEPS else "battery"
+    ok = _run(["thor-ctl", "rgb-mode", nxt], timeout=6)
+    if not ok:
+        # thor-rgb is the same backend the menu uses when sudo is unavailable
+        # for a mode change; still persist-less but the sticks change.
+        fallback = {
+            "off": ["thor-rgb", "off"],
+            "battery": ["thor-rgb", "battery"],
+            "static": ["thor-rgb", "apply-config"],
+        }[nxt]
+        ok = _run(fallback, timeout=4)
+    if not ok:
+        toast("AYN Thor", "Could not change stick lights (need group wheel).")
+    return ok
+
+
+def apply_led_color(r: int, g: int, b: int) -> bool:
+    ok = _run(["thor-ctl", "rgb-color", str(r), str(g), str(b)], timeout=6)
+    if not ok:
+        ok = _run(["thor-rgb", "set", str(r), str(g), str(b)], timeout=4)
+    if not ok:
+        toast("AYN Thor", "Could not set stick colour.")
+    return ok
+
+
+def apply_led_brightness(value: int) -> bool:
+    value = max(0, min(255, int(value)))
+    ok = _run(["thor-ctl", "rgb-brightness", str(value)], timeout=6)
+    if not ok:
+        toast("AYN Thor", "Could not set stick brightness.")
+    return ok
 
 
 def bump_brightness(screen: str, delta: int) -> None:
@@ -714,10 +949,14 @@ class WindowGuard:
 # GTK UI
 # ---------------------------------------------------------------------------
 
-def _css(theme: dict[str, str]) -> str:
+def _css(theme: dict[str, str], led_hex: str = "#0080ff") -> str:
     fg, bg = theme["foreground"], theme["background"]
     dark, light = theme["dark_background"], theme["lighter_background"]
     sel, acc = theme["selection"], theme["accent"]
+    swatches = "\n".join(
+        f"    .swatch-{name.lower()} {{ background-color: rgb({r},{g},{b}); }}"
+        for name, r, g, b in LED_PALETTE
+    )
     return f"""
     window, .panel {{
       background-color: {dark};
@@ -725,7 +964,7 @@ def _css(theme: dict[str, str]) -> str:
     }}
     .shortcut {{
       background-color: {bg};
-      padding: 2px;
+      padding: 1px 2px;
       min-height: {SHORTCUT_H - 6}px;
     }}
     .shortcut button {{
@@ -733,13 +972,14 @@ def _css(theme: dict[str, str]) -> str:
       background-color: {light};
       color: {fg};
       border: none;
-      border-radius: 6px;
-      padding: 4px 2px;
+      border-radius: 5px;
+      padding: 2px 2px;
       font-weight: 600;
-      font-size: 12px;
-      min-height: 32px;
+      font-size: 11px;
+      min-height: 28px;
     }}
-    .shortcut button:hover, .shortcut button:active, .tile-btn:hover, .tile-btn:active {{
+    .shortcut button:hover, .shortcut button:active,
+    .tile-btn:hover, .tile-btn:active, .strip-btn:hover, .strip-btn:active {{
       background-color: {sel};
     }}
     .tile, .tile-btn {{
@@ -747,32 +987,70 @@ def _css(theme: dict[str, str]) -> str:
       background-color: {light};
       color: {fg};
       border: none;
-      border-radius: 6px;
-      padding: 4px 6px;
-      margin: 2px;
+      border-radius: 5px;
+      padding: 2px 5px;
+      margin: 1px;
+    }}
+    .icon {{
+      font-size: 12px;
+      color: {acc};
+      min-width: 16px;
     }}
     .title {{
-      font-size: 10px;
+      font-size: 9px;
+      letter-spacing: 0.3px;
       opacity: 0.72;
     }}
     .value {{
-      font-size: 15px;
+      font-size: 13px;
       font-weight: 700;
     }}
     .sub {{
-      font-size: 10px;
+      font-size: 9px;
       color: {acc};
     }}
-    .bright-row button {{
+    .strip {{
+      background-color: {bg};
+      padding: 2px 3px 3px 3px;
+    }}
+    .strip-btn, .bright-row button {{
       background-image: none;
-      background-color: {sel};
+      background-color: {light};
       color: {fg};
       border: none;
-      border-radius: 6px;
-      min-width: 28px;
-      min-height: 26px;
+      border-radius: 5px;
+      min-width: 26px;
+      min-height: 24px;
+      font-weight: 700;
+      font-size: 11px;
+    }}
+    .led-swatch {{
+      background-image: none;
+      background-color: {led_hex};
+      min-width: 14px;
+      min-height: 14px;
+      padding: 0;
+      border-radius: 7px;
+      border: 1px solid {sel};
+    }}
+    .sheet {{
+      background-color: {dark};
+      color: {fg};
+      padding: 6px 8px;
+    }}
+    .sheet-title {{
+      font-size: 12px;
       font-weight: 700;
     }}
+    .swatch-btn {{
+      background-image: none;
+      border: 1px solid {sel};
+      border-radius: 14px;
+      min-width: 28px;
+      min-height: 28px;
+      padding: 0;
+    }}
+    {swatches}
     """
 
 
@@ -826,8 +1104,10 @@ def build_ui(app) -> None:
         layer = None
 
     theme = load_theme()
+    current_theme = theme
     guard = WindowGuard()
     theme_mtime = theme_path().stat().st_mtime if theme_path().is_file() else 0.0
+    last_led_hex = ""
     panel_w, panel_h = panel_logical_size()
     geom = panel_hypr_geom()
 
@@ -887,7 +1167,9 @@ def build_ui(app) -> None:
     def apply_osk_layout(active: bool) -> None:
         nonlocal osk
         osk = active
-        stats.set_visible(not active)
+        body.set_visible(not active)
+        if active:
+            sheet.set_visible(False)
         height = SHORTCUT_H if active else panel_h
         win.set_default_size(panel_w, height)
         win.set_size_request(panel_w, height)
@@ -896,14 +1178,21 @@ def build_ui(app) -> None:
         layer.set_anchor(win, layer.Edge.BOTTOM, False)
         layer.set_exclusive_zone(win, height)
 
+    overlay = Gtk.Overlay()
+    win.set_child(overlay)
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-    win.set_child(root)
+    overlay.set_child(root)
 
-    shortcuts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, homogeneous=True)
+    shortcuts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3, homogeneous=True)
     shortcuts.add_css_class("shortcut")
     shortcuts.set_valign(Gtk.Align.START)
     shortcuts.set_size_request(-1, SHORTCUT_H)
     root.append(shortcuts)
+
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    body.set_hexpand(True)
+    body.set_vexpand(True)
+    root.append(body)
 
     def last_win() -> str:
         if guard.last_addr:
@@ -946,9 +1235,14 @@ def build_ui(app) -> None:
     stats.set_row_homogeneous(True)
     stats.set_hexpand(True)
     stats.set_vexpand(True)
-    root.append(stats)
+    stats.set_column_spacing(0)
+    stats.set_row_spacing(0)
+    body.append(stats)
 
-    labels: dict[str, Gtk.Label] = {}
+    labels: dict[str, Gtk.Widget] = {}
+    held: dict[str, bool] = {}
+    theme_ticks = 0
+    led_hex = "#0080ff"
 
     def _label(text: str, css_cls: str) -> Gtk.Label:
         lab = Gtk.Label(label=text, xalign=0)
@@ -957,72 +1251,217 @@ def build_ui(app) -> None:
         lab.set_hexpand(True)
         return lab
 
-    def add_ro_tile(col: int, row: int, key: str, title: str) -> None:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        box.add_css_class("tile")
+    def _caption(icon: str, title: str) -> Gtk.Box:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        ic = Gtk.Label(label=icon)
+        ic.add_css_class("icon")
         t = _label(title, "title")
+        row.append(ic)
+        row.append(t)
+        return row
+
+    def _run_bg(fn, *args) -> None:
+        def work() -> None:
+            fn(*args)
+            GLib.idle_add(refresh)
+
+        threading.Thread(target=work, name="thor-panel-cmd", daemon=True).start()
+
+    def add_tile(
+        col: int,
+        row: int,
+        key: str,
+        title: str,
+        icon: str,
+        on_tap=None,
+        on_long=None,
+        swatch: bool = False,
+    ) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.add_css_class("tile-btn" if on_tap else "tile")
+        cap = _caption(icon, title)
+        if swatch:
+            sw = Gtk.Button()
+            sw.add_css_class("led-swatch")
+            sw.set_valign(Gtk.Align.CENTER)
+            sw.set_tooltip_text("Colour and brightness")
+            sw.connect("clicked", lambda _b, k=key: (held.__setitem__(k, True), show_led_sheet()))
+            cap.append(sw)
+            labels[f"{key}_swatch"] = sw
         v = _label("—", "value")
         s = _label("", "sub")
-        box.append(t)
+        box.append(cap)
         box.append(v)
         box.append(s)
+        if on_tap is not None:
+            click = Gtk.GestureClick()
+            click.set_button(1)
+
+            def tapped(_g, *_a, k=key, cb=on_tap) -> None:
+                if held.get(k):
+                    held[k] = False
+                    return
+                _run_bg(cb)
+
+            click.connect("released", tapped)
+            box.add_controller(click)
+        if on_long is not None:
+            lp = Gtk.GestureLongPress()
+            lp.set_delay_factor(1.15)
+
+            def longed(_g, *_a, k=key, cb=on_long) -> None:
+                held[k] = True
+                cb()
+
+            lp.connect("pressed", longed)
+            box.add_controller(lp)
         stats.attach(box, col, row, 1, 1)
         labels[key] = v
         labels[f"{key}_sub"] = s
 
-    def add_btn_tile(col: int, row: int, key: str, title: str, cb) -> None:
-        btn = Gtk.Button()
-        btn.add_css_class("tile-btn")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        t = _label(title, "title")
-        v = _label("—", "value")
-        s = _label("tap to change", "sub")
-        box.append(t)
-        box.append(v)
-        box.append(s)
-        btn.set_child(box)
-        btn.connect("clicked", lambda _b: (cb(), refresh()))
-        stats.attach(btn, col, row, 1, 1)
-        labels[key] = v
-        labels[f"{key}_sub"] = s
+    add_tile(0, 0, "cpu", "CPU", ICONS["cpu"])
+    add_tile(1, 0, "gpu", "GPU", ICONS["gpu"])
+    add_tile(0, 1, "ram", "RAM", ICONS["ram"])
+    add_tile(1, 1, "bat", "Battery", ICONS["bat"])
+    add_tile(0, 2, "wifi", "Wi-Fi", ICONS["wifi"], on_tap=lambda: open_omarchy_picker("wifi"))
+    add_tile(1, 2, "bt", "BT", ICONS["bt"], on_tap=lambda: open_omarchy_picker("bt"))
+    add_tile(0, 3, "fan", "Fan", ICONS["fan"], on_tap=cycle_fan)
+    add_tile(
+        1, 3, "led", "LED", ICONS["led"],
+        on_tap=cycle_led, on_long=lambda: show_led_sheet(), swatch=True,
+    )
 
-    add_ro_tile(0, 0, "cpu", "CPU")
-    add_ro_tile(1, 0, "gpu", "GPU")
-    add_ro_tile(0, 1, "ram", "RAM")
-    add_ro_tile(1, 1, "bat", "Battery")
-    add_ro_tile(0, 2, "net", "Network")
-    add_btn_tile(1, 2, "fan", "Fan", cycle_fan)
-    add_btn_tile(0, 3, "ppd", "Power profile", cycle_ppd)
+    strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    strip.add_css_class("strip")
+    strip.set_hexpand(True)
+    body.append(strip)
 
-    bright = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    bright.add_css_class("tile")
-    bt = _label("Brightness", "title")
-    bright.append(bt)
+    ppd_btn = Gtk.Button()
+    ppd_btn.add_css_class("strip-btn")
+    ppd_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    ppd_box.append(_caption(ICONS["ppd"], "Power"))
+    ppd_val = _label("—", "value")
+    ppd_box.append(ppd_val)
+    ppd_btn.set_child(ppd_box)
+    ppd_btn.connect("clicked", lambda _b: _run_bg(cycle_ppd))
+    ppd_btn.set_hexpand(True)
+    strip.append(ppd_btn)
+    labels["ppd"] = ppd_val
+
+    brt_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    brt_wrap.set_hexpand(True)
+    brt_wrap.append(_caption(ICONS["brt"], "Brightness"))
     for screen, key in (("top", "brt_top"), ("bottom", "brt_bot")):
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.add_css_class("bright-row")
-        name = _label(("Top" if screen == "top" else "Bottom"), "sub")
-        name.set_hexpand(True)
+        name = _label("Top" if screen == "top" else "Bot", "sub")
+        name.set_size_request(28, -1)
         val = Gtk.Label(label="—")
         val.add_css_class("value")
         minus = Gtk.Button(label="−")
         plus = Gtk.Button(label="+")
-        minus.connect("clicked", lambda _b, sc=screen: (bump_brightness(sc, -10), refresh()))
-        plus.connect("clicked", lambda _b, sc=screen: (bump_brightness(sc, 10), refresh()))
+        minus.connect("clicked", lambda _b, sc=screen: _run_bg(bump_brightness, sc, -10))
+        plus.connect("clicked", lambda _b, sc=screen: _run_bg(bump_brightness, sc, 10))
         row.append(name)
         row.append(minus)
         row.append(val)
         row.append(plus)
-        bright.append(row)
+        brt_wrap.append(row)
         labels[key] = val
-    stats.attach(bright, 1, 3, 1, 1)
+    strip.append(brt_wrap)
+
+    sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    sheet.add_css_class("sheet")
+    sheet.set_halign(Gtk.Align.FILL)
+    sheet.set_valign(Gtk.Align.FILL)
+    sheet.set_hexpand(True)
+    sheet.set_vexpand(True)
+    sheet.set_visible(False)
+    overlay.add_overlay(sheet)
+
+    sheet_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    sheet_title = Gtk.Label(label="Ambient LED", xalign=0)
+    sheet_title.add_css_class("sheet-title")
+    sheet_title.set_hexpand(True)
+    sheet_close = Gtk.Button(label="Done")
+    sheet_close.add_css_class("strip-btn")
+    sheet_close.connect("clicked", lambda _b: sheet.set_visible(False))
+    sheet_head.append(sheet_title)
+    sheet_head.append(sheet_close)
+    sheet.append(sheet_head)
+    sheet.append(_label("Static colour + brightness", "sub"))
+
+    pal = Gtk.Grid()
+    pal.set_column_homogeneous(True)
+    pal.set_row_homogeneous(True)
+    pal.set_column_spacing(4)
+    pal.set_row_spacing(4)
+    for i, (name, r, g, b) in enumerate(LED_PALETTE):
+        sb = Gtk.Button()
+        sb.add_css_class("swatch-btn")
+        sb.add_css_class(f"swatch-{name.lower()}")
+        sb.set_tooltip_text(name)
+        sb.connect("clicked", lambda _b, rr=r, gg=g, bb=b: _run_bg(apply_led_color, rr, gg, bb))
+        pal.attach(sb, i % 5, i // 5, 1, 1)
+    sheet.append(pal)
+
+    br_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    br_lab = _label("Brightness", "title")
+    br_lab.set_size_request(72, -1)
+    br_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 255, 1)
+    br_scale.set_hexpand(True)
+    br_scale.set_draw_value(True)
+    br_scale.set_value_pos(Gtk.PositionType.RIGHT)
+    br_pending = {"id": 0}
+
+    def on_br(_s) -> None:
+        val = int(br_scale.get_value())
+
+        def later() -> bool:
+            br_pending["id"] = 0
+            _run_bg(apply_led_brightness, val)
+            return False
+
+        if br_pending["id"]:
+            GLib.source_remove(br_pending["id"])
+        br_pending["id"] = GLib.timeout_add(180, later)
+
+    br_scale.connect("value-changed", on_br)
+    br_row.append(br_lab)
+    br_row.append(br_scale)
+    sheet.append(br_row)
+    labels["led_scale"] = br_scale
+
+    def show_led_sheet() -> None:
+        info = rgb_info()
+        br_scale.handler_block_by_func(on_br)
+        br_scale.set_value(int(info["brightness"]))
+        br_scale.handler_unblock_by_func(on_br)
+        sheet.set_visible(True)
 
     def set_pair(key: str, value: str, sub: str) -> None:
         labels[key].set_text(value)
         labels[f"{key}_sub"].set_text(sub)
 
+    def _battery_lines(st: dict[str, object]) -> tuple[str, str]:
+        pct = st["battery_pct"]
+        if pct is None:
+            return "—", "no battery sysfs"
+        parts = [f"{int(pct)}%"]
+        w = fmt_watts(st["battery_watts"] if isinstance(st["battery_watts"], (int, float)) else None)
+        wh = fmt_wh(st["battery_wh"] if isinstance(st["battery_wh"], (int, float)) else None)
+        eta = fmt_eta(st["battery_eta_s"] if isinstance(st["battery_eta_s"], int) else None)
+        if w:
+            parts.append(w)
+        if wh:
+            parts.append(wh)
+        if eta:
+            parts.append(eta)
+        bst = str(st["battery_status"] or "").lower()
+        return " · ".join(parts), bst
+
     def refresh(_=None) -> bool:
-        nonlocal theme_mtime
+        nonlocal theme_mtime, theme_ticks, led_hex, current_theme, last_led_hex
         st = collect_stats()
         set_pair("cpu", f"{fmt_pct(st['cpu_pct'])}  {fmt_temp(st['cpu_temp'])}", "load + hottest CPU")
         gpu_sub = "load + GPU zone"
@@ -1033,44 +1472,52 @@ def build_ui(app) -> None:
             set_pair("ram", f"{fmt_bytes(st['ram_used'])} / {fmt_bytes(st['ram_total'])}", "used / total")
         else:
             set_pair("ram", "—", "no /proc/meminfo")
-        bat = st["battery_pct"]
-        bst = (st["battery_status"] or "").lower()
-        if bat is None:
-            set_pair("bat", "—", "no battery sysfs")
-        else:
-            extra = bst if bst else ""
-            set_pair("bat", f"{int(bat)}%", extra)
+        set_pair("bat", *_battery_lines(st))
         net = st["network"]
-        set_pair("net", net["label"] or "—", net.get("iface") or "no interface")
+        set_pair("wifi", net["label"] or "—", net.get("iface") or "no interface")
+        bt = st["bluetooth"]
+        set_pair("bt", str(bt.get("label") or "—"), "tap for picker")
         fan = st["fan"]
-        if not fan["present"] and fan["pwm_pct"] is None:
-            mode = fan["mode"]
-            if mode == "manual":
-                set_pair("fan", f"{fan['speed']}%", "manual · tap to cycle")
-            else:
-                set_pair("fan", "auto", "auto · tap to cycle")
+        pwm = fan["pwm_pct"]
+        if fan["mode"] == "manual":
+            req = str(fan["speed"] or "")
+            value = f"{pwm}%" if pwm is not None else (f"{req}%" if req else "—")
+            extra = f"manual {req}%" if req else "manual"
+            if pwm is not None and req.isdigit() and abs(int(pwm) - int(req)) > 8:
+                extra += " · applying"
+            set_pair("fan", value, f"{extra} · tap to cycle")
         else:
-            if fan["mode"] == "manual":
-                set_pair("fan", f"{fan['speed']}%", "manual · tap to cycle")
-            else:
-                pct = fan["pwm_pct"]
-                set_pair("fan", f"{pct}%" if pct is not None else "auto", "auto · tap to cycle")
-        ppd = st["power_profile"] or "—"
-        set_pair("ppd", ppd, "tap to cycle")
+            set_pair("fan", f"{pwm}%" if pwm is not None else "auto", "auto · tap to cycle")
+        rgb = st["rgb"]
+        mode = str(rgb["mode"])
+        set_pair("led", mode, "tap cycle · hold colour")
+        scale = max(0.15, int(rgb["brightness"]) / 255.0) if mode != "off" else 0.12
+        if mode == "off":
+            r, g, b = 34, 34, 34
+        elif mode == "battery":
+            r, g, b = 0, 153, 0
+        else:
+            r, g, b = int(rgb["r"]), int(rgb["g"]), int(rgb["b"])
+        led_hex = f"#{int(r * scale):02x}{int(g * scale):02x}{int(b * scale):02x}"
+        labels["ppd"].set_text(str(st["power_profile"] or "—"))
         for key, val in (("brt_top", st["brightness_top"]), ("brt_bot", st["brightness_bottom"])):
             labels[key].set_text("—" if val is None else f"{int(val)}%")
         now_osk = osk_running()
         if now_osk != osk:
             apply_osk_layout(now_osk)
-        p = theme_path()
-        try:
-            mt = p.stat().st_mtime
-        except OSError:
-            mt = theme_mtime
-        if mt != theme_mtime:
-            theme_mtime = mt
-            css.load_from_data(_css(load_theme()).encode())
-        guard.track_active()
+        theme_ticks += 1
+        if theme_ticks % 8 == 1:
+            try:
+                mt = theme_path().stat().st_mtime
+            except OSError:
+                mt = theme_mtime
+            if mt != theme_mtime:
+                theme_mtime = mt
+                current_theme = load_theme()
+                last_led_hex = ""
+        if led_hex != last_led_hex:
+            last_led_hex = led_hex
+            css.load_from_data(_css(current_theme, led_hex).encode())
         return True
 
     def on_map(_w) -> None:
@@ -1096,7 +1543,7 @@ def build_ui(app) -> None:
         signal.signal(sig, lambda *_: GLib.idle_add(cleanup))
 
     threading.Thread(target=guard.listen, name="thor-panel-hypr", daemon=True).start()
-    GLib.timeout_add(1000, refresh)
+    GLib.timeout_add(REFRESH_MS, refresh)
     GLib.timeout_add(400, lambda: (apply_osk_layout(osk_running()) if osk_running() != osk else None, True)[1])
     GLib.timeout_add(1500, lambda: (guard.sweep(), True)[1])
     GLib.timeout_add(250, lambda: (bind_output() if not bound else True, True)[1])

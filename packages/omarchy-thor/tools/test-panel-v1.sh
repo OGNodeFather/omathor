@@ -32,12 +32,15 @@ python3 - "$stats" <<'PY' && ok "dump-stats JSON has expected keys" || bad "dump
 import json, sys
 s = json.loads(sys.argv[1])
 need = {"cpu_pct","cpu_temp","gpu_pct","gpu_temp","ram_total","ram_used",
-        "battery_pct","battery_status","network","fan","power_profile",
+        "battery_pct","battery_status","battery_watts","battery_wh","battery_eta_s",
+        "network","bluetooth","fan","rgb","power_profile",
         "brightness_top","brightness_bottom"}
 miss = sorted(need - set(s))
 if miss:
     print("missing", miss, file=sys.stderr); sys.exit(1)
 if not isinstance(s["network"], dict) or not isinstance(s["fan"], dict):
+    sys.exit(1)
+if not isinstance(s["bluetooth"], dict) or not isinstance(s["rgb"], dict):
     sys.exit(1)
 PY
 
@@ -50,7 +53,9 @@ mkdir -p "$FAKE/proc/net" "$FAKE/sys/class/thermal/thermal_zone0" \
   "$FAKE/sys/class/backlight/ae96000.dsi.0" \
   "$FAKE/sys/class/backlight/ae94000.dsi.0" \
   "$FAKE/sys/class/net/wlan0" \
-  "$FAKE/var/lib/thor-fan"
+  "$FAKE/sys/class/rfkill/rfkill0" \
+  "$FAKE/var/lib/thor-fan" \
+  "$FAKE/etc/thor"
 printf 'cpu  100 0 100 800 0 0 0 0 0 0\n' >"$FAKE/proc/stat"
 printf 'MemTotal:        8192000 kB\nMemAvailable:    4096000 kB\n' >"$FAKE/proc/meminfo"
 printf 'wlan0 00000000 00000000 0003 0 0 0 0 0 0 0\n' >"$FAKE/proc/net/route"
@@ -61,6 +66,14 @@ echo 47000 >"$FAKE/sys/class/thermal/thermal_zone1/temp"
 echo Battery >"$FAKE/sys/class/power_supply/BAT0/type"
 echo 87 >"$FAKE/sys/class/power_supply/BAT0/capacity"
 echo Charging >"$FAKE/sys/class/power_supply/BAT0/status"
+echo 3500000 >"$FAKE/sys/class/power_supply/BAT0/power_now"
+echo 4000000 >"$FAKE/sys/class/power_supply/BAT0/voltage_now"
+echo 2000000 >"$FAKE/sys/class/power_supply/BAT0/charge_counter"
+echo bluetooth >"$FAKE/sys/class/rfkill/rfkill0/type"
+echo 1 >"$FAKE/sys/class/rfkill/rfkill0/state"
+printf '%s\n' 'THOR_POWER_PROFILE=balanced' 'THORCH_RGB_MODE=static' \
+  'THORCH_RGB_STATIC_R=255' 'THORCH_RGB_STATIC_G=0' 'THORCH_RGB_STATIC_B=0' \
+  'THORCH_RGB_BRIGHTNESS=128' >"$FAKE/etc/thor/hardware.conf"
 echo pwmfan >"$FAKE/sys/class/hwmon/hwmon0/name"
 echo 128 >"$FAKE/sys/class/hwmon/hwmon0/pwm1"
 echo 80 >"$FAKE/sys/class/backlight/ae96000.dsi.0/brightness"
@@ -80,14 +93,96 @@ assert s["cpu_temp"] == 52, s["cpu_temp"]
 assert s["gpu_temp"] == 47, s["gpu_temp"]
 assert s["battery_pct"] == 87, s["battery_pct"]
 assert s["battery_status"] == "Charging", s["battery_status"]
+assert abs(s["battery_watts"] - 3.5) < 0.01, s["battery_watts"]
+assert abs(s["battery_wh"] - 8.0) < 0.01, s["battery_wh"]
+assert s["battery_eta_s"] is None, s["battery_eta_s"]  # charging, no time_to_full_avg
 assert s["fan"]["present"] is True
 assert s["fan"]["pwm_pct"] == 50, s["fan"]
 assert s["brightness_top"] == 31, s["brightness_top"]
 assert s["brightness_bottom"] == 16, s["brightness_bottom"]
 assert s["network"]["iface"] == "wlan0", s["network"]
+assert s["bluetooth"]["label"] == "on", s["bluetooth"]
+assert s["rgb"]["mode"] == "static" and s["rgb"]["r"] == 255, s["rgb"]
+assert s["power_profile"] == "balanced", s["power_profile"]
 assert s["ram_total"] == 8192000 * 1024, s["ram_total"]
 print("cpu_temp", s["cpu_temp"], "fan", s["fan"]["pwm_pct"], "brt", s["brightness_top"], s["brightness_bottom"])
 PY
+
+# Owner's Thor uses /sys/class/power_supply/battery (not BAT0) and time_to_empty_avg.
+mkdir -p "$FAKE/sys/class/power_supply/battery"
+echo Battery >"$FAKE/sys/class/power_supply/battery/type"
+echo 42 >"$FAKE/sys/class/power_supply/battery/capacity"
+echo Discharging >"$FAKE/sys/class/power_supply/battery/status"
+echo 4200000 >"$FAKE/sys/class/power_supply/battery/power_now"
+echo 4000000 >"$FAKE/sys/class/power_supply/battery/voltage_now"
+echo 3200000 >"$FAKE/sys/class/power_supply/battery/charge_counter"
+echo 7380 >"$FAKE/sys/class/power_supply/battery/time_to_empty_avg"
+echo manual 25 >"$FAKE/var/lib/thor-fan/mode"
+own=$(THOR_PANEL_SYSROOT=$FAKE python3 "$SRC/usr/bin/thor-panel-ui" --dump-stats)
+python3 - "$own" <<'PY' && ok "named battery supply %/W/Wh/ETA + fan pwm" || bad "named battery / fan pwm"
+import json, sys
+s = json.loads(sys.argv[1])
+assert s["battery_pct"] == 42, s["battery_pct"]
+assert s["battery_status"] == "Discharging", s["battery_status"]
+assert abs(s["battery_watts"] - 4.2) < 0.01, s["battery_watts"]
+assert abs(s["battery_wh"] - 12.8) < 0.01, s["battery_wh"]
+assert s["battery_eta_s"] == 7380, s["battery_eta_s"]
+assert s["battery_path"].endswith("/sys/class/power_supply/battery"), s["battery_path"]
+assert s["fan"]["mode"] == "manual" and s["fan"]["speed"] == "25", s["fan"]
+assert s["fan"]["pwm_pct"] == 50, s["fan"]  # live pwm1, not the requested 25
+print("bat", s["battery_pct"], s["battery_watts"], s["battery_wh"], s["battery_eta_s"], "fan", s["fan"])
+PY
+
+# power_now missing → |current_now| * voltage_now / 1e12
+rm -f "$FAKE/sys/class/power_supply/battery/power_now"
+echo 1050000 >"$FAKE/sys/class/power_supply/battery/current_now"
+cur=$(THOR_PANEL_SYSROOT=$FAKE python3 "$SRC/usr/bin/thor-panel-ui" --dump-stats)
+python3 - "$cur" <<'PY' && ok "battery watts from current_now × voltage_now" || bad "current_now fallback"
+import json, sys
+s = json.loads(sys.argv[1])
+assert abs(s["battery_watts"] - 4.2) < 0.01, s["battery_watts"]
+PY
+
+echo "=== fan PWM apply (fake sysfs; thor-fancontrol once) ==="
+FFAN=$(mktemp -d)
+mkdir -p "$FFAN/sys/devices/virtual/thermal/thermal_zone0" \
+  "$FFAN/sys/class/hwmon/hwmon0" "$FFAN/var/lib/thor-fan"
+echo cpu-0-0-usr >"$FFAN/sys/devices/virtual/thermal/thermal_zone0/type"
+echo 45000 >"$FFAN/sys/devices/virtual/thermal/thermal_zone0/temp"
+echo pwmfan >"$FFAN/sys/class/hwmon/hwmon0/name"
+echo 255 >"$FFAN/sys/class/hwmon/hwmon0/pwm1"
+echo 1 >"$FFAN/sys/class/hwmon/hwmon0/pwm1_enable"
+echo "manual 25" >"$FFAN/var/lib/thor-fan/mode"
+printf '%s\n' 'THORCH_FAN_PROFILE=moderate' 'THORCH_FAN_SENSORS=cpu-gpu' >"$FFAN/fan.conf"
+if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/mode" \
+   THORCH_FAN_CONFIG="$FFAN/fan.conf" THORCH_FAN_KICK_SECONDS=0 THORCH_FAN_SKIP_SYSTEMD=1 \
+   THORCH_FAN_POLL_SECONDS=1 \
+   "$SRC/usr/bin/thor-fancontrol" once; then
+  pwm=$(cat "$FFAN/sys/class/hwmon/hwmon0/pwm1")
+  # 25% * 255 / 100 = 63
+  if [[ $pwm == 63 ]]; then
+    ok "thor-fancontrol once writes pwm1=63 for manual 25"
+  else
+    bad "thor-fancontrol once pwm1=$pwm (want 63)"
+  fi
+else
+  bad "thor-fancontrol once failed on fake sysfs"
+fi
+echo auto >"$FFAN/var/lib/thor-fan/mode"
+if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/mode" \
+   THORCH_FAN_CONFIG="$FFAN/fan.conf" THORCH_FAN_KICK_SECONDS=0 \
+   "$SRC/usr/bin/thor-fancontrol" once; then
+  pwm=$(cat "$FFAN/sys/class/hwmon/hwmon0/pwm1")
+  # 45 C is below T1 (55 C) → curve speed 0
+  if [[ $pwm == 0 ]]; then
+    ok "thor-fancontrol once writes pwm1=0 on auto below T1"
+  else
+    bad "thor-fancontrol once auto pwm1=$pwm (want 0)"
+  fi
+else
+  bad "thor-fancontrol once auto failed"
+fi
+rm -rf "$FFAN"
 
 echo "=== layout + absolute sensor paths ==="
 layout=$(python3 "$SRC/usr/bin/thor-panel-ui" --dump-layout)
@@ -106,6 +201,10 @@ assert s["dispatch_close"].startswith("hl.dsp.window.close")
 assert "maximized" in s["dispatch_maximize"]
 assert "m-1" in s["dispatch_ws_prev"] and "m+1" in s["dispatch_ws_next"]
 assert s["fallback_monitor"] is False
+assert s["tiles"] == ["cpu", "gpu", "ram", "bat", "wifi", "bt", "fan", "led"], s["tiles"]
+assert s["battery_sysfs"] == "/sys/class/power_supply/battery", s["battery_sysfs"]
+assert ["omarchy-launch-wifi"] in s["wifi_launchers"], s["wifi_launchers"]
+assert ["omarchy-launch-bluetooth"] in s["bt_launchers"], s["bt_launchers"]
 PY
 
 # v1 bug: Path("proc","meminfo") was CWD-relative, so a $HOME launch showed "no /proc/meminfo".
@@ -129,6 +228,12 @@ assert m.logical_size_from_monitor({"width": 432, "height": 496, "transform": 3,
 assert m.logical_size_from_monitor({"width": 1080, "height": 1240, "transform": 3, "scale": 2.5}) == (496, 432)
 assert m.logical_size_from_monitor({"width": 496, "height": 432, "transform": 3, "scale": 2.5}) == (496, 432)
 assert m._p("proc", "meminfo").as_posix() == "/proc/meminfo"
+assert m._p("sys", "class", "power_supply", "battery").as_posix() == "/sys/class/power_supply/battery"
+assert m.fmt_eta(7380) == "2h 03m", m.fmt_eta(7380)
+assert m.fmt_eta(None) == ""
+assert m.fmt_eta(0) == ""
+assert m.fmt_watts(4.2) == "4.2W"
+assert m.fmt_wh(12.8) == "12.8Wh"
 PY
 
 echo "=== L1 / menu / guide ==="
@@ -157,7 +262,31 @@ grep -q 'hl.dsp.window.close' "$SRC/usr/bin/thor-panel-ui" && ok "Close uses L1 
 grep -q 'hl.dsp.window.fullscreen' "$SRC/usr/bin/thor-panel-ui" && ok "Maximize uses hl.dsp.window.fullscreen" || bad "Maximize not on hl.dsp"
 grep -q 'hl.dsp.focus({ workspace' "$SRC/usr/bin/thor-panel-ui" && ok "WS buttons use hl.dsp.focus workspace" || bad "WS not on hl.dsp"
 grep -q 'thor-brightness' "$SRC/usr/bin/thor-panel-ui" && ok "brightness via thor-brightness" || bad "no thor-brightness"
-grep -q 'thor-ctl' "$SRC/usr/bin/thor-panel-ui" && ok "fan/profile via thor-ctl" || bad "no thor-ctl"
+grep -q 'thor-ctl' "$SRC/usr/bin/thor-panel-ui" && ok "fan/profile/LED via thor-ctl" || bad "no thor-ctl"
+grep -q 'omarchy-launch-wifi' "$SRC/usr/bin/thor-panel-ui" && ok "Wi-Fi opens omarchy-launch-wifi" || bad "no omarchy-launch-wifi"
+grep -q 'omarchy-launch-bluetooth' "$SRC/usr/bin/thor-panel-ui" && ok "BT opens omarchy-launch-bluetooth" || bad "no omarchy-launch-bluetooth"
+if grep -nE 'nmtui|nm-connection-editor|nmcli +dev +wifi|nmcli +connect' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "panel invents a NetworkManager UI"
+else
+  ok "no invented NM Wi-Fi UI"
+fi
+grep -q 'power_now' "$SRC/usr/bin/thor-panel-ui" && ok "battery reads power_now" || bad "no power_now"
+grep -q 'charge_counter' "$SRC/usr/bin/thor-panel-ui" && ok "battery reads charge_counter" || bad "no charge_counter"
+grep -q 'time_to_empty_avg' "$SRC/usr/bin/thor-panel-ui" && ok "battery reads time_to_empty_avg" || bad "no time_to_empty_avg"
+grep -q 'time_to_full_avg' "$SRC/usr/bin/thor-panel-ui" && ok "battery reads time_to_full_avg" || bad "no time_to_full_avg"
+if grep -q '_ctl_get("fan-mode")' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "refresh still spawns thor-ctl get fan-mode"
+else
+  ok "fan status is the mode file + pwm1 (no thor-ctl on tick)"
+fi
+grep -q 'fan_apply_now' "$SRC/usr/bin/thor-ctl" && ok "thor-ctl fan-mode applies PWM now" || bad "thor-ctl fan-mode has no PWM apply"
+grep -q "trap 'apply_current_pwm 1' USR1" "$SRC/usr/bin/thor-fancontrol" && ok "thor-fancontrol USR1 applies PWM" || bad "no USR1 apply in thor-fancontrol"
+grep -q 'GLib.timeout_add(REFRESH_MS, refresh)' "$SRC/usr/bin/thor-panel-ui" && ok "refresh uses REFRESH_MS" || bad "refresh still hardcoded 1000ms"
+if grep -n 'timeout_add(1000, refresh)' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "refresh still 1000ms"
+else
+  ok "no 1000ms helper-tick refresh"
+fi
 grep -q '3d00000.gpu' "$SRC/usr/bin/thor-panel-ui" && ok "GPU uses thor-gpu devfreq path" || bad "no thor-gpu path"
 if grep -q 'kgsl-3d0' "$SRC/usr/bin/thor-panel-ui"; then
   bad "panel still guesses kgsl paths"

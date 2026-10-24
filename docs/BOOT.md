@@ -458,10 +458,18 @@ Layout (OSK hidden), top → bottom:
    Same Hyprland 0.56 Lua dispatchers as the L1 layer (`hl.dsp.window.close()`,
    `hl.dsp.window.fullscreen({ mode = "maximized" })`, `hl.dsp.focus({ workspace = "m-1" / "m+1" })`).
    No send-window-to-other-screen button.
-2. Dense stats/controls (Omarchy theme colours from
-   `~/.local/state/omarchy/current/theme/colors.toml`): CPU % + °C, GPU % + °C, RAM,
-   Battery, Network, Fan (editable), Power profile (tappable), Brightness (tappable).
-   No charge-limit or volume controls in v1.
+2. Dense 2×4 dashboard (Omarchy theme colours from
+   `~/.local/state/omarchy/current/theme/colors.toml`), captions kept, icons added:
+   CPU | GPU, RAM | Battery, Wi-Fi | BT, Fan | LED. Battery shows
+   `% · W · estimated Wh · time remaining` from `/sys/class/power_supply/battery`
+   (`power_now`, `charge_counter` × `voltage_now`, `time_to_empty_avg` /
+   `time_to_full_avg`). Wi-Fi / BT open the same Omarchy pickers as the top bar
+   (`omarchy-launch-wifi` / `omarchy-launch-bluetooth`). Fan tap cycles
+   auto → 25 → 50 → 75 → 100 via `thor-ctl fan-mode`, which now applies `pwm1`
+   immediately. LED tap cycles battery → static → off; long-press (or the colour
+   swatch) opens a compact colour + brightness sheet (`thor-ctl` / `thor-rgb`).
+   A thin strip under the grid holds power profile + per-screen brightness.
+   No charge-limit or volume controls.
 
 When the OSK opens (`thor-osk` / wvkbd, still 192 px / 216 cap): the shortcut row stays
 above, stats hide, OSK takes the bottom half (`--non-exclusive` while the panel owns DSI-1).
@@ -469,17 +477,21 @@ above, stats hide, OSK takes the bottom half (`--non-exclusive` while the panel 
 Wiring (existing helpers only; missing sensors show "—"):
 
 * Fan: tap cycles auto → 25% → 50% → 75% → 100% → auto via `thor-ctl fan-mode`
-  (same path as Setup > AYN Thor > Fan). Live % from `pwmfan` (same walk as `thor-fan`).
-  Mode still works if the hwmon node is missing.
+  (same path as Setup > AYN Thor > Fan). `thor-ctl` writes `/var/lib/thor-fan/mode`
+  and then applies `pwm1` now (USR1 to `thor-fancontrol`, or `thor-fancontrol once`).
+  The tile shows live `pwmfan` duty (same walk as `thor-fan bar`) so it stays
+  consistent with the top bar. Mode still works if the hwmon node is missing.
 * Brightness: ±10% per panel via `thor-brightness --screen top|bottom` (`ae96000.dsi.0` /
-  `ae94000.dsi.0`). The displayed % is `thor-brightness --screen …` with those sysfs nodes
-  as fallback. Missing backlight shows "—".
+  `ae94000.dsi.0`). Displayed % is those sysfs nodes. Missing backlight shows "—".
 * Power profile: tap cycles power-saver → balanced → performance via `powerprofilesctl set`
   (then `thor-power-profile.service` runs `thor-ctl power-profile`). Fallback:
   `omarchy-powerprofiles-set`, then `thor-ctl power-profile`.
-* CPU / GPU / RAM / Battery / Network are read-only from the same absolute paths as
+* LED: `thor-ctl rgb-mode` / `rgb-color` / `rgb-brightness` (same as Setup > Stick Lights),
+  falling back to `thor-rgb` apply/set/off/battery.
+* CPU / GPU / RAM / Battery / Wi-Fi / BT are read from the same absolute paths as
   `thor-selftest` / `thor-fan` / `thor-gpu` (`/proc/stat`, `/proc/meminfo`, thermal zones,
-  `3d00000.gpu` devfreq, `power_supply`, default route). Paths are never CWD-relative.
+  `3d00000.gpu` devfreq, `power_supply`, default route, rfkill). Paths are never CWD-relative.
+  Refresh does not spawn helpers every tick.
 
 Safety: SD-only, no ABL/UFS/EFI/fwupd changes. `thor-panel` never writes those.
 
