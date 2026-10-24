@@ -5,10 +5,13 @@
 Started by `thor-panel show`. Exclusive layer on DSI-1 only (gtk4-layer-shell)
 with a dense 2×4 dashboard (CPU|GPU, RAM|Battery, Wi-Fi|BT, Fan|LED) plus a
 thin power/brightness strip. Session-only: no "panel on" file under ~/.config.
-Refresh collects sysfs/proc stats on a worker thread; GLib.idle_add applies
-label updates on the GTK main loop. No helper subprocesses per tick (OSK is a
-/proc comm or pidfile check, not pgrep). Writes still go through thor-ctl /
-thor-brightness / thor-rgb / powerprofilesctl or Omarchy's own Wi-Fi/BT pickers.
+The process stays alive for the session; SIGUSR1 unmaps (hide) and SIGUSR2
+remaps (show). `$XDG_RUNTIME_DIR/thor-panel-$UID/ready` means visible/on —
+after reboot that directory is gone, so status is off. Refresh collects
+sysfs/proc stats on a worker thread; GLib.idle_add applies label updates on
+the GTK main loop. No helper subprocesses per tick (OSK is a /proc comm or
+pidfile check, not pgrep). Writes still go through thor-ctl / thor-brightness
+/ thor-rgb / powerprofilesctl or Omarchy's own Wi-Fi/BT pickers.
 
   thor-panel-ui                run the panel (Wayland)
   thor-panel-ui --dump-stats   print JSON stats (no display; for tests)
@@ -136,6 +139,63 @@ def runtime_dir() -> Path:
 def state_dir() -> Path:
     # Must match thor-panel: ${XDG_RUNTIME_DIR:-/tmp}/thor-panel-$UID
     return runtime_dir() / f"thor-panel-{os.getuid()}"
+
+
+def write_pidfile() -> Path:
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
+    return d
+
+
+def mark_mapped() -> None:
+    """ready = layer is visible. Session-only (XDG_RUNTIME_DIR); not ~/.config."""
+    (write_pidfile() / "ready").write_text("1", encoding="utf-8")
+
+
+def mark_unmapped() -> None:
+    try:
+        (state_dir() / "ready").unlink()
+    except OSError:
+        pass
+
+
+def mapped_flag() -> bool:
+    return (state_dir() / "ready").is_file()
+
+
+class VisibilityIpc:
+    """SIGUSR1 hide / SIGUSR2 show, delivered on the GTK main loop once wired."""
+
+    def __init__(self) -> None:
+        self._fn = None
+        self._pending: bool | None = None
+
+    def bind(self, fn) -> None:
+        self._fn = fn
+        pending = self._pending
+        self._pending = None
+        if pending is not None:
+            fn(pending)
+
+    def request(self, want: bool) -> None:
+        if self._fn is not None:
+            self._fn(want)
+        else:
+            self._pending = want
+
+    def install(self) -> None:
+        def handler(signum, _frame):
+            want = signum == signal.SIGUSR2
+            try:
+                from gi.repository import GLib
+            except Exception:
+                self.request(want)
+                return
+            GLib.idle_add(lambda w=want: (self.request(w), False)[1])
+
+        signal.signal(signal.SIGUSR1, handler)
+        signal.signal(signal.SIGUSR2, handler)
 
 
 def theme_path() -> Path:
@@ -1035,6 +1095,8 @@ class WindowGuard:
         self.last_addr = ""
         self._last_toast = 0.0
         self._lock = threading.Lock()
+        # Only bounce clients off DSI-1 while the panel layer is mapped.
+        self.enabled = False
 
     def _allowed(self, c: dict) -> bool:
         cls = c.get("class") or ""
@@ -1063,6 +1125,8 @@ class WindowGuard:
         return _dsp_move_monitor(addr, DESKTOP_OUTPUT)
 
     def sweep(self) -> int:
+        if not self.enabled:
+            return 0
         clients = _hypr_j("clients", "-j")
         if not isinstance(clients, list):
             return 0
@@ -1118,7 +1182,7 @@ class WindowGuard:
                 name = ev.split(">>", 1)[0]
                 if name in ("openwindow", "movewindow", "movewindowv2", "workspace"):
                     self.sweep()
-                elif name in ("activewindow", "activewindowv2"):
+                elif name in ("activewindow", "activewindowv2") and self.enabled:
                     self.track_active()
 
 
@@ -1266,7 +1330,7 @@ def find_panel_gdk_monitor(geom: dict[str, int]):
     return None
 
 
-def build_ui(app) -> None:
+def build_ui(app, vis: VisibilityIpc | None = None) -> None:
     import gi
 
     gi.require_version("Gtk", "4.0")
@@ -1350,7 +1414,7 @@ def build_ui(app) -> None:
         height = SHORTCUT_H if active else panel_h
         win.set_default_size(panel_w, height)
         win.set_size_request(panel_w, height)
-        if layer is None:
+        if layer is None or not guard.enabled:
             return
         layer.set_anchor(win, layer.Edge.BOTTOM, False)
         layer.set_exclusive_zone(win, height)
@@ -1699,30 +1763,62 @@ def build_ui(app) -> None:
             css.load_from_data(_css(current_theme, led_hex).encode())
 
     pump = StatsPump(GLib.idle_add, apply_stats)
+    panel_shown = False
 
     def refresh(_=None) -> bool:
+        if not panel_shown:
+            return True
         pump.request()
         return True
 
-    def on_map(_w) -> None:
-        d = state_dir()
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
-        (d / "ready").write_text("1", encoding="utf-8")
+    def apply_shown() -> None:
+        nonlocal panel_shown
+        if layer is not None:
+            layer.set_exclusive_zone(win, SHORTCUT_H if osk else panel_h)
         bind_output()
+        guard.enabled = True
+        mark_mapped()
+        panel_shown = True
         guard.sweep()
         refresh()
 
+    def apply_hidden() -> None:
+        nonlocal panel_shown
+        panel_shown = False
+        guard.enabled = False
+        if layer is not None:
+            layer.set_exclusive_zone(win, 0)
+        sheet.set_visible(False)
+        mark_unmapped()
+
+    def set_panel_visible(want: bool) -> None:
+        if want:
+            if layer is not None:
+                layer.set_exclusive_zone(win, SHORTCUT_H if osk else panel_h)
+            bind_output()
+            win.set_visible(True)
+            win.present()
+            apply_shown()
+        else:
+            apply_hidden()
+            win.set_visible(False)
+
+    def on_map(_w) -> None:
+        apply_shown()
+
+    def on_unmap(_w) -> None:
+        apply_hidden()
+
     def cleanup(*_a) -> None:
-        d = state_dir()
-        for name in ("ui.pid", "ready"):
-            try:
-                (d / name).unlink()
-            except OSError:
-                pass
+        apply_hidden()
+        try:
+            (state_dir() / "ui.pid").unlink()
+        except OSError:
+            pass
         app.quit()
 
     win.connect("map", on_map)
+    win.connect("unmap", on_unmap)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: GLib.idle_add(cleanup))
 
@@ -1731,21 +1827,41 @@ def build_ui(app) -> None:
     GLib.timeout_add(1500, lambda: (guard.sweep(), True)[1])
     GLib.timeout_add(250, lambda: (bind_output() if not bound else True, True)[1])
 
-    win.present()
+    if vis is None:
+        vis = VisibilityIpc()
+        vis.install()
+    start_hidden = vis._pending is False
+    vis.bind(set_panel_visible)
+    if start_hidden:
+        # USR1 arrived before the window existed — stay unmapped, no ready file.
+        apply_hidden()
+        win.set_visible(False)
+    else:
+        win.present()
 
 
 def run_app() -> int:
     import gi
 
+    vis = VisibilityIpc()
+    vis.install()
+
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gio, Gtk
 
+    vis.install()  # gi/Gtk can replace default handlers; keep USR1/USR2.
+
     flags = getattr(Gio.ApplicationFlags, "DEFAULT_FLAGS", Gio.ApplicationFlags.FLAGS_NONE)
     app = Gtk.Application(application_id=APP_ID, flags=flags)
-    app.connect("activate", lambda a: None if a.get_windows() else build_ui(a))
-    d = state_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
+
+    def on_activate(a) -> None:
+        if not a.get_windows():
+            build_ui(a, vis)
+            return
+        vis.request(True)
+
+    app.connect("activate", on_activate)
+    d = write_pidfile()
     try:
         return app.run([])
     finally:

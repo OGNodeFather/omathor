@@ -26,6 +26,95 @@ else
   ok "thor-panel on refuses a session-less start"
 fi
 
+echo "=== persistent toggle (process stays; status is visible) ==="
+OLD_XDG=${XDG_RUNTIME_DIR:-}
+RT=$(mktemp -d)
+export XDG_RUNTIME_DIR=$RT
+out=$(thor-panel status 2>/dev/null || true)
+[[ $out == off ]] && ok "empty runtime: status off" || bad "empty runtime status: $out"
+DUMMY=$RT/thor-panel-ui
+cat >"$DUMMY" <<'PY'
+#!/usr/bin/env python3
+import os, signal, time
+from pathlib import Path
+d = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"thor-panel-{os.getuid()}"
+d.mkdir(parents=True, exist_ok=True)
+(d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
+(d / "ready").write_text("1", encoding="utf-8")
+
+def hide(_s, _f):
+    try:
+        (d / "ready").unlink()
+    except OSError:
+        pass
+
+def show(_s, _f):
+    (d / "ready").write_text("1", encoding="utf-8")
+
+signal.signal(signal.SIGUSR1, hide)
+signal.signal(signal.SIGUSR2, show)
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+while True:
+    time.sleep(1)
+PY
+chmod +x "$DUMMY"
+"$DUMMY" &
+DPID=$!
+for _ in $(seq 1 50); do
+  [[ -f $RT/thor-panel-$(id -u)/ready ]] && break
+  sleep 0.02
+done
+if [[ -f $RT/thor-panel-$(id -u)/ready ]]; then
+  out=$(thor-panel status 2>/dev/null || true)
+  [[ $out == on ]] && ok "mapped dummy: status on" || bad "mapped dummy status: $out"
+  thor-panel is on && ok "mapped dummy: is on" || bad "mapped dummy is on"
+  if thor-panel is off; then bad "mapped dummy is off unexpectedly"; else ok "mapped dummy: is off is false"; fi
+  thor-panel hide
+  sleep 0.1
+  if kill -0 "$DPID" 2>/dev/null; then
+    ok "hide does not kill thor-panel-ui"
+  else
+    bad "hide killed the UI process"
+  fi
+  out=$(thor-panel status 2>/dev/null || true)
+  [[ $out == off ]] && ok "hidden dummy: status off (process still alive)" || bad "hidden dummy status: $out"
+  thor-panel is off && ok "hidden dummy: is off" || bad "hidden dummy is off"
+  if thor-panel is on; then bad "hidden dummy is on unexpectedly"; else ok "hidden dummy: is on is false"; fi
+  [[ -f $RT/thor-panel-$(id -u)/ui.pid ]] && ok "hide keeps ui.pid" || bad "hide removed ui.pid"
+  [[ ! -f $RT/thor-panel-$(id -u)/ready ]] && ok "hide removes ready (visible flag)" || bad "hide left ready"
+  thor-panel show
+  sleep 0.1
+  if ! kill -0 "$DPID" 2>/dev/null; then
+    bad "show after hide lost the UI process"
+  elif [[ $(tr -d '[:space:]' <"$RT/thor-panel-$(id -u)/ui.pid") != "$DPID" ]]; then
+    bad "show after hide respawned (pid changed)"
+  else
+    ok "show after hide remaps the same process"
+  fi
+  out=$(thor-panel status 2>/dev/null || true)
+  [[ $out == on ]] && ok "remap: status on" || bad "remap status: $out"
+  thor-panel hide
+  thor-panel toggle
+  sleep 0.1
+  out=$(thor-panel status 2>/dev/null || true)
+  [[ $out == on ]] && ok "toggle from hidden → on" || bad "toggle from hidden: $out"
+  thor-panel toggle
+  sleep 0.1
+  out=$(thor-panel status 2>/dev/null || true)
+  [[ $out == off ]] && ok "toggle from visible → off" || bad "toggle from visible: $out"
+  if kill -0 "$DPID" 2>/dev/null; then
+    ok "toggles keep the UI process"
+  else
+    bad "toggle killed the UI process"
+  fi
+else
+  bad "dummy UI did not write ready"
+fi
+kill "$DPID" 2>/dev/null || true
+wait "$DPID" 2>/dev/null || true
+rm -rf "$RT"
+if [[ -n $OLD_XDG ]]; then export XDG_RUNTIME_DIR=$OLD_XDG; else unset XDG_RUNTIME_DIR; fi
+
 echo "=== sensors (live + fake sysroot) ==="
 stats=$(python3 "$SRC/usr/bin/thor-panel-ui" --dump-stats)
 python3 - "$stats" <<'PY' && ok "dump-stats JSON has expected keys" || bad "dump-stats JSON"
@@ -383,6 +472,68 @@ fi
 grep -q 'class StatsPump' "$SRC/usr/bin/thor-panel-ui" && ok "StatsPump worker present" || bad "no StatsPump"
 grep -q 'GLib.idle_add' "$SRC/usr/bin/thor-panel-ui" && ok "GLib.idle_add used for label apply" || bad "no idle_add"
 grep -q 'thor-osk-\$UID.pid' "$SRC/usr/bin/thor-osk" && ok "thor-osk writes a pidfile" || bad "thor-osk has no pidfile"
+grep -q 'class VisibilityIpc' "$SRC/usr/bin/thor-panel-ui" && ok "VisibilityIpc present" || bad "no VisibilityIpc"
+grep -q 'SIGUSR1' "$SRC/usr/bin/thor-panel-ui" && ok "UI handles SIGUSR1 hide" || bad "UI missing SIGUSR1"
+grep -q 'SIGUSR2' "$SRC/usr/bin/thor-panel-ui" && ok "UI handles SIGUSR2 show" || bad "UI missing SIGUSR2"
+grep -q 'self.enabled' "$SRC/usr/bin/thor-panel-ui" && ok "WindowGuard has enabled flag" || bad "WindowGuard has no enabled flag"
+if grep -nE 'pkill|kill -9|kill -KILL' "$SRC/usr/bin/thor-panel"; then
+  bad "thor-panel still kills the UI on hide"
+else
+  ok "thor-panel hide does not pkill/SIGKILL the UI"
+fi
+grep -q 'USR1' "$SRC/usr/bin/thor-panel" && ok "thor-panel hide sends USR1" || bad "thor-panel hide has no USR1"
+grep -q 'USR2' "$SRC/usr/bin/thor-panel" && ok "thor-panel show sends USR2" || bad "thor-panel show has no USR2"
+if grep -n 'if running; then hide' "$SRC/usr/bin/thor-panel"; then
+  bad "toggle still keys off process-exists"
+else
+  ok "toggle keys off visible/mapped state"
+fi
+
+python3 - "$SRC/usr/bin/thor-panel-ui" <<'PY' && ok "WindowGuard.sweep no-ops when disabled" || bad "guard still moves when disabled"
+import importlib.machinery, importlib.util, os, sys, tempfile
+from pathlib import Path
+
+ui = sys.argv[1]
+rt = tempfile.mkdtemp()
+os.environ["XDG_RUNTIME_DIR"] = rt
+loader = importlib.machinery.SourceFileLoader("thor_panel_ui_guard", ui)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+
+def fake_hypr(cmd, *a):
+    if cmd == "clients":
+        return [{"monitor": "DSI-1", "class": "kitty", "address": "0x1", "title": "term"}]
+    return None
+
+m._hypr_j = fake_hypr
+moved = []
+g = m.WindowGuard()
+g._move = lambda addr: (moved.append(addr), True)[1]
+assert g.enabled is False
+assert g.sweep() == 0 and moved == []
+g.enabled = True
+assert g.sweep() == 1 and moved == ["0x1"]
+g.enabled = False
+moved.clear()
+assert g.sweep() == 0 and moved == []
+
+m.mark_mapped()
+assert m.mapped_flag()
+assert (Path(rt) / f"thor-panel-{os.getuid()}" / "ready").is_file()
+assert (Path(rt) / f"thor-panel-{os.getuid()}" / "ui.pid").read_text().strip() == str(os.getpid())
+m.mark_unmapped()
+assert not m.mapped_flag()
+assert (Path(rt) / f"thor-panel-{os.getuid()}" / "ui.pid").is_file()
+vis = m.VisibilityIpc()
+seen = []
+vis.bind(lambda want: seen.append(want))
+vis.request(False)
+vis.request(True)
+assert seen == [False, True], seen
+import shutil
+shutil.rmtree(rt, ignore_errors=True)
+PY
 
 echo "=== L1 / menu / guide ==="
 grep -q 'thor-panel toggle' "$SRC/usr/share/omarchy-thor/hypr/thor-l1.lua" && ok "L1+Y = panel" || bad "L1+Y"
