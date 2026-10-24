@@ -641,6 +641,8 @@ Safety: SD-only, no ABL/UFS/EFI/fwupd changes. `thor-panel` never writes those.
 * Linux side: internal UFS is read-only/hidden (udev rule, also in the initramfs);
   `growroot` and `mkuki` refuse to act unless `/` or `/boot` is on the SD controller
   `mmc@8804000`.
+* A future internal-UFS install is documented only in `INTERNAL-INSTALL.md`.
+  This image does not ship an installer. Do not run one. SD remains the default.
 
 ## Why a UKI as BOOTAA64.EFI and nothing else
 

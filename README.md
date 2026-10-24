@@ -29,6 +29,9 @@ scripts fetch them and check their hashes.
    is built without `EFI_CAPSULE_LOADER`/`QCOM_QSEECOM_UEFISECAPP`, boots with
    `efi=noruntime`, and has no fwupd. There is no systemd-boot either.
 5. To get stock Android back, pull the card or switch the boot mode back to Android.
+   A future internal-UFS install is **docs only** (`docs/INTERNAL-INSTALL.md`):
+   do not run one. SD remains the default. Undo is conditional; Android OTAs
+   stay on the SD + stock ABL path.
 
 ## Status
 
@@ -81,6 +84,7 @@ scripts/
   build-all.sh       runs everything in order
   install-host-deps.sh  apt packages for a Debian/Ubuntu build host (x86_64 or arm64)
   qemu-uki-test.sh   optional QEMU/edk2 smoke test of the UKI
+  ufs-internal-dry-run.sh  print-only UFS plan; refuses unless THOR_UFS_DRY_RUN=1 and --print-plan
   fix-mtree-meta.py  helper used by finalize-rootfs-5.sh
   patch-gpcal-savepath.py
 overlay/             files copied into the rootfs (thor-fan, thor-rgb, thor-osk, thor-remap,
@@ -91,6 +95,7 @@ docs/
   BOOT.md            how image c boots (stock UEFI mode, U-Boot, UKI), safety, open risks
   BUILD-NOTES.md     detailed notes for images a/b (layout, first boot, what is in it)
   FLASHING.md        flash with Etcher on macOS + boot steps
+  INTERNAL-INSTALL.md  optional future UFS install (docs only; do not run)
   PROGRESS.log       timestamped build history
   RESEARCH.md        hardware/boot research (historical)
 ```

@@ -21,6 +21,9 @@
 **Never** flash ABL/OpenABL, never run `fastboot flash`, never write internal storage.
 This image needs none of that: it uses the boot mode the stock firmware already has.
 How it works and what is unverified: `BOOT.md`.
+Internal UFS install is **not offered**. SD remains the default. Prepared notes
+(undo, Android OTA, print-only dry-run): `INTERNAL-INSTALL.md`. Do not run
+ROCKNIX `installtointernal` or Thorch `thorch-install-internal` on this image.
 
 Images a and b (`/KERNEL` on a FAT partition `ROCKNIX`) **do not boot on a stock Thor**.
 That path only exists with the replacement ROCKNIX-ABL, which we don't flash.

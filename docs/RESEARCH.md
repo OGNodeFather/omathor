@@ -91,6 +91,8 @@ Thor Lite (SM8250) also has a ROCKNIX DTS (`sm8250-ayn-thorlite.dts`).
 **Phase 2 – Omarchy on SD:** Arch Linux ARM rootfs on SD + Omarchy aarch64 repo; kernel = custom `linux-thor` package (ROCKNIX SM8550 7.2 patch stack now, rebase onto 7.4 when released since Thor DTS is mainline there) boot-image packed as `/KERNEL` on the FAT `ROCKNIX`-labelled partition (Thorch layout); AYN firmware package; run Omarchy install with the qualcomm hardware steps overridden (items 2–5 above); Hyprland Thor monitor/touch config; Mesa freedreno/turnip.
 **Phase 3 (optional, higher risk):** flash OpenABL to get UEFI → Limine + UKI exactly as Omarchy expects, plus snapshots. Recovery = EDL flat build.
 **Phase 4:** internal install (shrink userdata, keep Android) once SD is solid.
+  **Rejected as work to do now.** Prepared as docs only: `INTERNAL-INSTALL.md`.
+  SD remains the default. Do not run an installer.
 **Brick risk:** Phases 0–2 never touch bootloader partitions → near-zero risk. Phase 3 touches ABL (no fallback in XBL); recovery through EDL with the flat build (wipes device).
 
 ## 7. Feasibility verdict
