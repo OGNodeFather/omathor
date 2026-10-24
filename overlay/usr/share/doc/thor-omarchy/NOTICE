@@ -50,7 +50,7 @@ wvkbd  https://git.sr.ht/~proycon/wvkbd  v0.20 (on-screen keyboard, /usr/bin/wvk
   Corresponding source: https://git.sr.ht/~proycon/wvkbd/archive/v0.20.tar.gz
 
 thor-omarchy own files (GPL-2.0-or-later): /usr/local/bin/thor-{selftest,fan,remap,osk,firstboot-password},
-  /usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,pacman-sandbox},
+  /usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,notif-top-only,pacman-sandbox},
   /usr/lib/udev/rules.d/10-thor-ufs-readonly.rules.
 
 ALSA UCM for the Thor sound card ("AYN-Thor"): /usr/share/alsa/ucm2/AYN/Thor/{AYN-Thor,HiFi}.conf

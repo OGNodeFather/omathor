@@ -116,6 +116,7 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
   - touch rotation via Thorch's udev `LIBINPUT_CALIBRATION_MATRIX`.
   - The connector and touch mapping follows Thorch (`thorch-kwin-touch-map`: a90000.i2c→DSI-2, 98c000.i2c→DSI-1).
 - **Bar:** shown on the top screen only. A patch to Omarchy's Quickshell `Bar.qml` filters out DSI-1, and a pacman hook reapplies it after upgrades.
+- **Notifications:** Omarchy 4.5 Overlay decks default to the focused output (`displayMode: active`); critical cards stay until dismissed. `notif-top-only` marks DSI-1 `awayFrom` and drops its Overlay canvas; `omarchy-thor-sync` seeds `notifications.displayMode=specific` / `displayName=DSI-2`.
 - **DTB check (fdtget):** dsi@ae94000/phy@ae95000/dsi@ae96000/phy@ae97000 are all `okay`. The panels are ch13726a,thor (dsi0) and chipone,icna3520 (dsi1).
 - **Terminal:** Ghostty 1.3.1-3 (omarchy repo), set with `omarchy-install-terminal ghostty`. SUPER+RETURN runs omarchy-launch-terminal → xdg-terminal-exec → Ghostty.
 - **Browser:** Brave is the default (AUR brave-bin 1:1.98.60-1 @64e71813, arm64 zip sha256 f93bd351… verified, built as an unprivileged user). It was installed with `omarchy-install-browser brave` (policies, flags) and set with `omarchy-default-browser brave` (mimeapps). Chromium is kept.

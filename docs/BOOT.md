@@ -453,6 +453,18 @@ desktop vs gamepad mode once on. When ON, DSI-1 is panel-only: windows that open
 or move there are sent to DSI-2 with a short toast. When OFF, DSI-1 is a normal
 second desktop again (guard off).
 
+Omarchy Quickshell notification overlays (namespace `omarchy-notifications`,
+`WlrLayer.Overlay`) are kept off DSI-1. Upstream default `displayMode: "active"`
+pins a new deck to the focused output and critical cards (first-run
+“Setup Wi-Fi”, “Update System”) stay until dismissed — that is what stuck on
+the bottom panel. `omarchy-thor-sync` seeds `notifications.displayMode=specific`
+and `displayName=DSI-2` in `~/.config/omarchy/shell.json` while the user is
+still on that default, and `notif-top-only` (same pacman-hook pattern as the
+top-only bar) marks DSI-1 `awayFrom` and drops its Overlay canvas. The panel’s
+own `toast()` is unchanged (`omarchy-notification-send`). Opt out of the seed
+with `notifications=no` in `~/.config/omarchy-thor/sync.conf`; the QML patch
+still refuses DSI-1.
+
 The layer is bound exclusively to **DSI-1** (never the focused monitor). Logical size is
 **496×432** from `thor.lua` (DSI-1 1080×1240, transform 3, scale 2.5 — swap on odd
 transform, then divide; unrotated 432×496 overflows the shortcut row onto DSI-2).

@@ -10,10 +10,12 @@ bad() { echo "  [FAIL] $*"; fail=1; }
 
 echo "=== syntax ==="
 bash -n "$SRC/usr/bin/thor-panel" && ok "thor-panel bash -n" || bad "thor-panel bash -n"
+bash -n "$SRC/usr/bin/omarchy-thor-sync" && ok "omarchy-thor-sync bash -n" || bad "omarchy-thor-sync bash -n"
 bash -n "$SRC/usr/bin/thor-button-guide" && ok "thor-button-guide bash -n" || bad "thor-button-guide bash -n"
 bash -n "$SRC/usr/bin/thor-osk" && ok "thor-osk bash -n" || bad "thor-osk bash -n"
 bash -n "$SRC/usr/bin/thor-selftest" && ok "thor-selftest bash -n" || bad "thor-selftest bash -n"
 python3 -m py_compile "$SRC/usr/bin/thor-panel-ui" && ok "thor-panel-ui py_compile" || bad "thor-panel-ui py_compile"
+python3 -m py_compile "$SRC/usr/lib/thor/notif-top-only" && ok "notif-top-only py_compile" || bad "notif-top-only py_compile"
 
 echo "=== CLI default off ==="
 out=$(thor-panel status 2>/dev/null || true)
@@ -134,7 +136,8 @@ if not isinstance(s["bluetooth"], dict) or not isinstance(s["rgb"], dict):
 PY
 
 FAKE=$(mktemp -d)
-trap 'rm -rf "$FAKE"' EXIT
+NFIX=$(mktemp -d)
+trap 'rm -rf "$FAKE" "$NFIX"' EXIT
 mkdir -p "$FAKE/proc/net" "$FAKE/sys/class/thermal/thermal_zone0" \
   "$FAKE/sys/class/thermal/thermal_zone1" \
   "$FAKE/sys/class/power_supply/BAT0" \
@@ -604,6 +607,145 @@ else
 fi
 grep -q 'monitor = "DSI-1"' "$SRC/usr/share/omarchy-thor/hypr/thor-panel.lua" && ok "fallback window rule pins DSI-1" || bad "no DSI-1 window rule"
 grep -q 'size = {496, 432}' "$SRC/usr/share/omarchy-thor/hypr/thor-panel.lua" && ok "fallback window size is 496x432" || bad "fallback size not 496x432"
+
+echo "=== notification route (stability C) ==="
+NOTIF=$SRC/usr/lib/thor/notif-top-only
+[[ -x $NOTIF ]] && ok "notif-top-only is executable" || bad "notif-top-only not executable"
+[[ -f $SRC/usr/share/libalpm/hooks/thor-notif-top-only.hook ]] && ok "notif hook present" || bad "no notif hook"
+grep -q 'Service.qml' "$SRC/usr/share/libalpm/hooks/thor-notif-top-only.hook" && ok "notif hook watches Service.qml" || bad "notif hook target"
+# toast() stays the Omarchy sender — no new notification stack
+grep -q 'omarchy-notification-send' "$SRC/usr/bin/thor-panel-ui" && ok "panel toast still uses omarchy-notification-send" || bad "toast() no longer uses omarchy-notification-send"
+if grep -nE 'dunst|mako|swaync' "$SRC/usr/bin/thor-panel-ui" "$SRC/usr/bin/thor-panel" "$SRC/usr/lib/thor/notif-top-only"; then
+  bad "invented a second notification stack"
+else
+  ok "no dunst/mako/swaync stack"
+fi
+# PR-A / PR-B must not regress
+grep -q 'class StatsPump' "$SRC/usr/bin/thor-panel-ui" && ok "PR-A StatsPump still present" || bad "PR-A StatsPump gone"
+grep -q 'class VisibilityIpc' "$SRC/usr/bin/thor-panel-ui" && ok "PR-B VisibilityIpc still present" || bad "PR-B VisibilityIpc gone"
+
+# 4.5 Service.qml snippets the patcher must rewrite
+cat >"$NFIX/Service.qml" <<'QML'
+Item {
+  function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }
+  function routeAround(name) {
+    if (!awayFrom(name)) return name
+    return ""
+  }
+  Variants {
+    id: surfaceVariants
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: surface
+      screen: modelData
+    }
+  }
+}
+QML
+python3 - "$NOTIF" "$NFIX/Service.qml" <<'PY' && ok "notif-top-only patches 4.5 awayFrom + surfaceVariants" || bad "4.5 Service.qml patch"
+import pathlib, subprocess, sys
+src, qml = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+assert "function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }" in qml.read_text()
+code = src.read_text().replace(
+    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
+    f"p = {str(qml)!r}",
+)
+modp = qml.parent / "run_patch.py"
+modp.write_text(code)
+r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
+assert r.returncode == 0, (r.stdout, r.stderr)
+out = qml.read_text()
+assert 'name === "DSI-1"' in out, out
+assert 'Quickshell.screens.filter(s => s.name !== "DSI-1")' in out, out
+assert "surfaceVariants" in out
+r2 = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
+assert r2.returncode == 0 and "already applied" in r2.stdout, r2.stdout
+print(r.stdout.strip())
+PY
+
+cat >"$NFIX/legacy.qml" <<'QML'
+  Variants {
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: popupWindow
+      visible: popupModel.count > 0
+    }
+  }
+QML
+python3 - "$NOTIF" "$NFIX/legacy.qml" <<'PY' && ok "notif-top-only patches legacy popupWindow Variants" || bad "legacy popupWindow patch"
+import pathlib, subprocess, sys
+src, qml = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+code = src.read_text().replace(
+    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
+    f"p = {str(qml)!r}",
+)
+modp = qml.parent / "run_legacy.py"
+modp.write_text(code)
+r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+out = qml.read_text()
+assert 'Quickshell.screens.filter(s => s.name !== "DSI-1")' in out, out
+assert "popupWindow" in out
+PY
+
+python3 - "$NOTIF" <<'PY' && ok "notif-top-only skips a missing Service.qml" || bad "missing Service.qml is not skipped"
+import pathlib, subprocess, sys, tempfile
+src = pathlib.Path(sys.argv[1])
+code = src.read_text().replace(
+    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
+    'p = "/tmp/omarchy-thor-missing-Service.qml"',
+)
+modp = pathlib.Path(tempfile.mkdtemp()) / "run_missing.py"
+modp.write_text(code)
+r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+assert "skip" in r.stderr, r.stderr
+PY
+
+# shell.json seed: default → specific/DSI-2; custom left alone; remove only ours
+SPEC=$SRC/usr/share/omarchy-thor/notifications.json
+python3 - "$SPEC" <<'PY' && ok "notifications.json seeds specific + DSI-2" || bad "notifications.json"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["displayMode"] == "specific" and d["displayName"] == "DSI-2", d
+PY
+
+jq --slurpfile d "$SPEC" --argjson remove 0 '
+  (.notifications // {}) as $cur
+  | ($cur.displayMode // "active") as $mode
+  | ($cur.displayName // "") as $name
+  | def ours: $mode == $d[0].displayMode and $name == $d[0].displayName;
+  def unset: ($mode == "active" or $mode == "" or $mode == null) and ($name == "");
+  if unset or ours then
+    .notifications = ($cur + {displayMode: $d[0].displayMode, displayName: $d[0].displayName})
+  else . end
+' <<<"{\"bar\":{}}" >"$NFIX/seeded.json"
+python3 - "$NFIX/seeded.json" <<'PY' && ok "sync seeds default shell.json to DSI-2" || bad "default seed"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["notifications"]["displayMode"] == "specific", d
+assert d["notifications"]["displayName"] == "DSI-2", d
+PY
+
+jq --slurpfile d "$SPEC" --argjson remove 0 '
+  (.notifications // {}) as $cur
+  | ($cur.displayMode // "active") as $mode
+  | ($cur.displayName // "") as $name
+  | def ours: $mode == $d[0].displayMode and $name == $d[0].displayName;
+  def unset: ($mode == "active" or $mode == "" or $mode == null) and ($name == "");
+  if unset or ours then
+    .notifications = ($cur + {displayMode: $d[0].displayMode, displayName: $d[0].displayName})
+  else . end
+' <<<"{\"notifications\":{\"displayMode\":\"all\",\"historyHours\":24}}" >"$NFIX/custom.json"
+python3 - "$NFIX/custom.json" <<'PY' && ok "sync leaves a custom displayMode alone" || bad "custom displayMode overwritten"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["notifications"]["displayMode"] == "all", d
+assert "displayName" not in d["notifications"], d
+assert d["notifications"]["historyHours"] == 24, d
+PY
 
 echo "=== v1 scope ==="
 grep -q 'charge.limit\|charge-limit\|volume' "$SRC/usr/bin/thor-panel-ui" && bad "panel UI mentions charge-limit/volume" || ok "no charge-limit/volume in panel UI"
