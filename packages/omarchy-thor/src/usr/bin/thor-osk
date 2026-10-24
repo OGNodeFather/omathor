@@ -33,8 +33,18 @@ HEIGHT=${THOR_OSK_HEIGHT:-192}
 BIN=wvkbd-mobintl
 me=$(id -u)
 THEME=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme/colors.toml
+OSK_PID=${XDG_RUNTIME_DIR:-/tmp}/thor-osk-$UID.pid
 
-running() { pgrep -u "$me" -x "$BIN" >/dev/null 2>&1; }
+running() {
+  local p
+  if [[ -r $OSK_PID ]]; then
+    p=$(tr -d '[:space:]' <"$OSK_PID" 2>/dev/null)
+    if [[ $p =~ ^[0-9]+$ ]] && [[ -r /proc/$p/comm ]] && [[ $(tr -d '[:space:]' </proc/$p/comm) == "$BIN" ]]; then
+      return 0
+    fi
+  fi
+  pgrep -u "$me" -x "$BIN" >/dev/null 2>&1
+}
 
 hypr() { [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null 2>&1; }
 
@@ -66,7 +76,12 @@ theme_args() {
 }
 
 show() {
-  running && { pkill -USR2 -u "$me" -x "$BIN"; return 0; }   # SIGUSR2 = show (if started hidden)
+  if running; then
+    pkill -USR2 -u "$me" -x "$BIN"   # SIGUSR2 = show (if started hidden)
+    pid=$(pgrep -u "$me" -x "$BIN" | head -n1)
+    [[ $pid =~ ^[0-9]+$ ]] && echo "$pid" >"$OSK_PID"
+    return 0
+  fi
   local prev_win="" prev_mon="" target="" exclusive=1
   local -a args
   if hypr; then
@@ -91,6 +106,9 @@ show() {
   (( exclusive )) || args+=(--non-exclusive)
   mapfile -t -O "${#args[@]}" args < <(theme_args)
   setsid -f "$BIN" "${args[@]}" >/dev/null 2>&1 </dev/null
+  # Record the pid once at start so thor-panel-ui can avoid pgrep on every tick.
+  pid=$(pgrep -u "$me" -x "$BIN" | head -n1)
+  [[ $pid =~ ^[0-9]+$ ]] && echo "$pid" >"$OSK_PID"
   if hypr; then
     for _ in $(seq 1 40); do layer_mapped && break; sleep 0.05; done
     if [[ -n $prev_win ]]; then focus_window "$prev_win"
@@ -98,7 +116,7 @@ show() {
   fi
 }
 
-hide() { pkill -u "$me" -x "$BIN" 2>/dev/null; return 0; }
+hide() { pkill -u "$me" -x "$BIN" 2>/dev/null; rm -f "$OSK_PID"; return 0; }
 
 case ${1:-toggle} in
   toggle) if running; then hide; else show; fi ;;
