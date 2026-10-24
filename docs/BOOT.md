@@ -382,6 +382,7 @@ button, let go of L1; without L1 every button does what the table above says.
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
 | Home              | nothing on its own             | R3           | next workspace on this screen           |
 |                   |                                | Home         | move window to next workspace (follows) |
+| Vol Up / Vol Down | volume (Omarchy)               | Vol Up/Down  | brightness up/down (focused screen)     |
 
 * Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
   L1 + R2 = L1 + A, L1 + L2 = L1 + B and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
@@ -404,6 +405,24 @@ button, let go of L1; without L1 every button does what the table above says.
   screen (`--non-exclusive`); typing on the bottom screen it reserves its space so the window shrinks
   above it. Colours come from the current Omarchy theme
   (`~/.local/state/omarchy/current/theme/colors.toml`), read each time it opens.
+* L1 + Vol Up / Vol Down = brightness on the focused screen (fixes-24). Hardware Vol+ is
+  `gpio-keys` `KEY_VOLUMEUP`, Vol− is `pon_resin` `KEY_VOLUMEDOWN` (`qcs8550-ayn-common.dtsi`);
+  they are not claimed by InputPlumber, so Hyprland sees `XF86AudioRaiseVolume` /
+  `XF86AudioLowerVolume`. Without L1 those keys still change volume (Omarchy
+  `default/hypr/bindings/media.lua`); inside the L1 submap they run
+  `thor-brightness --screen focused +5%` / `5%-`.
+* UI scale stays 2.5 on both panels (fixes-24; Thorch `kwinoutputconfig.json`). Cursor size
+  is 32 (was Omarchy's 24). Touch (fixes-24b): Hyprland 0.56 detaches touch from the pointer;
+  `thor-touch-cursor.so` (loaded from `thor.lua`) warps the cursor to the finger on
+  down/motion via the compositor EventBus. `transform = 1` + DSI output binds stay. Stick
+  mouse still works. Edge workspace swipe gestures stay off.
+* Hold L1 ~1 s opens a floating **Thor L1 shortcuts** terminal on the bottom screen
+  (opaque; dismiss on L1 release) — not a notification (fixes-24b).
+* Remap buttons (fixes-24b): Setup > AYN Thor > Controller > **Remap buttons…** runs
+  `thor-remap-menu` (omarchy-menu-select wizard). It edits
+  `~/.config/omarchy-thor/inputplumber/thor-desktop.yaml` and reloads with `thor-pad-mode`.
+  L1 is reserved for the shortcut layer. `thor-pad-mode` still prefers that user path over
+  stock for both desktop and gamepad profiles.
 * How: `thor-desktop.yaml` maps L1 -> KeyF19 and X -> KeyF18 (keysyms F19 / XF86Launch9,
   xkeyboard-config 2.48 symbols/inet:104/202; no Omarchy bind uses them). InputPlumber passes press
   and release (IP 0.83 event/value.rs:237). `/usr/share/omarchy-thor/hypr/thor-l1.lua`, loaded from the

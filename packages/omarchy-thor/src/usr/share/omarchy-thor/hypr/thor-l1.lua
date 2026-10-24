@@ -17,15 +17,15 @@
 --    (hl.timer, LuaBindingsToplevel.cpp:460-528) also leaves the submap once F19 is no
 --    longer down (hl.is_key_down, LuaBindingsToplevel.cpp:418-457), e.g. if InputPlumber
 --    restarts mid-hold, and thor-pad-mode resets the submap on every mode switch.
---  * The same timer shows the legend as a notification when L1 is held ~1 s without
---    another button, and dismisses it on release (omarchy-notification-send/-dismiss).
+--  * The same timer shows the legend in a floating terminal (thor-button-guide --l1) when L1 is held
+--    ~1 s without another button; L1 release closes that window (fixes-24b).
 --
 -- In desktop mode A and R2 both send mouse Left, B and L2 both send Right, R1 sends Middle
 -- (thor-desktop.yaml), and the left stick sends arrow keys like the D-pad, so
 -- L1+R2 = L1+A, L1+L2 = L1+B and L1+left stick = L1+D-pad.
 --
 -- To add a shortcut: add one row to LAYER below ({ button, legend text, key, action }).
--- The legend notification and the bind come from the same row.
+-- The floating L1 legend (thor-button-guide --l1-show) and the bind stay in sync with LAYER.
 
 local SUBMAP = "thor-l1"
 
@@ -76,6 +76,14 @@ local LAYER = {
   { "L3",     "previous workspace", "XF86Launch6", hl.dsp.focus({ workspace = "m-1" }) },
   { "R3",     "next workspace",     "XF86Launch7", hl.dsp.focus({ workspace = "m+1" }) },
   { "Home",   "window to next workspace", "XF86Launch8", window_to_next_workspace },
+  -- fixes-24: hardware Vol± are NOT on the InputPlumber pad. Vol+ = gpio-keys KEY_VOLUMEUP,
+  -- Vol- = pon_resin KEY_VOLUMEDOWN (qcs8550-ayn-common.dtsi); xkb maps them to
+  -- XF86AudioRaiseVolume / XF86AudioLowerVolume (symbols/inet). Omarchy binds those to
+  -- volume globally (default/hypr/bindings/media.lua). Inside this submap only, they drive
+  -- thor-brightness on the focused screen; without L1 the global volume binds still win
+  -- (KeybindManager.cpp:652 — submap binds match only inside the submap).
+  { "Vol Up",   "brightness up",   "XF86AudioRaiseVolume", "thor-brightness --screen focused +5%", { repeating = true, locked = true } },
+  { "Vol Down", "brightness down", "XF86AudioLowerVolume", "thor-brightness --screen focused 5%-", { repeating = true, locked = true } },
 }
 
 local held, used, shown = false, false, false
@@ -94,19 +102,10 @@ local function run(action)
   end
 end
 
-local function legend()
-  local lines = {}
-  for _, row in ipairs(LAYER) do lines[#lines + 1] = row[1] .. ": " .. row[2] end
-  return table.concat(lines, "\n")
-end
-
-local function shell_quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
-
 local function hide_legend()
-  if shown then
-    shown = false
-    hl.exec_cmd("omarchy-notification-dismiss " .. shell_quote(LEGEND_TITLE))
-  end
+  if not shown then return end
+  shown = false
+  hl.exec_cmd("thor-l1-legend hide")
 end
 
 local function leave()
@@ -120,9 +119,8 @@ timer = hl.timer(function()
   if not held or hl.get_current_submap() ~= SUBMAP or not hl.is_key_down("F19") then
     leave()                                  -- watchdog: never stay in the layer without L1
   elseif not used and not shown then
-    shown = true                             -- held ~1 s with no other button: legend
-    hl.exec_cmd("omarchy-notification-send -g input-gaming -t 20000 " .. shell_quote(LEGEND_TITLE)
-      .. " " .. shell_quote(legend()))
+    shown = true                             -- held ~1 s with no other button: floating legend
+    hl.exec_cmd("thor-l1-legend show")
   end
 end, { timeout = 1000, type = "repeat" })
 timer:set_enabled(false)
@@ -140,11 +138,11 @@ o.bind("F19", nil, function() if held then leave() end end,
 
 hl.define_submap(SUBMAP, function()
   for _, row in ipairs(LAYER) do
-    local action = row[4]
+    local action, opts = row[4], row[5] or {}
     o.bind(row[3], "Controller L1 + " .. row[1] .. ": " .. row[2], function()
       used = true
       hide_legend()
       run(action)
-    end)
+    end, opts)
   end
 end)

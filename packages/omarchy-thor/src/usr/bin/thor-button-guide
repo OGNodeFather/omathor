@@ -1,13 +1,14 @@
 #!/bin/bash
-# thor-button-guide — the AYN Thor controller's desktop-mode button map (fixes-20).
-#   thor-button-guide          open it in a small floating terminal (menu: Setup >
-#                              AYN Thor > Controller > Button guide)
-#   thor-button-guide --show   print it here and wait for any button/key/click/tap
-#   thor-button-guide --text   print it and exit
-# The window is an org.omarchy.terminal, which Omarchy floats (default/hypr/apps/system.lua:6-11)
-# and omarchy-thor's thor.lua caps to one screen. It closes on any key (Y = Esc,
-# Start = Enter, D-pad) or any click (A/B/R1/R2/L2, a touch tap): xterm mouse reporting
-# (DECSET 1000) turns a click into input on stdin, so no keyboard is needed.
+# thor-button-guide — the AYN Thor controller's desktop-mode button map (fixes-20/24b).
+#   thor-button-guide            open full guide in a small floating terminal
+#   thor-button-guide --show     print full guide here; wait for any key/click/tap
+#   thor-button-guide --text     print full guide and exit
+#   thor-button-guide --l1       open L1-layer legend in a floating terminal (used by
+#                                thor-l1.lua when L1 is held ~1 s; dismiss on L1 release)
+#   thor-button-guide --l1-show  print the L1-layer legend (short lines, one column)
+# The window is an org.omarchy.terminal, which Omarchy floats (default/hypr/apps/system.lua)
+# and omarchy-thor's thor.lua caps to one screen. Opaque terminal background (not a
+# notification) so it stays readable on the wallpaper at scale 2.5.
 # Keep in sync with /usr/share/omarchy-thor/hypr/thor-l1.lua and docs/BOOT.md.
 set -u
 
@@ -41,6 +42,7 @@ guide() {
     "Back         screenshot"
     "L3 / R3      prev / next workspace"
     "Home         window to next workspace"
+    "Vol Up/Down  brightness up/down"
   )
   local i n=${#normal[@]}
   (( ${#layer[@]} > n )) && n=${#layer[@]}
@@ -50,20 +52,58 @@ guide() {
     printf ' %s\n' "${normal[@]}" "" "${layer[@]}"
   fi
   echo
-  echo " Hold L1 ~1 s for this list as a notification.  Any button closes."
+  echo " Hold L1 ~1 s for L1 list (floating).  Any button closes this guide."
+}
+
+# Short one-column L1 legend: fits bottom panel (~496 logical px wide @ scale 2.5).
+l1_guide() {
+  printf '%s\n' \
+    "Thor L1 shortcuts" \
+    "-----------------" \
+    "D-pad up     window -> top" \
+    "D-pad down   window -> bottom" \
+    "D-pad left   previous window" \
+    "D-pad right  next window" \
+    "A            app launcher" \
+    "B            close window" \
+    "X            on-screen keyboard" \
+    "Y            fullscreen" \
+    "Start        Omarchy menu" \
+    "Select       toggle floating" \
+    "R1           terminal" \
+    "Back         screenshot" \
+    "L3 / R3      prev / next workspace" \
+    "Home         window -> next workspace" \
+    "Vol Up/Down  brightness +/-" \
+    "" \
+    "Release L1 to close."
 }
 
 case ${1:-} in
   --text) guide; exit 0 ;;
+  --l1-show) l1_guide; exit 0 ;;
   --show)
-    printf '\e[?1049h\e[H\e[2J\e[?25l'               # alt screen, clear, hide cursor
+    printf '\e[?1049h\e[H\e[2J\e[?25l'
     trap 'printf "\e[?1000l\e[?25h\e[?1049l"' EXIT
     guide
-    printf '\e[?1000h'                                  # report mouse clicks (and taps)
-    IFS= read -rsn1 _ </dev/tty                         # any key or click
+    printf '\e[?1000h'
+    IFS= read -rsn1 _ </dev/tty
     exit 0 ;;
+  --l1)
+    # Floating legend for the L1 hold timer. Title must match thor-l1.lua LEGEND_TITLE
+    # so release can hyprctl closewindow. Prefer bottom screen (DSI-1).
+    exec setsid uwsm-app -- xdg-terminal-exec --app-id=org.omarchy.terminal \
+      --title="Thor L1 shortcuts" -e bash -c '
+        printf "\e[?25l\e[H\e[2J"
+        # Opaque high-contrast: force dark bg / light fg if the terminal honors OSC
+        printf "\e]11;#1a1b26\e\\\\\e]10;#c0caf5\e\\\\"
+        thor-button-guide --l1-show
+        # Stay open until killed (L1 release) or any key/click
+        printf "\e[?1000h"
+        IFS= read -rsn1 _ </dev/tty || true
+      ' ;;
   "")
     exec setsid uwsm-app -- xdg-terminal-exec --app-id=org.omarchy.terminal \
       --title="Thor button guide" -e thor-button-guide --show ;;
-  *) echo "usage: thor-button-guide [--show|--text]" >&2; exit 2 ;;
+  *) echo "usage: thor-button-guide [--show|--text|--l1|--l1-show]" >&2; exit 2 ;;
 esac

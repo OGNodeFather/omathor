@@ -309,6 +309,10 @@ end
 -- Cursor: keep it visible for the stick pointer. Hyprland defaults hide_on_touch = true,
 -- so any touch hid it until the next motion; software cursors avoid the msm DPU
 -- cursor plane (same fix Omarchy ships in install/user/hardware/fix-nouveau-cursor.sh).
+-- fixes-24: size 32 (Omarchy default/hypr/envs.lua is 24; small on ~367 DPI panels at scale 2.5).
+-- Cursor follows finger via thor-touch-cursor.so (see thor.lua); stick mouse unchanged.
+hl.env("XCURSOR_SIZE", "32")
+hl.env("HYPRCURSOR_SIZE", "32")
 hl.config({ cursor = { no_hardware_cursors = true, hide_on_touch = false, inactive_timeout = 0 } })
 -- InputPlumber's uinput mouse (target/mouse.rs MouseConfig::default name "InputPlumber Mouse").
 -- 0.83 stick->mouse is linear with a fixed 0.20 deadzone (event/value.rs:703-760): libinput
