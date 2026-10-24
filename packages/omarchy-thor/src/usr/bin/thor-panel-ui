@@ -47,6 +47,7 @@ PPD_STEPS = ("power-saver", "balanced", "performance")
 LED_STEPS = ("battery", "static", "off")
 REFRESH_MS = 400
 SSID_TTL = 8.0
+BRIGHTNESS_DEBOUNCE_MS = 180
 THERMAL_TTL = 1.0
 BT_TTL = 1.5
 CONF_TTL = 2.0
@@ -519,52 +520,141 @@ def _default_iface() -> str:
     return ""
 
 
-_ssid_cache: dict[str, object] = {"iface": "", "ssid": "", "t": 0.0}
+def _is_wireless(iface: str) -> bool:
+    if not iface or iface == "lo":
+        return False
+    return _p("sys", "class", "net", iface, "wireless").is_dir() or _p(
+        "sys", "class", "net", iface, "phy80211"
+    ).is_dir()
 
 
-def _ssid_for(iface: str, wireless: bool) -> str:
-    if not wireless or SYSROOT or not iface:
+def _wireless_iface() -> str:
+    """Wi-Fi tile iface: phy80211/wireless only. Never the default-route NIC."""
+    net = _p("sys", "class", "net")
+    if not net.is_dir():
         return ""
+    try:
+        names = [p.name for p in sorted(net.iterdir()) if _is_wireless(p.name)]
+    except OSError:
+        return ""
+    if not names:
+        return ""
+    default = _default_iface()
+    if default in names:
+        return default
+    for name in names:
+        if _read(_p("sys", "class", "net", name, "operstate")) == "up":
+            return name
+    return names[0]
+
+
+def _wifi_rfkill_on() -> bool | None:
+    rk = _p("sys", "class", "rfkill")
+    if not rk.is_dir():
+        return None
+    try:
+        ents = sorted(rk.iterdir())
+    except OSError:
+        return None
+    for d in ents:
+        if _read(d / "type") in ("wlan", "wifi"):
+            return _read(d / "state") == "1"
+    return None
+
+
+def parse_iw_link(out: str) -> tuple[str, int | None]:
+    """SSID and signal dBm from one `iw dev IFACE link` blob. No spawn."""
+    ssid = ""
+    m = re.search(r"^[\t ]*SSID:\s+(.+)$", out, re.M)
+    if m:
+        ssid = m.group(1).strip()
+    signal = None
+    sm = re.search(r"signal:\s+(-?\d+)\s*dBm", out)
+    if sm:
+        signal = int(sm.group(1))
+    return ssid, signal
+
+
+def signal_quality(dbm: int | None) -> str:
+    """Short English from RSSI. None → empty (caller picks a fallback)."""
+    if dbm is None:
+        return ""
+    if dbm >= -60:
+        return "strong"
+    if dbm >= -75:
+        return "ok"
+    return "weak"
+
+
+def wifi_tile_text(
+    present: bool,
+    state: str,
+    ssid: str,
+    signal_dbm: int | None = None,
+    disabled: bool = False,
+) -> tuple[str, str]:
+    """Plain-language Wi-Fi tile (label, subtitle). Never a raw `wlan0 up` headline."""
+    if not present:
+        return "Off", "no Wi-Fi"
+    if disabled or state != "up":
+        return "Off", "tap to connect"
+    if not ssid:
+        return "Not connected", "tap to connect"
+    return ssid, signal_quality(signal_dbm) or "connected"
+
+
+_ssid_cache: dict[str, object] = {"iface": "", "ssid": "", "signal": None, "t": 0.0}
+
+
+def _wifi_link(iface: str, wireless: bool) -> tuple[str, int | None]:
+    """One cached `iw dev IFACE link` for SSID + dBm. Skipped under SYSROOT."""
+    if not wireless or SYSROOT or not iface:
+        return "", None
     now = time.monotonic()
     if _ssid_cache["iface"] == iface and now - float(_ssid_cache["t"]) < SSID_TTL:
-        return str(_ssid_cache["ssid"])
+        sig = _ssid_cache["signal"]
+        return str(_ssid_cache["ssid"]), int(sig) if isinstance(sig, int) else None
     ssid = ""
+    signal: int | None = None
     try:
         out = subprocess.check_output(
             ["iw", "dev", iface, "link"], text=True, timeout=0.4, stderr=subprocess.DEVNULL
         )
-        m = re.search(r"SSID:\s+(.+)", out)
-        if m:
-            ssid = m.group(1).strip()
+        ssid, signal = parse_iw_link(out)
     except (OSError, subprocess.SubprocessError):
-        ssid = str(_ssid_cache["ssid"]) if _ssid_cache["iface"] == iface else ""
-    _ssid_cache.update({"iface": iface, "ssid": ssid, "t": now})
-    return ssid
+        if _ssid_cache["iface"] == iface:
+            ssid = str(_ssid_cache["ssid"])
+            sig = _ssid_cache["signal"]
+            signal = int(sig) if isinstance(sig, int) else None
+    _ssid_cache.update({"iface": iface, "ssid": ssid, "signal": signal, "t": now})
+    return ssid, signal
 
 
 def network_info() -> dict[str, str]:
-    iface = _default_iface()
+    iface = _wireless_iface()
     if not iface:
-        return {"iface": "", "state": "down", "ssid": "", "wireless": "", "label": "—"}
+        label, sub = wifi_tile_text(False, "down", "")
+        return {
+            "iface": "",
+            "state": "down",
+            "ssid": "",
+            "wireless": "",
+            "signal": "",
+            "label": label,
+            "sub": sub,
+        }
     state = _read(_p("sys", "class", "net", iface, "operstate")) or "unknown"
-    wireless = _p("sys", "class", "net", iface, "wireless").is_dir() or _p(
-        "sys", "class", "net", iface, "phy80211"
-    ).is_dir()
-    ssid = _ssid_for(iface, wireless)
-    if state != "up":
-        label = "off" if wireless else f"{iface} {state}"
-    elif ssid:
-        label = ssid
-    elif wireless:
-        label = f"{iface} up"
-    else:
-        label = iface
+    disabled = _wifi_rfkill_on() is False
+    ssid, signal = _wifi_link(iface, True)
+    label, sub = wifi_tile_text(True, state, ssid, signal, disabled=disabled)
     return {
         "iface": iface,
         "state": state,
         "ssid": ssid,
-        "wireless": "1" if wireless else "",
+        "wireless": "1",
+        "signal": "" if signal is None else str(signal),
         "label": label,
+        "sub": sub,
     }
 
 
@@ -1081,9 +1171,10 @@ def apply_led_brightness(value: int) -> bool:
     return ok
 
 
-def bump_brightness(screen: str, delta: int) -> None:
-    step = f"+{delta}%" if delta > 0 else f"{-delta}%-"
-    _run(["thor-brightness", "--no-osd", "--screen", screen, step])
+def set_brightness(screen: str, pct: int) -> None:
+    """Absolute backlight. thor-brightness already accepts N% (clamped 1–100)."""
+    pct = max(1, min(100, int(pct)))
+    _run(["thor-brightness", "--no-osd", "--screen", screen, f"{pct}%"])
 
 
 # ---------------------------------------------------------------------------
@@ -1254,7 +1345,7 @@ def _css(theme: dict[str, str], led_hex: str = "#0080ff") -> str:
       background-color: {bg};
       padding: 2px 3px 3px 3px;
     }}
-    .strip-btn, .bright-row button {{
+    .strip-btn {{
       background-image: none;
       background-color: {light};
       color: {fg};
@@ -1264,6 +1355,40 @@ def _css(theme: dict[str, str], led_hex: str = "#0080ff") -> str:
       min-height: 24px;
       font-weight: 700;
       font-size: 11px;
+    }}
+    .bright-row {{
+      min-height: 20px;
+    }}
+    .bright-name {{
+      font-size: 9px;
+      opacity: 0.8;
+      min-width: 42px;
+    }}
+    .bright-val {{
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 32px;
+    }}
+    .bright-row scale {{
+      min-height: 16px;
+      padding: 0 2px;
+    }}
+    .bright-row scale trough {{
+      min-height: 6px;
+      border-radius: 3px;
+      background-color: {dark};
+    }}
+    .bright-row scale highlight {{
+      background-color: {acc};
+      border-radius: 3px;
+    }}
+    .bright-row scale slider {{
+      min-width: 12px;
+      min-height: 12px;
+      margin: -4px 0;
+      background-color: {fg};
+      border: none;
+      border-radius: 6px;
     }}
     .led-swatch {{
       background-image: none;
@@ -1593,23 +1718,46 @@ def build_ui(app, vis: VisibilityIpc | None = None) -> None:
     brt_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
     brt_wrap.set_hexpand(True)
     brt_wrap.append(_caption(ICONS["brt"], "Brightness"))
-    for screen, key in (("top", "brt_top"), ("bottom", "brt_bot")):
+    brt_pending: dict[str, int] = {"top": 0, "bottom": 0}
+    brt_handlers: dict[str, object] = {}
+    for screen, key, caption in (("top", "brt_top", "Main"), ("bottom", "brt_bot", "Bottom")):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.add_css_class("bright-row")
-        name = _label("Top" if screen == "top" else "Bot", "sub")
-        name.set_size_request(28, -1)
-        val = Gtk.Label(label="—")
-        val.add_css_class("value")
-        minus = Gtk.Button(label="−")
-        plus = Gtk.Button(label="+")
-        minus.connect("clicked", lambda _b, sc=screen: _run_bg(bump_brightness, sc, -10))
-        plus.connect("clicked", lambda _b, sc=screen: _run_bg(bump_brightness, sc, 10))
+        name = Gtk.Label(label=caption, xalign=0)
+        name.add_css_class("bright-name")
+        name.set_size_request(44, -1)
+        name.set_hexpand(False)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 1)
+        scale.set_hexpand(True)
+        scale.set_draw_value(False)
+        scale.set_digits(0)
+        scale.set_increments(1, 10)
+        val = Gtk.Label(label="—", xalign=1)
+        val.add_css_class("bright-val")
+        val.set_size_request(36, -1)
+        val.set_hexpand(False)
+
+        def on_brt(_s, sc=screen, sl=scale, lab=val) -> None:
+            pct = int(sl.get_value())
+            lab.set_text(f"{pct}%")
+
+            def later(_sc=sc, _pct=pct) -> bool:
+                brt_pending[_sc] = 0
+                _run_bg(set_brightness, _sc, _pct)
+                return False
+
+            if brt_pending[sc]:
+                GLib.source_remove(brt_pending[sc])
+            brt_pending[sc] = GLib.timeout_add(BRIGHTNESS_DEBOUNCE_MS, later)
+
+        scale.connect("value-changed", on_brt)
+        brt_handlers[screen] = on_brt
         row.append(name)
-        row.append(minus)
+        row.append(scale)
         row.append(val)
-        row.append(plus)
         brt_wrap.append(row)
         labels[key] = val
+        labels[f"{key}_scale"] = scale
     strip.append(brt_wrap)
 
     sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1716,7 +1864,7 @@ def build_ui(app, vis: VisibilityIpc | None = None) -> None:
             set_pair("ram", "—", "no /proc/meminfo")
         set_pair("bat", *_battery_lines(st))
         net = st["network"]
-        set_pair("wifi", net["label"] or "—", net.get("iface") or "no interface")
+        set_pair("wifi", net.get("label") or "Off", net.get("sub") or "no Wi-Fi")
         bt = st["bluetooth"]
         set_pair("bt", str(bt.get("label") or "—"), "tap for picker")
         fan = st["fan"]
@@ -1742,8 +1890,24 @@ def build_ui(app, vis: VisibilityIpc | None = None) -> None:
             r, g, b = int(rgb["r"]), int(rgb["g"]), int(rgb["b"])
         led_hex = f"#{int(r * scale):02x}{int(g * scale):02x}{int(b * scale):02x}"
         labels["ppd"].set_text(str(st["power_profile"] or "—"))
-        for key, val in (("brt_top", st["brightness_top"]), ("brt_bot", st["brightness_bottom"])):
-            labels[key].set_text("—" if val is None else f"{int(val)}%")
+        for screen, key, raw in (
+            ("top", "brt_top", st["brightness_top"]),
+            ("bottom", "brt_bot", st["brightness_bottom"]),
+        ):
+            scale = labels[f"{key}_scale"]
+            if brt_pending.get(screen):
+                continue
+            if raw is None:
+                labels[key].set_text("—")
+                scale.set_sensitive(False)
+                continue
+            scale.set_sensitive(True)
+            pct = int(raw)
+            if int(scale.get_value()) != pct:
+                scale.handler_block_by_func(brt_handlers[screen])
+                scale.set_value(pct)
+                scale.handler_unblock_by_func(brt_handlers[screen])
+            labels[key].set_text(f"{pct}%")
         if "osk" in st:
             now_osk = bool(st["osk"])
             if now_osk != osk:

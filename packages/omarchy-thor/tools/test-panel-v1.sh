@@ -144,7 +144,7 @@ mkdir -p "$FAKE/proc/net" "$FAKE/sys/class/thermal/thermal_zone0" \
   "$FAKE/sys/class/hwmon/hwmon0" \
   "$FAKE/sys/class/backlight/ae96000.dsi.0" \
   "$FAKE/sys/class/backlight/ae94000.dsi.0" \
-  "$FAKE/sys/class/net/wlan0" \
+  "$FAKE/sys/class/net/wlan0/phy80211" \
   "$FAKE/sys/class/rfkill/rfkill0" \
   "$FAKE/var/lib/thor-fan" \
   "$FAKE/etc/thor"
@@ -193,6 +193,9 @@ assert s["fan"]["pwm_pct"] == 50, s["fan"]
 assert s["brightness_top"] == 31, s["brightness_top"]
 assert s["brightness_bottom"] == 16, s["brightness_bottom"]
 assert s["network"]["iface"] == "wlan0", s["network"]
+assert s["network"]["wireless"] == "1", s["network"]
+assert s["network"]["label"] == "Not connected", s["network"]  # SYSROOT skips iw
+assert s["network"]["sub"] == "tap to connect", s["network"]
 assert s["bluetooth"]["label"] == "on", s["bluetooth"]
 assert s["rgb"]["mode"] == "static" and s["rgb"]["r"] == 255, s["rgb"]
 assert s["power_profile"] == "balanced", s["power_profile"]
@@ -275,6 +278,102 @@ else
   bad "thor-fancontrol once auto failed"
 fi
 rm -rf "$FFAN"
+
+echo "=== Wi-Fi tile copy + brightness absolute path ==="
+python3 - "$SRC/usr/bin/thor-panel-ui" "$FAKE" <<'PY' && ok "wifi_tile_text / iw parse / wireless iface / set_brightness N%" || bad "wifi/brightness helpers"
+import importlib.machinery, importlib.util, os, sys
+from pathlib import Path
+
+ui, fake = sys.argv[1], sys.argv[2]
+os.environ["THOR_PANEL_SYSROOT"] = fake
+loader = importlib.machinery.SourceFileLoader("thor_panel_ui_wifi", ui)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+
+# Pure copy — no sysfs / no iw.
+assert m.wifi_tile_text(False, "down", "") == ("Off", "no Wi-Fi")
+assert m.wifi_tile_text(True, "down", "") == ("Off", "tap to connect")
+assert m.wifi_tile_text(True, "up", "", disabled=True) == ("Off", "tap to connect")
+assert m.wifi_tile_text(True, "up", "") == ("Not connected", "tap to connect")
+assert m.wifi_tile_text(True, "up", "Cafe Guest", -52) == ("Cafe Guest", "strong")
+assert m.wifi_tile_text(True, "up", "Cafe Guest", -70) == ("Cafe Guest", "ok")
+assert m.wifi_tile_text(True, "up", "Cafe Guest", -88) == ("Cafe Guest", "weak")
+assert m.wifi_tile_text(True, "up", "Cafe Guest", None) == ("Cafe Guest", "connected")
+assert m.signal_quality(-60) == "strong"
+assert m.signal_quality(-75) == "ok"
+assert m.signal_quality(-76) == "weak"
+assert m.signal_quality(None) == ""
+
+iw = """Connected to aa:bb:cc:dd:ee:ff (on wlan0)
+	SSID: Cafe Guest
+	freq: 5180.0
+	RX: 1234 bytes (10 packets)
+	TX: 567 bytes (4 packets)
+	signal: -52 dBm
+	rx bitrate: 400.0 MBit/s
+"""
+assert m.parse_iw_link(iw) == ("Cafe Guest", -52)
+assert m.parse_iw_link("Not connected.\n") == ("", None)
+# Same iw blob feeds both fields — no second spawn on the hot path.
+ssid, dbm = m.parse_iw_link(iw)
+assert m.wifi_tile_text(True, "up", ssid, dbm) == ("Cafe Guest", "strong")
+
+# Default-route eth0 must not become the Wi-Fi tile.
+net = Path(fake) / "sys/class/net"
+eth = net / "eth0"
+eth.mkdir(parents=True, exist_ok=True)
+(eth / "operstate").write_text("up\n")
+(Path(fake) / "proc/net/route").write_text(
+    "Iface Destination Gateway Flags\n"
+    "eth0 00000000 00000000 0003 0 0 0 0 0 0 0\n"
+)
+(net / "wlan0/operstate").write_text("down\n")
+info = m.network_info()
+assert info["iface"] == "wlan0", info
+assert info["wireless"] == "1", info
+assert info["label"] == "Off", info
+assert info["sub"] == "tap to connect", info
+assert "wlan0" not in info["label"]
+
+# No wireless NIC at all.
+import shutil
+shutil.rmtree(net / "wlan0")
+info = m.network_info()
+assert info["iface"] == "", info
+assert info["wireless"] == "", info
+assert info["label"] == "Off", info
+assert info["sub"] == "no Wi-Fi", info
+
+# Wireless up, rfkill blocked → Off (not "wlan0 up").
+(net / "wlan0/phy80211").mkdir(parents=True)
+(net / "wlan0/operstate").write_text("up\n")
+rk = Path(fake) / "sys/class/rfkill/rfkill1"
+rk.mkdir(parents=True, exist_ok=True)
+(rk / "type").write_text("wlan\n")
+(rk / "state").write_text("0\n")
+info = m.network_info()
+assert info["iface"] == "wlan0", info
+assert info["label"] == "Off", info
+assert info["sub"] == "tap to connect", info
+(rk / "state").write_text("1\n")
+info = m.network_info()
+assert info["label"] == "Not connected", info  # SYSROOT: no iw SSID
+assert info["sub"] == "tap to connect", info
+
+# Absolute N% through thor-brightness (mocked _run).
+calls = []
+m._run = lambda argv, timeout=4: (calls.append(list(argv)), True)[1]
+m.set_brightness("top", 42)
+m.set_brightness("bottom", 7)
+m.set_brightness("top", 0)
+m.set_brightness("bottom", 150)
+assert calls[0] == ["thor-brightness", "--no-osd", "--screen", "top", "42%"], calls
+assert calls[1] == ["thor-brightness", "--no-osd", "--screen", "bottom", "7%"], calls
+assert calls[2] == ["thor-brightness", "--no-osd", "--screen", "top", "1%"], calls
+assert calls[3] == ["thor-brightness", "--no-osd", "--screen", "bottom", "100%"], calls
+assert m.BRIGHTNESS_DEBOUNCE_MS == 180
+PY
 
 echo "=== layout + absolute sensor paths ==="
 layout=$(python3 "$SRC/usr/bin/thor-panel-ui" --dump-layout)
@@ -564,6 +663,28 @@ grep -q 'hl.dsp.window.close' "$SRC/usr/bin/thor-panel-ui" && ok "Close uses L1 
 grep -q 'hl.dsp.window.fullscreen' "$SRC/usr/bin/thor-panel-ui" && ok "Maximize uses hl.dsp.window.fullscreen" || bad "Maximize not on hl.dsp"
 grep -q 'hl.dsp.focus({ workspace' "$SRC/usr/bin/thor-panel-ui" && ok "WS buttons use hl.dsp.focus workspace" || bad "WS not on hl.dsp"
 grep -q 'thor-brightness' "$SRC/usr/bin/thor-panel-ui" && ok "brightness via thor-brightness" || bad "no thor-brightness"
+grep -q 'def set_brightness' "$SRC/usr/bin/thor-panel-ui" && ok "brightness writes absolute N%" || bad "no set_brightness"
+if grep -nE 'bump_brightness|else "Bot"' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "old −/+ Top/Bot brightness rows still present"
+else
+  ok "old −/+ Top/Bot brightness rows gone"
+fi
+grep -q '"Main"' "$SRC/usr/bin/thor-panel-ui" && grep -q '"Bottom"' "$SRC/usr/bin/thor-panel-ui" \
+  && ok "brightness labels are Main / Bottom" || bad "brightness labels not Main/Bottom"
+grep -q 'BRIGHTNESS_DEBOUNCE_MS' "$SRC/usr/bin/thor-panel-ui" && ok "brightness scale debounce constant" || bad "no brightness debounce"
+grep -q 'handler_block_by_func' "$SRC/usr/bin/thor-panel-ui" && ok "scale sync blocks handlers" || bad "no handler_block"
+grep -q 'def wifi_tile_text' "$SRC/usr/bin/thor-panel-ui" && ok "wifi_tile_text helper" || bad "no wifi_tile_text"
+grep -q 'def _wireless_iface' "$SRC/usr/bin/thor-panel-ui" && ok "Wi-Fi tile uses wireless iface" || bad "no _wireless_iface"
+if grep -n 'f"{iface} up"' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "Wi-Fi tile still headlines raw iface up"
+else
+  ok "no raw wlan0-up Wi-Fi headline"
+fi
+if grep -n 'net.get("iface")' "$SRC/usr/bin/thor-panel-ui"; then
+  bad "Wi-Fi subtitle still dumps the iface name"
+else
+  ok "Wi-Fi subtitle is not the iface name"
+fi
 grep -q 'thor-ctl' "$SRC/usr/bin/thor-panel-ui" && ok "fan/profile/LED via thor-ctl" || bad "no thor-ctl"
 grep -q 'omarchy-launch-wifi' "$SRC/usr/bin/thor-panel-ui" && ok "Wi-Fi opens omarchy-launch-wifi" || bad "no omarchy-launch-wifi"
 grep -q 'omarchy-launch-bluetooth' "$SRC/usr/bin/thor-panel-ui" && ok "BT opens omarchy-launch-bluetooth" || bad "no omarchy-launch-bluetooth"
