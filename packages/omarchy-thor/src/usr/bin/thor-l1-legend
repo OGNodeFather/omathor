@@ -1,0 +1,20 @@
+#!/bin/bash
+# thor-l1-legend — show/hide the floating L1 shortcut legend (fixes-24b).
+#   thor-l1-legend show    open on the bottom screen (opaque terminal)
+#   thor-l1-legend hide    close any "Thor L1 shortcuts" window + old notification
+set -u
+TITLE="Thor L1 shortcuts"
+case ${1:-} in
+  show)
+    hyprctl dispatch focusmonitor DSI-1 >/dev/null 2>&1 || true
+    exec thor-button-guide --l1 ;;
+  hide)
+    addr=$(hyprctl clients -j 2>/dev/null | jq -r --arg t "$TITLE" \
+      '.[] | select(.title == $t) | .address' | head -n1)
+    if [[ -n ${addr:-} ]]; then
+      hyprctl dispatch closewindow "address:$addr" >/dev/null 2>&1 || true
+    fi
+    omarchy-notification-dismiss "$TITLE" 2>/dev/null || true
+    exit 0 ;;
+  *) echo "usage: thor-l1-legend show|hide" >&2; exit 2 ;;
+esac

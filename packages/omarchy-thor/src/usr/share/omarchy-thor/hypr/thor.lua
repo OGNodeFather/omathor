@@ -11,6 +11,12 @@
 --         backlight ae94000.dsi.0); panel-ddic-ch13726a.c rpminiv2 mode ("ch13726a,thor", 60 Hz only)
 -- transform 3 = 270 deg (wl_output), the same as xrandr "right" / KWin "Rotated270".
 -- Logical sizes at scale 2.5: top 768x432, bottom 496x432 -> bottom centred below top.
+-- fixes-24 (scale): keep 2.5 on both panels. Thorch kwinoutputconfig.json uses 2.5 /
+-- Rotated270; physical DPI ≈ 367 (top 6") / 419 (bottom 3.92"); effective ≈ 147 / 168.
+-- Same scale keeps both panels 432 logical px tall so the bottom strip centres at 136x432.
+-- thorch-display-setup's runtime scale=2 disagrees with that JSON; we follow the JSON.
+-- Per-monitor scales would break the aligned landscape layout. Cursor size is bumped to
+-- 32 in omarchy-thor-sync (Omarchy default 24 is small on these panels).
 hl.monitor({ output = "DSI-2", mode = "1080x1920@120", position = "0x0",   scale = 2.5, transform = 3 })
 hl.monitor({ output = "DSI-1", mode = "1080x1240@60",  position = "136x432", scale = 2.5, transform = 3 })
 -- External display over USB-C DisplayPort alt mode (DP-1), placed to the right.
@@ -22,17 +28,30 @@ hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale
 -- top), both rotation = <90>. DSI-2=top /
 -- DSI-1=bottom is Thorch's mapping (thorch-display-setup, kwinoutputconfig.json,
 -- thorch-kwin-touch-map); only hardware can confirm the connector numbering.
--- Touch: Hyprland 0.56 does NOT rotate touch from the monitor transform
--- (InputManager.cpp setTouchDeviceConfigs only applies input:touchdevice:transform
--- when set, default -1). Rotation comes from Thorch's udev
--- LIBINPUT_CALIBRATION_MATRIX "0 -1 1 1 0 0" (/usr/lib/udev/rules.d/90-thor-touchscreen.rules).
--- If touches land rotated on hardware, add e.g. transform = 0..7 to the device
--- lines below (that overrides the udev matrix).
--- Bind each FocalTech touchscreen to its panel. Names come from the DT
--- "label" properties (ROCKNIX patch 0015 lets edt-ft5x06 use them).
--- Check with: hyprctl devices
-hl.device({ name = "top_touchscreen", output = "DSI-2" })
-hl.device({ name = "bottom_touchscreen", output = "DSI-1" })
+-- Touch (fixes-24/24b): Hyprland 0.56 intentionally detaches touch from the pointer
+-- (Touch.cpp + InputManager.cpp:742-745; upstream "touch: detach from pointer input",
+-- 2025-08). Lua has no touch events (LuaEventHandler knownEvents) and socket2 posts
+-- none, so a small plugin warps the cursor to the finger on down/motion via
+-- Event::bus()->m_events.input.touch.* (same bus Touch.cpp emits; hyprgrass pattern)
+-- and Pointer::pointerController()->warpTo. Stick mouse (InputPlumber relative) is
+-- unchanged. hide_on_touch stays false in omarchy-thor-sync.
+-- Rotation: Thorch udev LIBINPUT_CALIBRATION_MATRIX "0 -1 1 1 0 0" (= Hyprland
+-- MATRICES[1], 90°; InputManager.hpp:67-72). setTouchDeviceConfigs only applies a
+-- transform when set (default -1 leaves udev alone). We set transform = 1 explicitly
+-- so the same matrix sticks if udev is skipped. DT also has touchscreen-swapped-x-y +
+-- touchscreen-inverted-x (qcs8550-ayn-thor.dts). Output binds map each FocalTech panel
+-- (DT labels; ROCKNIX patch 0015). Check: hyprctl devices.
+-- Gestures: gestures:workspace_swipe_touch left off (no free pinch/3-finger stack).
+hl.device({ name = "top_touchscreen", output = "DSI-2", transform = 1 })
+hl.device({ name = "bottom_touchscreen", output = "DSI-1", transform = 1 })
+do
+  local plug = "/usr/lib/omarchy-thor/thor-touch-cursor.so"
+  local f = io.open(plug, "r")
+  if f then
+    f:close()
+    pcall(hl.plugin.load, plug)
+  end
+end
 
 -- Floating windows on the Thor panels.
 -- Omarchy sizes its floating windows in fixed logical pixels and centres them on

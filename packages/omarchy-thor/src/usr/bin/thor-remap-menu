@@ -1,0 +1,205 @@
+#!/bin/bash
+# thor-remap-menu — Setup > AYN Thor > Controller > Remap buttons (fixes-24b).
+# Interactive wizard (omarchy-menu-select) that edits a user copy of the desktop
+# InputPlumber profile under ~/.config/omarchy-thor/inputplumber/thor-desktop.yaml
+# and reloads it with thor-pad-mode. No antimicrox / OpenGamepadUI in this image;
+# InputPlumber exposes LoadProfilePath only (no GUI).
+set -euo pipefail
+
+UDIR=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/inputplumber
+STOCK=/usr/share/thor/inputplumber/profiles/thor-desktop.yaml
+USERF=$UDIR/thor-desktop.yaml
+
+notify() { omarchy-notification-send "$1" "${2:-}" -g input-gaming >/dev/null 2>&1 || notify-send "$1" "${2:-}" || true; }
+
+ensure_user() {
+  mkdir -p "$UDIR"
+  if [[ ! -f $USERF ]]; then
+    cp -a "$STOCK" "$USERF"
+  fi
+}
+
+# Plain labels (no TAB — omarchy-menu-select treats a leading field as a glyph).
+# L1 is omitted on purpose (LeftBumper→F19 shortcut layer). Pointer/stick axes: edit yaml.
+BUTTON_LABELS=(
+  A B X Y R1 R2 L2 Start Select
+  "D-pad Up" "D-pad Down" "D-pad Left" "D-pad Right"
+  L3 R3 Home
+  "Back (not remappable here)"
+)
+button_id() {
+  case $1 in
+    A) echo South;; B) echo East;; X) echo West;; Y) echo North;;
+    R1) echo RightBumper;; R2) echo RightTrigger;; L2) echo LeftTrigger;;
+    Start) echo Start;; Select) echo Select;;
+    "D-pad Up") echo DPadUp;; "D-pad Down") echo DPadDown;;
+    "D-pad Left") echo DPadLeft;; "D-pad Right") echo DPadRight;;
+    L3) echo LeftStick;; R3) echo RightStick;; Home) echo Guide;;
+    *) return 1;;
+  esac
+}
+
+ACTION_LABELS=(
+  "Left click" "Right click" "Middle click"
+  Enter Escape "Omarchy menu (Super+Space)" Space
+  "Arrow Up" "Arrow Down" "Arrow Left" "Arrow Right"
+  F1 Tab "Reset this button to stock"
+)
+action_id() {
+  case $1 in
+    "Left click") echo mouse_left;; "Right click") echo mouse_right;; "Middle click") echo mouse_middle;;
+    Enter) echo key_enter;; Escape) echo key_esc;;
+    "Omarchy menu (Super+Space)") echo key_menu;; Space) echo key_space;;
+    "Arrow Up") echo key_up;; "Arrow Down") echo key_down;;
+    "Arrow Left") echo key_left;; "Arrow Right") echo key_right;;
+    F1) echo key_f1;; Tab) echo key_tab;;
+    "Reset this button to stock") echo stock;;
+    *) return 1;;
+  esac
+}
+
+apply_python() {
+  local btn=${1:-} act=$2
+  python3 - "$USERF" "$STOCK" "$btn" "$act" <<'PY'
+import sys, copy, shutil
+from pathlib import Path
+import yaml
+
+userf, stockf, btn, act = sys.argv[1:5]
+user_path, stock_path = Path(userf), Path(stockf)
+
+def load(p):
+    return yaml.safe_load(p.read_text())
+
+TARGETS = {
+    "mouse_left":   [{"mouse": {"button": "Left"}}],
+    "mouse_right":  [{"mouse": {"button": "Right"}}],
+    "mouse_middle": [{"mouse": {"button": "Middle"}}],
+    "key_enter":    [{"keyboard": "KeyEnter"}],
+    "key_esc":      [{"keyboard": "KeyEsc"}],
+    "key_menu":     [{"keyboard": "KeyLeftMeta"}, {"keyboard": "KeySpace"}],
+    "key_space":    [{"keyboard": "KeySpace"}],
+    "key_up":       [{"keyboard": "KeyUp"}],
+    "key_down":     [{"keyboard": "KeyDown"}],
+    "key_left":     [{"keyboard": "KeyLeft"}],
+    "key_right":    [{"keyboard": "KeyRight"}],
+    "key_f1":       [{"keyboard": "KeyF1"}],
+    "key_tab":      [{"keyboard": "KeyTab"}],
+}
+PROTECTED = {"LeftBumper"}
+
+def button_of(entry):
+    se = entry.get("source_event") or {}
+    gp = se.get("gamepad") or {}
+    if "button" in gp:
+        return gp["button"], "button"
+    if "trigger" in gp:
+        return gp["trigger"]["name"], "trigger"
+    return None, None
+
+def stock_entry(stock, name, kind):
+    for e in stock.get("mapping") or []:
+        n, k = button_of(e)
+        if n == name and k == kind:
+            return copy.deepcopy(e)
+    return None
+
+if act == "reset_all":
+    shutil.copyfile(stock_path, user_path)
+    print("reset_all")
+    sys.exit(0)
+
+data = load(user_path)
+stock = load(stock_path)
+if btn in PROTECTED:
+    print("protected", btn)
+    sys.exit(3)
+
+kind = None
+for e in (stock.get("mapping") or []):
+    n, k = button_of(e)
+    if n == btn:
+        kind = k
+        break
+if kind is None:
+    print("unknown", btn)
+    sys.exit(2)
+
+mapping = data.setdefault("mapping", [])
+new_map = []
+for e in mapping:
+    n, k = button_of(e)
+    if n == btn and k == kind:
+        continue
+    new_map.append(e)
+
+if act == "stock":
+    se = stock_entry(stock, btn, kind)
+    if se:
+        new_map.append(se)
+else:
+    if act not in TARGETS:
+        print("bad_action", act)
+        sys.exit(2)
+    if kind == "trigger":
+        src = {"gamepad": {"trigger": {"name": btn, "deadzone": 0.3}}}
+    else:
+        src = {"gamepad": {"button": btn}}
+    new_map.append({
+        "name": f"Custom {btn}",
+        "source_event": src,
+        "target_events": copy.deepcopy(TARGETS[act]),
+    })
+
+data["mapping"] = new_map
+header = []
+for line in stock_path.read_text().splitlines():
+    if line.startswith("#") or line.strip() == "":
+        header.append(line)
+    else:
+        break
+body = yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
+user_path.write_text("\n".join(header) + ("\n" if header else "") + body)
+print("ok", btn, act)
+PY
+}
+
+main_menu() {
+  local choice
+  choice=$(omarchy-menu-select "Remap buttons (desktop mode)" \
+    "Remap a button" "Reset all to stock" "Show current file" \
+    -- --width 420) || exit 0
+  case $choice in
+    "Remap a button") remap_one ;;
+    "Reset all to stock")
+      ensure_user
+      apply_python "" reset_all
+      thor-pad-mode desktop --quiet || true
+      notify "Controller" "Desktop profile reset to stock." ;;
+    "Show current file")
+      ensure_user
+      omarchy-launch-floating-terminal-with-presentation \
+        "bash -c 'echo \"$USERF\"; echo; sed -n \"1,120p\" \"$USERF\"; echo; read -rsn1 -p \"Any key…\"'" ;;
+  esac
+}
+
+remap_one() {
+  ensure_user
+  local bname btn aname act
+  bname=$(omarchy-menu-select "Which button?" "${BUTTON_LABELS[@]}" -- --width 360) || exit 0
+  if [[ $bname == Back* ]]; then
+    notify "Controller" "Back is KeyF1 from the MCU map (ayn_mcu.yaml), not the desktop profile."
+    exit 0
+  fi
+  btn=$(button_id "$bname") || { notify "Controller" "Unknown button."; exit 1; }
+  aname=$(omarchy-menu-select "Map $bname to…" "${ACTION_LABELS[@]}" -- --width 420) || exit 0
+  act=$(action_id "$aname") || { notify "Controller" "Unknown action."; exit 1; }
+  apply_python "$btn" "$act"
+  thor-pad-mode desktop --quiet || true
+  notify "Controller" "$bname → $aname (desktop profile). AYN key still toggles gamepad."
+}
+
+case ${1:-} in
+  ""|menu) main_menu ;;
+  *) echo "usage: thor-remap-menu" >&2; exit 2 ;;
+esac

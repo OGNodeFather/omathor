@@ -14,7 +14,15 @@ SVC=org.shadowblip.InputPlumber
 IFACE=org.shadowblip.Input.CompositeDevice
 DEV_NAME="AYN Thor Layout"            # name: in 02-ayn-thor-controller.yaml
 PDIR=/usr/share/thor/inputplumber/profiles
-DESKTOP="$PDIR/thor-desktop.yaml"; GAMEPAD="$PDIR/thor-gamepad.yaml"
+# fixes-24: prefer a user copy under ~/.config/omarchy-thor/inputplumber/ if present.
+# Create with: mkdir -p ~/.config/omarchy-thor/inputplumber &&
+#   cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml ~/.config/omarchy-thor/inputplumber/
+#   (same for thor-gamepad.yaml). Edit the copy; mode switch / AYN key unchanged.
+UDIR=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/inputplumber
+profile() { # $1 = desktop|gamepad -> path
+  local name=thor-$1.yaml
+  if [[ -n ${HOME:-} && -r $UDIR/$name ]]; then echo "$UDIR/$name"; else echo "$PDIR/$name"; fi
+}
 
 cmd=${1:-status}; shift || true
 wait=0; quiet=0
@@ -52,7 +60,7 @@ current() {
 }
 
 load() {   # $1 = mode
-  local f=$DESKTOP; [[ $1 == gamepad ]] && f=$GAMEPAD
+  local f; f=$(profile "$1")
   if [[ -z $dev ]]; then
     notify "Controller" "InputPlumber is not running — raw gamepad only"; exit 1
   fi
@@ -76,5 +84,17 @@ case $cmd in
   toggle) [[ -z $dev ]] && load desktop; [[ $(current) == desktop ]] && load gamepad || load desktop ;;
   status) [[ -z $dev ]] && echo unknown || current ;;
   is) [[ -n $dev && $(current) == "$want" ]] ;;
-  *) echo "usage: thor-pad-mode desktop|gamepad|toggle|status|is MODE [--wait] [--quiet]" >&2; exit 2 ;;
+  help-custom)
+    cat <<'EOH'
+Custom InputPlumber profiles (fixes-24):
+  mkdir -p ~/.config/omarchy-thor/inputplumber
+  cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml \
+     ~/.config/omarchy-thor/inputplumber/
+  cp /usr/share/thor/inputplumber/profiles/thor-gamepad.yaml \
+     ~/.config/omarchy-thor/inputplumber/
+  # edit the copies, then: thor-pad-mode desktop|gamepad|toggle
+  # AYN key / mode switch still call thor-pad-mode; user files win when present.
+EOH
+    ;;
+  *) echo "usage: thor-pad-mode desktop|gamepad|toggle|status|is MODE|help-custom [--wait] [--quiet]" >&2; exit 2 ;;
 esac
