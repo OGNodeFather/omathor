@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# thor-panel: AYN Thor bottom-screen control panel (omarchy-thor v1).
+#   thor-panel [toggle]   show if hidden, hide otherwise
+#   thor-panel show|on    start the panel (DSI-1 becomes panel-only)
+#   thor-panel hide|off   stop it (bottom screen is a normal desktop again)
+#   thor-panel status     prints on/off (exit 0 if on) — used by the Omarchy menu check
+#   thor-panel is on|off  exit 0 when the state matches
+#
+# Off every boot on purpose: there is no persistent "panel on" flag. The only
+# runtime state is the UI process (and its pid file under $XDG_RUNTIME_DIR,
+# which is gone after reboot). Independent of desktop vs gamepad mode; L1+Y is
+# a desktop-mode shortcut (gamepad profile does not send F19), the Setup >
+# AYN Thor menu toggle works in both.
+set -u
+UI=/usr/bin/thor-panel-ui
+RUN=${XDG_RUNTIME_DIR:-/tmp}/thor-panel-$UID
+me=$(id -u)
+
+running() {
+  local p cmd
+  [[ -r $RUN/ui.pid ]] || return 1
+  p=$(tr -d '[:space:]' <"$RUN/ui.pid" 2>/dev/null)
+  [[ $p =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$p" 2>/dev/null || return 1
+  cmd=$(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null || true)
+  [[ $cmd == *thor-panel-ui* ]]
+}
+
+show() {
+  running && return 0
+  mkdir -p "$RUN"
+  rm -f "$RUN/ready"
+  if [[ -z ${WAYLAND_DISPLAY:-} && -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    echo "thor-panel: no Wayland/Hyprland session" >&2
+    return 1
+  fi
+  [[ -x $UI ]] || { echo "thor-panel: $UI missing" >&2; return 1; }
+  setsid -f "$UI" >/dev/null 2>&1 </dev/null
+  local i
+  for i in $(seq 1 50); do
+    if running && [[ -f $RUN/ready ]]; then return 0; fi
+    sleep 0.1
+  done
+  running && return 0
+  echo "thor-panel: UI failed to start" >&2
+  return 1
+}
+
+hide() {
+  local p
+  if [[ -r $RUN/ui.pid ]]; then
+    p=$(tr -d '[:space:]' <"$RUN/ui.pid" 2>/dev/null)
+    if [[ $p =~ ^[0-9]+$ ]]; then
+      kill "$p" 2>/dev/null || true
+      local i
+      for i in $(seq 1 20); do
+        kill -0 "$p" 2>/dev/null || break
+        sleep 0.05
+      done
+      kill -9 "$p" 2>/dev/null || true
+    fi
+  fi
+  # leftover from a crash (pid file gone / stale)
+  pkill -u "$me" -f '[t]hor-panel-ui' 2>/dev/null || true
+  rm -f "$RUN/ui.pid" "$RUN/ready"
+  return 0
+}
+
+case ${1:-toggle} in
+  toggle) if running; then hide; else show; fi ;;
+  show|start|on) show ;;
+  hide|stop|off) hide ;;
+  status) if running; then echo on; else echo off; exit 1; fi ;;
+  is)
+    case ${2:-} in
+      on) running ;;
+      off) running && exit 1; exit 0 ;;
+      *) echo "usage: thor-panel is on|off" >&2; exit 2 ;;
+    esac ;;
+  -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "usage: thor-panel [toggle|show|hide|status|is on|is off]" >&2; exit 2 ;;
+esac

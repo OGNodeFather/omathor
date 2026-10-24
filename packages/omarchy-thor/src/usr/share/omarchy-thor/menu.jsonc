@@ -3,6 +3,7 @@
   // the markers into ~/.config/omarchy/extensions/omarchy-menu.jsonc) >>>
   "setup.thor": {"icon":"󰮂","label":"AYN Thor","title":"AYN Thor","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "setup.thor.status": {"icon":"󰋽","label":"Status","action":"omarchy-launch-floating-terminal-with-presentation 'thor-ctl status'","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
+  "setup.thor.panel": {"icon":"󰍺","label":"Bottom control panel","checked":"thor-panel status","action":"thor-panel toggle","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl && omarchy-cmd-present thor-panel"},
   "setup.thor.fan": {"icon":"󰈐","label":"Fan","title":"Fan","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "setup.thor.fan.auto": {"icon":"󱜝","label":"Automatic (profile curve)","checked":"thor-ctl is fan-mode auto","action":"thor-menu ctl fan-mode auto","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "setup.thor.fan.quiet": {"icon":"󱑲","label":"Quiet curve","checked":"thor-ctl is fan-profile quiet","action":"thor-menu ctl fan-profile quiet","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},

@@ -52,8 +52,8 @@ Wi-Fi (ath12k), Bluetooth, audio (UCM), DP alt mode, suspend (`s2idle`), and the
 on-screen keyboard on the bottom screen.
 
 Included: the **omarchy-thor** package (Setup > AYN Thor menu in Omarchy, `thor-ctl`, fan,
-RGB, brightness, GPcal, selftest, `mkuki`) and **thor-extra-firmware**, both built from
-`packages/omarchy-thor/`.
+RGB, brightness, bottom control panel v1, GPcal, selftest, `mkuki`) and **thor-extra-firmware**,
+both built from `packages/omarchy-thor/`.
 
 ## Layout
 

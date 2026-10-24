@@ -5,7 +5,8 @@
 # only with L1 (alone it is XF86Launch9, which nothing binds). Button mappings pass
 # press and release through (IP 0.83 event/value.rs:237), so L1 is a real held key.
 # fixes-22: L3 = KeyF15, R3 = KeyF16, Home (Guide) = KeyF17 (XF86Launch6/7/8), used only
-# by the L1 layer (workspaces). Unmapped inputs (paddles) still pass through to the DS5 target.
+# by the L1 layer (L3/R3 = workspaces; Home = fullscreen as of panel v1). Unmapped inputs
+# (paddles) still pass through to the DS5 target.
 # The AYN key is not mapped here: ayn_mcu.yaml emits it as KeyF24 in every profile,
 # and Hyprland binds F24 -> thor-pad-mode toggle.
 # No top-level target_devices on purpose: loading this
@@ -176,7 +177,7 @@ mapping:
         button: RightStick
     target_events:
       - keyboard: KeyF16
-  - name: Home = F17 (L1 + Home = window to next workspace)
+  - name: Home = F17 (L1 + Home = fullscreen; was window-to-next-workspace)
     source_event:
       gamepad:
         button: Guide

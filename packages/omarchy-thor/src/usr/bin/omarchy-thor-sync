@@ -306,6 +306,16 @@ do
     if not ok then hl.exec_cmd("notify-send 'Thor L1 layer not loaded' " .. "'" .. tostring(err):gsub("[^%w%s%.:/_-]", "?") .. "'") end
   end
 end
+-- Bottom-screen control panel fallback window rules (layer-shell is preferred).
+-- Does not start the panel; off every boot until Setup > AYN Thor or L1+Y.
+do
+  local f = io.open("/usr/share/omarchy-thor/hypr/thor-panel.lua", "r")
+  if f then
+    f:close()
+    local ok, err = pcall(dofile, "/usr/share/omarchy-thor/hypr/thor-panel.lua")
+    if not ok then hl.exec_cmd("notify-send 'Thor panel rules not loaded' " .. "'" .. tostring(err):gsub("[^%w%s%.:/_-]", "?") .. "'") end
+  end
+end
 -- Cursor: keep it visible for the stick pointer. Hyprland defaults hide_on_touch = true,
 -- so any touch hid it until the next motion; software cursors avoid the msm DPU
 -- cursor plane (same fix Omarchy ships in install/user/hardware/fix-nouveau-cursor.sh).
