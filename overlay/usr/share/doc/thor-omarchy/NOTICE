@@ -56,6 +56,9 @@ thor-omarchy own files (GPL-2.0-or-later): /usr/local/bin/thor-{selftest,fan,rem
 ALSA UCM for the Thor sound card ("AYN-Thor"): /usr/share/alsa/ucm2/AYN/Thor/{AYN-Thor,HiFi}.conf
   and conf.d/sm8550/{AYN-Thor,ayn-AYNThor-}.conf symlinks, applied verbatim from ROCKNIX
   projects/ROCKNIX/packages/audio/alsa-ucm-conf/patches/SM8550/0005_Add-AYN-Thor.patch
-  (identical at tag 20261001 and commit 8b70f693; copy of the patch in this directory).
+  (ROCKNIX #2675, merged 2026-05-11; identical at tag 20261001 and commit 8b70f693;
+  copy of the patch in this directory). HiFi devices: Speaker, Headphones
+  (playback only — the 3.5 mm jack is not a headset mic), Mic (WCD938x DMIC3 /
+  SWR_MIC7), DisplayPort. Do not re-port; this is the in-tree profile.
   alsa-ucm-conf license: BSD-3-Clause (/usr/share/licenses/alsa-ucm-conf/).
   Thorch ships the same files minus the two SPK_L/SPK_R volume lines.

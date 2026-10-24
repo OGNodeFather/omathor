@@ -47,6 +47,10 @@ Building and running it never flashes ABL/OpenABL and never writes internal UFS.
   - Wi-Fi/BT, both DSI connectors and both touch devices;
   - InputPlumber, fan, RGB, backlight, GPcal;
   - `/boot/KERNEL`, pacman sandbox, and the internal-UFS read-only lock.
+  - **Audio / UCM:** shipped ROCKNIX #2675 profile (Speaker, Headphones playback-only,
+    Mic DMIC3/SWR_MIC7, DisplayPort), firmware presence, `aplay`/`arecord` when a card
+    is up. DP audio is skipped until a DP/HDMI connector is connected. Offline:
+    `packages/omarchy-thor/tools/test-audio-ucm.sh`.
 
 ## 3a. On-screen keyboard (image b)
 - **What:** wvkbd 0.20 (`wvkbd-mobintl`, GPL-3.0), built from AUR `wvkbd` 0.20-1 (aur.archlinux.org/wvkbd.git @97e855769a8f) as a non-root build user; makepkg verified the source sha512 (`1c5204dc…5f682371`). Licenses in `/usr/share/licenses/wvkbd/`, source tarball in `/usr/share/doc/thor-omarchy/sources/`.
@@ -130,7 +134,12 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
   - `thor-fan status|profile|set N|auto|bar` (group `thorfan`).
   - Manual speed is ignored at ≥85 °C. On exit the fan is left at full speed.
 - **Other Thorch ports:** thor-hw-defaults, thor-rgb (battery mode), thor-backlight, thor-debug-report, GPcal (gamepad calibration, saved to `/etc/thor/gpcal.sh`). Notices are in `/usr/share/doc/thor-omarchy/NOTICE`.
-- **Audio:** ROCKNIX `0005_Add-AYN-Thor.patch` UCM (`/usr/share/alsa/ucm2/AYN/Thor`).
+- **Audio:** ROCKNIX `0005_Add-AYN-Thor.patch` / [#2675](https://github.com/ROCKNIX/distribution/issues/2675)
+  UCM (`/usr/share/alsa/ucm2/AYN/Thor`). Already in-tree (overlay + `omarchy-thor`); **do not re-port.**
+  HiFi devices: Speaker, Headphones (playback only — not a 3.5 mm headset mic), Mic
+  (WCD938x DMIC3 / SWR_MIC7), DisplayPort (`DP0 Jack`). DP audio waits on DP video.
+  Firmware: `thor-extra-firmware` ADSP/CDSP + `aw883xx_acf.bin`. BSD-3-Clause
+  (`NOTICE`, `/usr/share/licenses/alsa-ucm-conf/`).
   - A future alsa-ucm-conf that ships the same files would make pacman report a file conflict. If that happens, delete those files.
 - **pacman:** `DisableSandboxFilesystem`, because the kernel has no Landlock; this follows Thorch. `thor-pacman-sandbox.service` re-adds it at boot if an Omarchy channel refresh overwrites pacman.conf.
 - **Internal UFS lock:** `/usr/lib/udev/rules.d/10-thor-ufs-readonly.rules`, also included in the initramfs.
@@ -171,7 +180,7 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
 - fan rpm;
 - RGB and backlight;
 - Wi-Fi (ath12k) and BT;
-- audio levels (UCM);
+- audio listen/record (UCM files are shipped; speakers, jack playback, internal mic, DP audio);
 - DP alt mode;
 - suspend: research only; s2idle is on the cmdline.
 - image b: wvkbd on Hyprland 0.56 (virtual-keyboard protocol), landing on the bottom screen, focus returning to the password prompt, the top-bar button and touch typing into Ghostty.
