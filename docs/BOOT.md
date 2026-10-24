@@ -443,10 +443,15 @@ button, let go of L1; without L1 every button does what the table above says.
 
 ## Bottom control panel (v1)
 
-Off by default every boot (no persistent "panel on" flag; the UI process lives under
-`$XDG_RUNTIME_DIR`). Toggle: **Setup > AYN Thor > Bottom control panel**, or **L1+Y** in
-desktop mode. Independent of desktop vs gamepad mode once on. When ON, DSI-1 is panel-only:
-windows that open or move there are sent to DSI-2 with a short toast.
+Off by default every boot (no persistent "panel on" flag under `~/.config`). Toggle:
+**Setup > AYN Thor > Bottom control panel**, or **L1+Y** in desktop mode. The first
+show in a session cold-starts `thor-panel-ui`; later hide/show unmap/remap the
+layer (SIGUSR1 / SIGUSR2) so the process stays alive. `thor-panel status` is the
+**visible** state (`$XDG_RUNTIME_DIR/thor-panel-$UID/ready`), not merely "process
+exists" — after reboot that directory is gone, so status is off. Independent of
+desktop vs gamepad mode once on. When ON, DSI-1 is panel-only: windows that open
+or move there are sent to DSI-2 with a short toast. When OFF, DSI-1 is a normal
+second desktop again (guard off).
 
 The layer is bound exclusively to **DSI-1** (never the focused monitor). Logical size is
 **496×432** from `thor.lua` (DSI-1 1080×1240, transform 3, scale 2.5 — swap on odd

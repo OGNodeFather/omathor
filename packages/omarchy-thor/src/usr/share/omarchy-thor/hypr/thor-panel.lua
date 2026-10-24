@@ -4,7 +4,8 @@
 -- these rules only matter when Layer Shell is unavailable and thor-panel-ui
 -- opens a regular GTK window. Harmless when the panel is off.
 --
--- Panel-on is session-only (the UI process). This file does not start the panel.
+-- Panel-on is session-only (mapped/visible under $XDG_RUNTIME_DIR; the UI
+-- process may stay alive while hidden). This file does not start the panel.
 
 if not (hl and hl.window_rule) then return end
 
