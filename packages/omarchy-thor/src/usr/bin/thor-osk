@@ -78,6 +78,11 @@ show() {
       # top screen: float over the bottom screen, leave its windows alone. Typing on
       # the bottom screen itself: reserve the space so the window shrinks above it.
       [[ $prev_mon == "$BOTTOM" ]] || exclusive=0
+      # Panel mode already owns DSI-1 (exclusive layer + shortcut row). Keep the
+      # existing 192 px cap; do not also reserve an exclusive zone against the panel.
+      if command -v thor-panel >/dev/null 2>&1 && thor-panel status >/dev/null 2>&1; then
+        exclusive=0
+      fi
     fi
     [[ -n $target && $target != "$prev_mon" ]] && focus_monitor "$target"
   fi

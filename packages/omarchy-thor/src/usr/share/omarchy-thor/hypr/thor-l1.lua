@@ -29,23 +29,8 @@
 
 local SUBMAP = "thor-l1"
 
--- fixes-22: move the focused window to the next of the focused monitor's own workspaces.
--- Omarchy gives every monitor a block of ten workspace ids (default/hypr/monitor-workspaces.lua:
--- 1-24; block_of_id l.252-254) and moves windows by slot with o.workspaces.move_window(slot)
--- (l.452-464, the SUPER+SHIFT+1..0 action, bindings/tiling.lua:22-27), which follows the window.
--- Slot = position in the block; after slot 10 it wraps to 1. A plain "m+1" would only reach
--- workspaces that already exist (helpers/MiscFunctions.cpp:380), so a lone workspace could
--- never be left; "r+1" (l.217) would run into the next monitor's block after slot 10.
-local function window_to_next_workspace()
-  local ws = hl.get_active_workspace and hl.get_active_workspace()
-  if not ws or ws.special or not ws.id or ws.id < 1 then return end
-  if not (o.workspaces and o.workspaces.move_window) then      -- not Omarchy's per-monitor setup
-    hl.dispatch(hl.dsp.window.move({ workspace = "r+1" })); return
-  end
-  local slots = o.workspaces.slots or 10
-  local slot = (ws.id - 1) % slots + 1
-  hl.dispatch(o.workspaces.move_window(slot % slots + 1))
-end
+-- window_to_next_workspace (fixes-22, L1+Home / F17) was replaced by fullscreen in
+-- the panel v1 remap; L1+L3 / L1+R3 still change workspace. Super+Shift+N is unchanged.
 local LEGEND_TITLE = "Thor L1 shortcuts"
 
 -- Omarchy's own actions (default/hypr/bindings/*.lua in Omarchy 4):
@@ -60,7 +45,7 @@ local LAYER = {
   { "A",      "app launcher",      "mouse:272", "omarchy-shell omarchy.dock apps" },        -- utilities.lua:2 SUPER+ALT+SPACE
   { "B",      "close window",      "mouse:273", hl.dsp.window.close() },                    -- tiling.lua:1 SUPER+W
   { "X",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- X = KEY_F18 in thor-desktop.yaml
-  { "Y",      "fullscreen",        "Escape", hl.dsp.window.fullscreen({ mode = "fullscreen" }) }, -- tiling.lua:8 SUPER+F
+  { "Y",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- was fullscreen; panel v1 (L1+Home takes fullscreen)
   { "Start",  "Omarchy menu",      "Return", "omarchy-menu toggle root" },                  -- utilities.lua:1 SUPER+SPACE
   { "Select", "toggle floating",   "SUPER + SPACE", hl.dsp.window.float({ action = "toggle" }) }, -- tiling.lua:7 SUPER+T; Select = Super+Space
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
@@ -75,7 +60,7 @@ local LAYER = {
   -- KEY_F17 (XF86Launch8), xkeyboard-config 2.48 symbols/inet:199-201; nothing binds them.
   { "L3",     "previous workspace", "XF86Launch6", hl.dsp.focus({ workspace = "m-1" }) },
   { "R3",     "next workspace",     "XF86Launch7", hl.dsp.focus({ workspace = "m+1" }) },
-  { "Home",   "window to next workspace", "XF86Launch8", window_to_next_workspace },
+  { "Home",   "fullscreen", "XF86Launch8", hl.dsp.window.fullscreen({ mode = "fullscreen" }) }, -- was window-to-next-workspace (F17); panel v1
   -- fixes-24: hardware Vol± are NOT on the InputPlumber pad. Vol+ = gpio-keys KEY_VOLUMEUP,
   -- Vol- = pon_resin KEY_VOLUMEDOWN (qcs8550-ayn-common.dtsi); xkb maps them to
   -- XF86AudioRaiseVolume / XF86AudioLowerVolume (symbols/inet). Omarchy binds those to

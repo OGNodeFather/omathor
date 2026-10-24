@@ -35,13 +35,13 @@ guide() {
     "A            app launcher"
     "B            close window"
     "X            on-screen keyboard"
-    "Y            fullscreen"
+    "Y            bottom control panel"
     "Start        Omarchy menu"
     "Select       toggle floating"
     "R1           terminal"
     "Back         screenshot"
     "L3 / R3      prev / next workspace"
-    "Home         window to next workspace"
+    "Home         fullscreen"
     "Vol Up/Down  brightness up/down"
   )
   local i n=${#normal[@]}
@@ -67,13 +67,13 @@ l1_guide() {
     "A            app launcher" \
     "B            close window" \
     "X            on-screen keyboard" \
-    "Y            fullscreen" \
+    "Y            bottom control panel" \
     "Start        Omarchy menu" \
     "Select       toggle floating" \
     "R1           terminal" \
     "Back         screenshot" \
     "L3 / R3      prev / next workspace" \
-    "Home         window -> next workspace" \
+    "Home         fullscreen" \
     "Vol Up/Down  brightness +/-" \
     "" \
     "Release L1 to close."

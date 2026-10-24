@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=16
+pkgrel=17
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -15,7 +15,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('941862fbfe4c42ad10de9cc88f9363f2a5479ea7a1120549080d1cd47c1e0163'  # omarchy-thor-src
+sha256sums=('468682e41b72dbfacf523f42bdcff1553178f3d59b29c8bd31a1c48a0a204ce9'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 
@@ -31,7 +31,8 @@ build() {
 package_omarchy-thor() {
   pkgdesc="AYN Thor hardware support and Omarchy integration (Setup > AYN Thor menu, bar widgets, thor-ctl)"
   license=('GPL-2.0-or-later' 'GPL-2.0-only')   # Thorch-derived tools stay GPL-2.0-only
-  depends=('omarchy' 'bash' 'python' 'python-yaml' 'jq' 'sudo' 'systemd' 'brightnessctl' 'util-linux'
+  depends=('omarchy' 'bash' 'python' 'python-yaml' 'python-gobject' 'gtk4' 'gtk4-layer-shell'
+           'jq' 'sudo' 'systemd' 'brightnessctl' 'util-linux'
            'libnotify' 'lm_sensors' 'thor-extra-firmware'
            'systemd-ukify' 'mkinitcpio'
            # Adreno 740: qcom/a740_sqe.fw, qcom/gmu_gen70200.bin, qcom/sm8550/a740_zap.mbn
@@ -70,6 +71,8 @@ package_omarchy-thor() {
   chmod 755 "$pkgdir/usr/bin/thor-button-guide"         # new in fixes-20 (Controller > Button guide)
   chmod 755 "$pkgdir/usr/bin/thor-l1-legend"           # new in fixes-24b (L1 floating legend)
   chmod 755 "$pkgdir/usr/bin/thor-remap-menu"          # new in fixes-24b (Controller > Remap buttons)
+  chmod 755 "$pkgdir/usr/bin/thor-panel"               # v1 bottom-screen control panel
+  chmod 755 "$pkgdir/usr/bin/thor-panel-ui"
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

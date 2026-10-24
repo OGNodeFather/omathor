@@ -374,14 +374,14 @@ button, let go of L1; without L1 every button does what the table above says.
 | D-pad / L.stick   | arrow keys                     | A            | app launcher (Omarchy Apps)             |
 | Start (play icon) | Enter                          | B            | close window                            |
 | Y                 | Esc                            | X            | on-screen keyboard (thor-osk toggle)    |
-| Select            | Omarchy menu (Super+Space)     | Y            | fullscreen                              |
+| Select            | Omarchy menu (Super+Space)     | Y            | bottom control panel (thor-panel toggle)|
 | L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
 | X                 | nothing on its own             | Select       | toggle floating                         |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
 | Back              | F1                             | Back         | screenshot (as Print)                   |
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
 | Home              | nothing on its own             | R3           | next workspace on this screen           |
-|                   |                                | Home         | move window to next workspace (follows) |
+|                   |                                | Home         | fullscreen (was: window to next workspace) |
 | Vol Up / Vol Down | volume (Omarchy)               | Vol Up/Down  | brightness up/down (focused screen)     |
 
 * Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
@@ -389,15 +389,15 @@ button, let go of L1; without L1 every button does what the table above says.
   that needs a button that is not already a click.
 * L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
   already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
-* L1 + L3 / R3 / Home = workspaces (fixes-22). Omarchy gives each screen its own workspaces 1-10
+* L1 + L3 / R3 = workspaces (fixes-22). Omarchy gives each screen its own workspaces 1-10
   (default/hypr/monitor-workspaces.lua). L1 + L3 / R3 = Omarchy's Super+Shift+Tab / Super+Tab
   (`m-1` / `m+1`, bindings/tiling.lua:36-37): previous / next workspace that exists on this screen,
-  wrapping; with a single workspace they do nothing. L1 + Home moves the focused window to the next
-  slot of this screen's workspaces (10 wraps to 1) with Omarchy's `o.workspaces.move_window` (as
-  Super+Shift+number, follows the window), so it also creates a new workspace. `thor-desktop.yaml`
-  maps L3 -> KeyF15, R3 -> KeyF16, Home (BTN_MODE, Guide) -> KeyF17 (keysyms XF86Launch6/7/8,
-  symbols/inet:199-201; no Omarchy bind uses them); without L1 nothing reacts to them. Before
-  fixes-22 these three passed through to the DS5 in desktop mode too; gamepad mode is unchanged.
+  wrapping; with a single workspace they do nothing. L1 + Home is fullscreen (panel v1; it used
+  to move the focused window to the next workspace slot). Super+Shift+N is unchanged.
+  `thor-desktop.yaml` maps L3 -> KeyF15, R3 -> KeyF16, Home (BTN_MODE, Guide) -> KeyF17
+  (keysyms XF86Launch6/7/8, symbols/inet:199-201; no Omarchy bind uses them); without L1
+  nothing reacts to them. Gamepad mode is unchanged (it never sends F19, so L1+Y is
+  desktop-mode only; the Setup > AYN Thor panel toggle works in both modes).
 * On-screen keyboard (L1 + X, Super+Shift+K, the bar icon; fixes-23): `thor-osk` opens wvkbd on the
   bottom screen, 192 px high in every case, 44% of the 432 px panel (4 rows of 48 px; was 380 px,
   nearly the whole bottom screen, when typing on the top screen, 216 on the bottom;
@@ -438,6 +438,40 @@ button, let go of L1; without L1 every button does what the table above says.
   button also shows the L1 list as a notification, hidden again on release.
 * Check on the device: `sudo thor-selftest` (fixes-20 lines); `hyprctl submap` while holding L1
   should print `thor-l1`.
+
+## Bottom control panel (v1)
+
+Off by default every boot (no persistent "panel on" flag; the UI process lives under
+`$XDG_RUNTIME_DIR`). Toggle: **Setup > AYN Thor > Bottom control panel**, or **L1+Y** in
+desktop mode. Independent of desktop vs gamepad mode once on. When ON, DSI-1 is panel-only:
+windows that open or move there are sent to DSI-2 with a short toast.
+
+Layout (OSK hidden), top → bottom:
+
+1. Shortcut row (always visible): Close · Maximize · workspace prev · workspace next.
+   No send-window-to-other-screen button.
+2. Dense stats/controls (Omarchy theme colours from
+   `~/.local/state/omarchy/current/theme/colors.toml`): CPU % + °C, GPU % + °C, RAM,
+   Battery, Network, Fan (editable), Power profile (tappable), Brightness (tappable).
+   No charge-limit or volume controls in v1.
+
+When the OSK opens (`thor-osk` / wvkbd, still 192 px / 216 cap): the shortcut row stays
+above, stats hide, OSK takes the bottom half (`--non-exclusive` while the panel owns DSI-1).
+
+Wiring (existing helpers only; missing sensors show "—"):
+
+* Fan: tap cycles auto → 25% → 50% → 75% → 100% → auto via `thor-ctl fan-mode`
+  (same path as Setup > AYN Thor > Fan). Needs `pwmfan` hwmon for the live %; the mode
+  file still works if the hwmon node is missing.
+* Brightness: ±10% per panel via `thor-brightness --screen top|bottom` (`ae96000.dsi.0` /
+  `ae94000.dsi.0`). Missing backlight sysfs shows "—".
+* Power profile: tap cycles power-saver → balanced → performance via `powerprofilesctl set`
+  (then `thor-power-profile.service` runs `thor-ctl power-profile`). Fallback:
+  `omarchy-powerprofiles-set`, then `thor-ctl power-profile`.
+* CPU / GPU / RAM / Battery / Network are read-only (`/proc/stat`, thermal zones,
+  Adreno busy-percent or cur/max clock, `/proc/meminfo`, `power_supply`, default route).
+
+Safety: SD-only, no ABL/UFS/EFI/fwupd changes. `thor-panel` never writes those.
 
 ## Safety: why this cannot write the Thor's internal storage
 

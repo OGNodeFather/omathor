@@ -26,6 +26,12 @@ def add(id_, icon, label, **kw):
 
 add("setup.thor", "thor", "AYN Thor", title="AYN Thor")
 add("setup.thor.status", "info", "Status", action=f"{FT} 'thor-ctl status'")
+# v1 bottom-screen control panel: session-only (off every boot). Menu works in
+# desktop and gamepad mode; L1+Y is the desktop-mode shortcut (same toggle).
+add("setup.thor.panel", "mon", "Bottom control panel",
+    when=W + " && omarchy-cmd-present thor-panel",
+    checked="thor-panel status",
+    action="thor-panel toggle")
 # Fan
 add("setup.thor.fan", "fan", "Fan", title="Fan")
 add("setup.thor.fan.auto", "fanauto", "Automatic (profile curve)", checked=is_("fan-mode", "auto"), action="thor-menu ctl fan-mode auto")

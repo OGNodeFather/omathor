@@ -12,7 +12,8 @@ directory here that contains a `manifest.json` with an id `thor.*` into
 path, then asks the shell to rescan. Enabling the widget stays the user's choice
 (`omarchy plugin enable thor.controls`), as with any third-party plugin.
 
-Stage 1 (this package version) ships no plugin: the settings are in the
-Omarchy menu (Setup > AYN Thor) and every write goes through `thor-ctl`, which
-the planned thor.controls slider panel will call as well, so the panel needs no
-new privileges, sudoers rules or config format.
+Stage 1 ships no Quickshell plugin. The v1 bottom-screen control panel is the
+dedicated `thor-panel` process (Setup > AYN Thor, or L1+Y in desktop mode);
+every write still goes through `thor-ctl` / `thor-brightness` / `powerprofilesctl`,
+so a later thor.controls QML panel needs no new privileges, sudoers rules or
+config format.

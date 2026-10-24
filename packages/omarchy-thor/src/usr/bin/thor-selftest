@@ -173,7 +173,7 @@ have pacman && { pacman -Q omarchy-thor >/dev/null 2>&1 && ok "$(pacman -Q omarc
 if (( EUID == 0 )) && have pacman; then
   q=$(pacman -Qkk omarchy-thor 2>&1 | grep -v 'backup file' | grep -c 'warning:'); (( q == 0 )) && ok "pacman -Qkk omarchy-thor: no altered files" || bad "pacman -Qkk omarchy-thor: $q warnings"
 fi
-for f in thor-ctl thor-menu thor-brightness omarchy-thor-sync thor-fan thor-osk; do [[ -x /usr/bin/$f ]] || bad "/usr/bin/$f missing"; done
+for f in thor-ctl thor-menu thor-brightness omarchy-thor-sync thor-fan thor-osk thor-panel thor-panel-ui; do [[ -x /usr/bin/$f ]] || bad "/usr/bin/$f missing"; done
 thor-ctl status >/dev/null 2>&1 && ok "thor-ctl status runs" || bad "thor-ctl status fails"
 if (( EUID == 0 )); then
   visudo -cq -f /etc/sudoers.d/50-thor-ctl && ok "sudoers drop-in 50-thor-ctl valid (visudo -c)" || bad "visudo rejects /etc/sudoers.d/50-thor-ctl"
@@ -238,6 +238,22 @@ ft=$(thor-fancontrol status 2>/dev/null | sed -n 's/^temperature: //p')
 grep -q 'keyboard: KeyF19' /usr/share/thor/inputplumber/profiles/thor-desktop.yaml 2>/dev/null && ok "desktop profile maps L1 -> F19 (shortcut layer)" || bad "desktop profile has no L1 -> F19 mapping"
 u=${SUDO_USER:-${USER:-$(id -un)}}; hb=$(getent passwd "$u" | cut -d: -f6)/.config/hypr/bindings.lua
 grep -q 'thor-l1.lua' "$hb" 2>/dev/null && ok "L1 layer referenced in $hb" || info "L1 layer not in $hb yet (run omarchy-thor-sync)"
+
+hr "Bottom control panel (v1)"
+have thor-panel && ok "thor-panel present (toggle: Setup > AYN Thor, L1+Y in desktop mode)" || bad "thor-panel missing"
+have thor-panel-ui && ok "thor-panel-ui present" || bad "thor-panel-ui missing"
+if have thor-panel; then
+  if thor-panel status >/dev/null 2>&1; then
+    info "panel is ON this session (off after reboot; not persisted)"
+  else
+    ok "panel is off (default every boot)"
+  fi
+fi
+grep -q 'thor-panel toggle' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null && ok "L1+Y = thor-panel toggle" || bad "L1+Y is not the panel toggle"
+grep -q 'Home".*fullscreen' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null && ok "L1+Home = fullscreen (XF86Launch8)" || bad "L1+Home is not fullscreen"
+grep -q 'bottom control panel' /usr/bin/thor-button-guide 2>/dev/null && ok "button guide lists L1+Y = bottom control panel" || bad "button guide missing panel bind"
+grep -q 'setup.thor.panel' /usr/share/omarchy-thor/menu.jsonc 2>/dev/null && ok "menu has Setup > AYN Thor > Bottom control panel" || bad "menu missing setup.thor.panel"
+[[ -f /usr/share/omarchy-thor/hypr/thor-panel.lua ]] && ok "thor-panel.lua fallback window rules shipped" || bad "thor-panel.lua missing"
 
 hr "Internal UFS protection (must be read-only, never written)"
 found=0

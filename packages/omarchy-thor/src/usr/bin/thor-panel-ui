@@ -1,0 +1,964 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""AYN Thor bottom-screen control panel UI (omarchy-thor v1).
+
+Started by `thor-panel show`. Exclusive layer on DSI-1 (gtk4-layer-shell) with
+a dense stats dashboard and a shortcut row. Session-only: no "panel on" file
+under ~/.config. Sensors and writes go through the helpers already shipped for
+the Thor (thor-ctl / thor-fan / thor-brightness / powerprofilesctl).
+
+  thor-panel-ui              run the panel (Wayland)
+  thor-panel-ui --dump-stats print JSON stats (no display; for tests)
+  thor-panel-ui --check      print toolkit / layer-shell availability
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+APP_ID = "org.omarchy.thor-panel"
+PANEL_OUTPUT = os.environ.get("THOR_PANEL_OUTPUT", "DSI-1")
+DESKTOP_OUTPUT = os.environ.get("THOR_PANEL_DESKTOP", "DSI-2")
+SYSROOT = os.environ.get("THOR_PANEL_SYSROOT", "")
+SHORTCUT_H = 52
+OSK_BIN = "wvkbd-mobintl"
+TOAST_GAP = 2.5
+FAN_STEPS = ("auto", "25", "50", "75", "100")
+PPD_STEPS = ("power-saver", "balanced", "performance")
+ALLOWED_CLASSES = {
+    "thor-panel",
+    "org.omarchy.thor-panel",
+    "wvkbd",
+    "wvkbd-mobintl",
+}
+ALLOWED_TITLES = {"Thor L1 shortcuts"}
+
+# ---------------------------------------------------------------------------
+# paths / small IO
+# ---------------------------------------------------------------------------
+
+def _p(*parts: str) -> Path:
+    return Path(SYSROOT, *parts) if SYSROOT else Path(*parts)
+
+
+def _read(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return default
+
+
+def _read_int(path: Path) -> int | None:
+    s = _read(path)
+    if re.fullmatch(r"-?[0-9]+", s):
+        return int(s)
+    return None
+
+
+def runtime_dir() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+
+
+def state_dir() -> Path:
+    # Must match thor-panel: ${XDG_RUNTIME_DIR:-/tmp}/thor-panel-$UID
+    return runtime_dir() / f"thor-panel-{os.getuid()}"
+
+
+def theme_path() -> Path:
+    state = os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))
+    return Path(state) / "omarchy/current/theme/colors.toml"
+
+
+def load_theme() -> dict[str, str]:
+    colors = {
+        "foreground": "#c0caf5",
+        "background": "#1a1b26",
+        "dark_background": "#16161e",
+        "lighter_background": "#24283b",
+        "selection": "#364a82",
+        "accent": "#7aa2f7",
+    }
+    text = _read(theme_path())
+    if not text:
+        return colors
+    for key in colors:
+        m = re.search(rf'^{key}\s*=\s*"(#[0-9A-Fa-f]{{6}})"', text, re.M)
+        if m:
+            colors[key] = m.group(1)
+    return colors
+
+
+# ---------------------------------------------------------------------------
+# sensors (sysfs / proc only; missing values stay None and render as "—")
+# ---------------------------------------------------------------------------
+
+def _thermal_zones() -> list[tuple[str, float]]:
+    out: list[tuple[str, float]] = []
+    base = _p("sys", "class", "thermal")
+    if not base.is_dir():
+        return out
+    for z in sorted(base.glob("thermal_zone*")):
+        kind = _read(z / "type")
+        raw = _read_int(z / "temp")
+        if not kind or raw is None:
+            continue
+        out.append((kind, raw / 1000.0))
+    return out
+
+
+def _temp_matching(needles: tuple[str, ...]) -> float | None:
+    best = None
+    for kind, t in _thermal_zones():
+        k = kind.lower()
+        if any(n in k for n in needles):
+            if best is None or t > best:
+                best = t
+    return best
+
+
+def _hottest_cpu() -> float | None:
+    t = _temp_matching(("cpu", "little", "big", "cluster"))
+    if t is not None:
+        return t
+    skip = ("battery", "pm8550", "gpu", "gpuss", "video", "display", "wifi", "wcn")
+    best = None
+    for kind, val in _thermal_zones():
+        k = kind.lower()
+        if any(s in k for s in skip):
+            continue
+        if best is None or val > best:
+            best = val
+    return best
+
+
+def _cpu_times() -> tuple[int, int] | None:
+    first = _read(_p("proc", "stat")).splitlines()
+    if not first:
+        return None
+    parts = first[0].split()
+    if not parts or parts[0] != "cpu":
+        return None
+    nums = [int(x) for x in parts[1:] if x.isdigit()]
+    if len(nums) < 4:
+        return None
+    idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+    return (sum(nums), idle)
+
+
+_cpu_prev: tuple[int, int] | None = None
+
+
+def cpu_percent() -> float | None:
+    global _cpu_prev
+    cur = _cpu_times()
+    if cur is None:
+        return None
+    if _cpu_prev is None:
+        _cpu_prev = cur
+        return None
+    dt, di = cur[0] - _cpu_prev[0], cur[1] - _cpu_prev[1]
+    _cpu_prev = cur
+    if dt <= 0:
+        return None
+    return max(0.0, min(100.0, 100.0 * (1.0 - di / dt)))
+
+
+def _gpu_busy() -> float | None:
+    candidates = (
+        _p("sys", "class", "kgsl", "kgsl-3d0", "gpu_busy_percentage"),
+        _p("sys", "class", "devfreq", "3d00000.gpu", "gpu_busy_percent"),
+        _p("sys", "class", "devfreq", "3d00000.gpu", "device", "gpu_busy_percentage"),
+        _p("sys", "devices", "platform", "soc@0", "3d00000.gpu", "gpu_busy_percent"),
+        _p("sys", "devices", "platform", "soc@0", "3d00000.gpu", "devfreq", "3d00000.gpu", "gpu_busy_percent"),
+    )
+    for path in candidates:
+        raw = _read(path)
+        if not raw:
+            continue
+        m = re.search(r"([0-9]+(?:\.[0-9]+)?)", raw)
+        if m:
+            return max(0.0, min(100.0, float(m.group(1))))
+    # last resort: current clock / max clock (not utilisation, labelled as such)
+    for dev in (
+        _p("sys", "class", "devfreq", "3d00000.gpu"),
+        _p("sys", "devices", "platform", "soc@0", "3d00000.gpu", "devfreq", "3d00000.gpu"),
+    ):
+        cur, mx = _read_int(dev / "cur_freq"), _read_int(dev / "max_freq")
+        if cur and mx:
+            return max(0.0, min(100.0, 100.0 * cur / mx))
+    return None
+
+
+def ram_info() -> tuple[int | None, int | None]:
+    info: dict[str, int] = {}
+    for line in _read(_p("proc", "meminfo")).splitlines():
+        m = re.match(r"^(MemTotal|MemAvailable):\s+([0-9]+)", line)
+        if m:
+            info[m.group(1)] = int(m.group(2)) * 1024
+    return info.get("MemTotal"), info.get("MemAvailable")
+
+
+def battery_info() -> tuple[int | None, str]:
+    base = _p("sys", "class", "power_supply")
+    if not base.is_dir():
+        return None, ""
+    for psy in sorted(base.iterdir()):
+        if _read(psy / "type").lower() != "battery":
+            continue
+        cap = _read_int(psy / "capacity")
+        status = _read(psy / "status")
+        return cap, status
+    return None, ""
+
+
+def _default_iface() -> str:
+    for line in _read(_p("proc", "net", "route")).splitlines()[1:]:
+        cols = line.split()
+        if len(cols) >= 2 and cols[1] == "00000000":
+            return cols[0]
+    net = _p("sys", "class", "net")
+    if net.is_dir():
+        for iface in sorted(net.iterdir()):
+            if iface.name == "lo":
+                continue
+            if _read(iface / "operstate") == "up":
+                return iface.name
+    return ""
+
+
+def network_info() -> dict[str, str]:
+    iface = _default_iface()
+    if not iface:
+        return {"iface": "", "state": "down", "ssid": "", "label": "—"}
+    state = _read(_p("sys", "class", "net", iface, "operstate")) or "unknown"
+    wireless = _p("sys", "class", "net", iface, "wireless").is_dir() or _p(
+        "sys", "class", "net", iface, "phy80211"
+    ).is_dir()
+    ssid = ""
+    if wireless and not SYSROOT:
+        try:
+            out = subprocess.check_output(
+                ["iw", "dev", iface, "link"], text=True, timeout=1, stderr=subprocess.DEVNULL
+            )
+            m = re.search(r"SSID:\s+(.+)", out)
+            if m:
+                ssid = m.group(1).strip()
+        except (OSError, subprocess.SubprocessError):
+            ssid = ""
+    if state != "up":
+        label = f"{iface} {state}"
+    elif ssid:
+        label = ssid
+    elif wireless:
+        label = f"{iface} up"
+    else:
+        label = iface
+    return {"iface": iface, "state": state, "ssid": ssid, "label": label}
+
+
+def _pwmfan() -> Path | None:
+    hwmon = _p("sys", "class", "hwmon")
+    if not hwmon.is_dir():
+        return None
+    for h in sorted(hwmon.glob("hwmon*")):
+        if _read(h / "name") == "pwmfan":
+            return h
+    return None
+
+
+def fan_info() -> dict[str, object]:
+    mode_raw = _read(_p("var", "lib", "thor-fan", "mode")) or "auto"
+    if mode_raw.startswith("manual "):
+        mode, speed = "manual", mode_raw.split()[-1]
+    else:
+        mode, speed = "auto", ""
+    pwm_pct = None
+    rpm = None
+    fan = _pwmfan()
+    if fan:
+        pwm = _read_int(fan / "pwm1")
+        if pwm is not None:
+            pwm_pct = int(round(pwm * 100 / 255))
+        rpm = _read_int(fan / "fan1_input")
+    return {"mode": mode, "speed": speed, "pwm_pct": pwm_pct, "rpm": rpm, "present": fan is not None}
+
+
+def brightness_of(screen: str) -> int | None:
+    dev = "ae96000.dsi.0" if screen == "top" else "ae94000.dsi.0"
+    base = _p("sys", "class", "backlight", dev)
+    cur, mx = _read_int(base / "brightness"), _read_int(base / "max_brightness")
+    if cur is None or not mx:
+        return None
+    return max(1, min(100, int(round(cur * 100 / mx))))
+
+
+def power_profile() -> str:
+    if SYSROOT:
+        return _read(_p("etc", "thor", "hardware.conf"))
+    try:
+        out = subprocess.check_output(["powerprofilesctl", "get"], text=True, timeout=1, stderr=subprocess.DEVNULL)
+        p = out.strip()
+        if p in PPD_STEPS:
+            return p
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        out = subprocess.check_output(["thor-ctl", "get", "power-profile"], text=True, timeout=2, stderr=subprocess.DEVNULL)
+        return out.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def collect_stats() -> dict[str, object]:
+    total, avail = ram_info()
+    used = (total - avail) if total and avail is not None else None
+    bat_pct, bat_st = battery_info()
+    return {
+        "cpu_pct": cpu_percent(),
+        "cpu_temp": _hottest_cpu(),
+        "gpu_pct": _gpu_busy(),
+        "gpu_temp": _temp_matching(("gpu", "gpuss", "adreno")),
+        "ram_total": total,
+        "ram_used": used,
+        "battery_pct": bat_pct,
+        "battery_status": bat_st,
+        "network": network_info(),
+        "fan": fan_info(),
+        "power_profile": power_profile(),
+        "brightness_top": brightness_of("top"),
+        "brightness_bottom": brightness_of("bottom"),
+    }
+
+
+def fmt_pct(v: float | None) -> str:
+    return "—" if v is None else f"{int(round(v))}%"
+
+
+def fmt_temp(v: float | None) -> str:
+    return "—" if v is None else f"{int(round(v))}°C"
+
+
+def fmt_bytes(n: int | None) -> str:
+    if n is None:
+        return "—"
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.1f}G"
+    return f"{n / (1 << 20):.0f}M"
+
+
+# ---------------------------------------------------------------------------
+# helpers (existing Thor tools only; never invent sysfs write paths)
+# ---------------------------------------------------------------------------
+
+def _run(argv: list[str], timeout: float = 4) -> bool:
+    try:
+        r = subprocess.run(argv, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _hypr(*args: str) -> str | None:
+    try:
+        r = subprocess.run(
+            ["hyprctl", *args],
+            timeout=2,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0:
+            return None
+        return r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _hypr_j(*args: str):
+    raw = _hypr(*args)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+
+
+def toast(title: str, body: str) -> None:
+    if _run(["omarchy-notification-send", title, body, "-g", "video-display"]):
+        return
+    _run(["notify-send", "-a", "AYN Thor", "-h", "string:x-canonical-private-synchronous:thor-panel", title, body])
+
+
+def osk_running() -> bool:
+    try:
+        r = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", OSK_BIN], stdout=subprocess.DEVNULL)
+        return r.returncode == 0
+    except OSError:
+        return False
+
+
+def cycle_fan() -> None:
+    info = fan_info()
+    cur = "auto" if info["mode"] == "auto" else str(info["speed"] or "auto")
+    nxt = FAN_STEPS[(FAN_STEPS.index(cur) + 1) % len(FAN_STEPS)] if cur in FAN_STEPS else "auto"
+    if nxt == "auto":
+        ok = _run(["thor-ctl", "fan-mode", "auto"])
+    else:
+        ok = _run(["thor-ctl", "fan-mode", "manual", nxt])
+    if not ok:
+        toast("AYN Thor", "Could not change fan (need group thor or wheel).")
+
+
+def cycle_ppd() -> None:
+    cur = power_profile()
+    nxt = PPD_STEPS[(PPD_STEPS.index(cur) + 1) % len(PPD_STEPS)] if cur in PPD_STEPS else "balanced"
+    if _run(["powerprofilesctl", "set", nxt]):
+        return
+    if _run(["omarchy-powerprofiles-set", nxt]):
+        return
+    if not _run(["thor-ctl", "power-profile", nxt]):
+        toast("AYN Thor", "Could not change the power profile.")
+
+
+def bump_brightness(screen: str, delta: int) -> None:
+    step = f"+{delta}%" if delta > 0 else f"{-delta}%-"
+    _run(["thor-brightness", "--no-osd", "--screen", screen, step])
+
+
+# ---------------------------------------------------------------------------
+# window bounce (DSI-1 is panel-only)
+# ---------------------------------------------------------------------------
+
+class WindowGuard:
+    def __init__(self) -> None:
+        self.last_addr = ""
+        self._last_toast = 0.0
+        self._lock = threading.Lock()
+
+    def _allowed(self, c: dict) -> bool:
+        cls = c.get("class") or ""
+        title = c.get("title") or ""
+        if cls in ALLOWED_CLASSES or "wvkbd" in cls.lower():
+            return True
+        if title in ALLOWED_TITLES:
+            return True
+        return False
+
+    def remember_focus(self, addr: str, cls: str = "", title: str = "") -> None:
+        if not addr:
+            return
+        if cls in ALLOWED_CLASSES or title in ALLOWED_TITLES:
+            return
+        self.last_addr = addr if addr.startswith("address:") else f"address:{addr}"
+
+    def track_active(self) -> None:
+        w = _hypr_j("activewindow", "-j")
+        if not isinstance(w, dict):
+            return
+        addr = w.get("address") or ""
+        self.remember_focus(addr, w.get("class") or "", w.get("title") or "")
+
+    def _move(self, addr: str) -> bool:
+        if not addr.startswith("address:"):
+            addr = f"address:{addr}"
+        # Hyprland 0.4x/0.5x accept a few forms; try the quiet workspace move first.
+        mons = _hypr_j("monitors", "-j")
+        ws = None
+        if isinstance(mons, list):
+            for m in mons:
+                if m.get("name") == DESKTOP_OUTPUT:
+                    ws = (m.get("activeWorkspace") or {}).get("id")
+                    break
+        if ws is not None:
+            if _hypr("dispatch", "movetoworkspacesilent", f"{ws},{addr}") is not None:
+                return True
+        if _hypr("dispatch", "movewindow", f"mon:{DESKTOP_OUTPUT},{addr}") is not None:
+            return True
+        prev = ""
+        aw = _hypr_j("activewindow", "-j")
+        if isinstance(aw, dict):
+            prev = aw.get("address") or ""
+        _hypr("dispatch", "focuswindow", addr)
+        ok = _hypr("dispatch", "movewindow", f"mon:{DESKTOP_OUTPUT}") is not None
+        if prev:
+            _hypr("dispatch", "focuswindow", f"address:{prev}")
+        return ok
+
+    def sweep(self) -> int:
+        clients = _hypr_j("clients", "-j")
+        if not isinstance(clients, list):
+            return 0
+        moved = 0
+        for c in clients:
+            if c.get("monitor") != PANEL_OUTPUT:
+                continue
+            if self._allowed(c):
+                continue
+            addr = c.get("address") or ""
+            if not addr:
+                continue
+            if self._move(addr):
+                moved += 1
+        if moved:
+            now = time.monotonic()
+            if now - self._last_toast >= TOAST_GAP:
+                self._last_toast = now
+                toast(
+                    "Bottom screen is panel-only",
+                    "Turn the control panel off (Setup → AYN Thor, or hold L1+Y) to use this screen as a desktop.",
+                )
+        return moved
+
+    def listen(self) -> None:
+        sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+        if not sig:
+            return
+        candidates = [
+            runtime_dir() / "hypr" / sig / ".socket2.sock",
+            Path("/tmp/hypr") / sig / ".socket2.sock",
+        ]
+        path = next((p for p in candidates if p.exists()), None)
+        if path is None:
+            return
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.connect(str(path))
+        except OSError:
+            return
+        buf = b""
+        while True:
+            try:
+                chunk = sock.recv(4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                ev = line.decode("utf-8", "replace")
+                name = ev.split(">>", 1)[0]
+                if name in ("openwindow", "movewindow", "movewindowv2", "workspace"):
+                    self.sweep()
+                elif name in ("activewindow", "activewindowv2"):
+                    self.track_active()
+
+
+# ---------------------------------------------------------------------------
+# GTK UI
+# ---------------------------------------------------------------------------
+
+def _css(theme: dict[str, str]) -> str:
+    fg, bg = theme["foreground"], theme["background"]
+    dark, light = theme["dark_background"], theme["lighter_background"]
+    sel, acc = theme["selection"], theme["accent"]
+    return f"""
+    window, .panel {{
+      background-color: {dark};
+      color: {fg};
+    }}
+    .shortcut {{
+      background-color: {bg};
+      padding: 4px;
+      min-height: {SHORTCUT_H - 8}px;
+    }}
+    .shortcut button {{
+      background-image: none;
+      background-color: {light};
+      color: {fg};
+      border: none;
+      border-radius: 6px;
+      padding: 8px 4px;
+      font-weight: 600;
+      font-size: 13px;
+      min-height: 40px;
+    }}
+    .shortcut button:hover, .shortcut button:active, .tile-btn:hover, .tile-btn:active {{
+      background-color: {sel};
+    }}
+    .tile, .tile-btn {{
+      background-image: none;
+      background-color: {light};
+      color: {fg};
+      border: none;
+      border-radius: 8px;
+      padding: 8px;
+      margin: 3px;
+    }}
+    .tile-btn {{
+      min-height: 72px;
+    }}
+    .title {{
+      font-size: 11px;
+      opacity: 0.72;
+    }}
+    .value {{
+      font-size: 18px;
+      font-weight: 700;
+    }}
+    .sub {{
+      font-size: 12px;
+      color: {acc};
+    }}
+    .bright-row button {{
+      background-image: none;
+      background-color: {sel};
+      color: {fg};
+      border: none;
+      border-radius: 6px;
+      min-width: 36px;
+      min-height: 32px;
+      font-weight: 700;
+    }}
+    """
+
+
+def build_ui(app) -> None:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    layer = None
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as layer
+    except (ValueError, ImportError):
+        layer = None
+
+    theme = load_theme()
+    guard = WindowGuard()
+    theme_mtime = theme_path().stat().st_mtime if theme_path().is_file() else 0.0
+
+    win = Gtk.ApplicationWindow(application=app, title="Thor panel")
+    win.set_decorated(False)
+    win.add_css_class("panel")
+    win.set_default_size(496, 432)
+
+    css = Gtk.CssProvider()
+    css.load_from_data(_css(theme).encode())
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+
+    def find_monitor():
+        display = Gdk.Display.get_default()
+        if display is None:
+            return None
+        mons = display.get_monitors()
+        for i in range(mons.get_n_items()):
+            m = mons.get_item(i)
+            conn = m.get_connector() if hasattr(m, "get_connector") else ""
+            desc = (m.get_description() or "") if hasattr(m, "get_description") else ""
+            if conn == PANEL_OUTPUT or PANEL_OUTPUT in (desc or ""):
+                return m
+        return mons.get_item(0) if mons.get_n_items() else None
+
+    monitor = find_monitor()
+    osk = False
+
+    if layer is not None:
+        layer.init_for_window(win)
+        layer.set_namespace(win, "thor-panel")
+        layer.set_layer(win, layer.Layer.TOP)
+        layer.set_anchor(win, layer.Edge.LEFT, True)
+        layer.set_anchor(win, layer.Edge.RIGHT, True)
+        layer.set_anchor(win, layer.Edge.TOP, True)
+        layer.set_anchor(win, layer.Edge.BOTTOM, True)
+        layer.set_exclusive_zone(win, -1)
+        layer.set_keyboard_mode(win, layer.KeyboardMode.NONE)
+        if monitor is not None:
+            layer.set_monitor(win, monitor)
+    elif monitor is not None:
+        win.fullscreen_on_monitor(monitor)
+
+    def apply_osk_layout(active: bool) -> None:
+        nonlocal osk
+        osk = active
+        stats.set_visible(not active)
+        if layer is None:
+            return
+        layer.set_anchor(win, layer.Edge.BOTTOM, not active)
+        if active:
+            win.set_default_size(496, SHORTCUT_H)
+            layer.set_exclusive_zone(win, SHORTCUT_H)
+        else:
+            layer.set_anchor(win, layer.Edge.BOTTOM, True)
+            layer.set_exclusive_zone(win, -1)
+
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    win.set_child(root)
+
+    shortcuts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+    shortcuts.add_css_class("shortcut")
+    root.append(shortcuts)
+
+    def last_win() -> str:
+        if guard.last_addr:
+            return guard.last_addr
+        guard.track_active()
+        return guard.last_addr
+
+    def on_close(_b) -> None:
+        addr = last_win()
+        if addr:
+            _hypr("dispatch", "closewindow", addr)
+        else:
+            _hypr("dispatch", "focusmonitor", DESKTOP_OUTPUT)
+            _hypr("dispatch", "killactive")
+
+    def on_max(_b) -> None:
+        addr = last_win()
+        if addr:
+            if not _hypr("dispatch", "fullscreen", f"1,{addr}"):
+                _hypr("dispatch", "focuswindow", addr)
+                _hypr("dispatch", "fullscreen", "1")
+        else:
+            _hypr("dispatch", "focusmonitor", DESKTOP_OUTPUT)
+            _hypr("dispatch", "fullscreen", "1")
+
+    def on_ws(delta: str) -> None:
+        _hypr("dispatch", "focusmonitor", DESKTOP_OUTPUT)
+        _hypr("dispatch", "workspace", delta)
+
+    for label, cb in (
+        ("Close", on_close),
+        ("Maximize", on_max),
+        ("WS prev", lambda _b: on_ws("m-1")),
+        ("WS next", lambda _b: on_ws("m+1")),
+    ):
+        b = Gtk.Button(label=label)
+        b.connect("clicked", cb)
+        shortcuts.append(b)
+
+    stats = Gtk.Grid()
+    stats.set_column_homogeneous(True)
+    stats.set_row_homogeneous(True)
+    stats.set_hexpand(True)
+    stats.set_vexpand(True)
+    root.append(stats)
+
+    labels: dict[str, Gtk.Label] = {}
+
+    def add_ro_tile(col: int, row: int, key: str, title: str) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.add_css_class("tile")
+        t = Gtk.Label(label=title, xalign=0)
+        t.add_css_class("title")
+        v = Gtk.Label(label="—", xalign=0)
+        v.add_css_class("value")
+        s = Gtk.Label(label="", xalign=0)
+        s.add_css_class("sub")
+        box.append(t)
+        box.append(v)
+        box.append(s)
+        stats.attach(box, col, row, 1, 1)
+        labels[key] = v
+        labels[f"{key}_sub"] = s
+
+    def add_btn_tile(col: int, row: int, key: str, title: str, cb) -> None:
+        btn = Gtk.Button()
+        btn.add_css_class("tile-btn")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t = Gtk.Label(label=title, xalign=0)
+        t.add_css_class("title")
+        v = Gtk.Label(label="—", xalign=0)
+        v.add_css_class("value")
+        s = Gtk.Label(label="tap to change", xalign=0)
+        s.add_css_class("sub")
+        box.append(t)
+        box.append(v)
+        box.append(s)
+        btn.set_child(box)
+        btn.connect("clicked", lambda _b: (cb(), refresh()))
+        stats.attach(btn, col, row, 1, 1)
+        labels[key] = v
+        labels[f"{key}_sub"] = s
+
+    add_ro_tile(0, 0, "cpu", "CPU")
+    add_ro_tile(1, 0, "gpu", "GPU")
+    add_ro_tile(0, 1, "ram", "RAM")
+    add_ro_tile(1, 1, "bat", "Battery")
+    add_ro_tile(0, 2, "net", "Network")
+    add_btn_tile(1, 2, "fan", "Fan", cycle_fan)
+    add_btn_tile(0, 3, "ppd", "Power profile", cycle_ppd)
+
+    # Brightness: tappable ± per panel (existing thor-brightness helper)
+    bright = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    bright.add_css_class("tile")
+    bt = Gtk.Label(label="Brightness", xalign=0)
+    bt.add_css_class("title")
+    bright.append(bt)
+    for screen, key in (("top", "brt_top"), ("bottom", "brt_bot")):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        row.add_css_class("bright-row")
+        name = Gtk.Label(label=("Top" if screen == "top" else "Bottom"), xalign=0, hexpand=True)
+        name.add_css_class("sub")
+        val = Gtk.Label(label="—")
+        val.add_css_class("value")
+        minus = Gtk.Button(label="−")
+        plus = Gtk.Button(label="+")
+        minus.connect("clicked", lambda _b, sc=screen: (bump_brightness(sc, -10), refresh()))
+        plus.connect("clicked", lambda _b, sc=screen: (bump_brightness(sc, 10), refresh()))
+        row.append(name)
+        row.append(minus)
+        row.append(val)
+        row.append(plus)
+        bright.append(row)
+        labels[key] = val
+    stats.attach(bright, 1, 3, 1, 1)
+
+    def set_pair(key: str, value: str, sub: str) -> None:
+        labels[key].set_text(value)
+        labels[f"{key}_sub"].set_text(sub)
+
+    def refresh(_=None) -> bool:
+        nonlocal theme_mtime
+        st = collect_stats()
+        set_pair("cpu", f"{fmt_pct(st['cpu_pct'])}  {fmt_temp(st['cpu_temp'])}", "load + hottest CPU zone")
+        gpu_sub = "load + GPU zone"
+        if st["gpu_pct"] is None:
+            gpu_sub = "no sensor"
+        set_pair("gpu", f"{fmt_pct(st['gpu_pct'])}  {fmt_temp(st['gpu_temp'])}", gpu_sub)
+        if st["ram_total"]:
+            set_pair("ram", f"{fmt_bytes(st['ram_used'])} / {fmt_bytes(st['ram_total'])}", "used / total")
+        else:
+            set_pair("ram", "—", "no /proc/meminfo")
+        bat = st["battery_pct"]
+        bst = (st["battery_status"] or "").lower()
+        if bat is None:
+            set_pair("bat", "—", "no battery sysfs")
+        else:
+            extra = bst if bst else ""
+            set_pair("bat", f"{int(bat)}%", extra)
+        net = st["network"]
+        set_pair("net", net["label"] or "—", net.get("iface") or "no interface")
+        fan = st["fan"]
+        if not fan["present"] and fan["pwm_pct"] is None:
+            set_pair("fan", "—", "pwmfan missing")
+        else:
+            if fan["mode"] == "manual":
+                set_pair("fan", f"{fan['speed']}%", "manual · tap to cycle")
+            else:
+                pct = fan["pwm_pct"]
+                set_pair("fan", f"{pct}%" if pct is not None else "auto", "auto · tap to cycle")
+        ppd = st["power_profile"] or "—"
+        set_pair("ppd", ppd, "tap to cycle")
+        for key, val in (("brt_top", st["brightness_top"]), ("brt_bot", st["brightness_bottom"])):
+            labels[key].set_text("—" if val is None else f"{int(val)}%")
+        now_osk = osk_running()
+        if now_osk != osk:
+            apply_osk_layout(now_osk)
+        p = theme_path()
+        try:
+            mt = p.stat().st_mtime
+        except OSError:
+            mt = theme_mtime
+        if mt != theme_mtime:
+            theme_mtime = mt
+            css.load_from_data(_css(load_theme()).encode())
+        guard.track_active()
+        return True
+
+    def on_map(_w) -> None:
+        d = state_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (d / "ready").write_text("1", encoding="utf-8")
+        guard.sweep()
+        refresh()
+
+    def cleanup(*_a) -> None:
+        d = state_dir()
+        for name in ("ui.pid", "ready"):
+            try:
+                (d / name).unlink()
+            except OSError:
+                pass
+        app.quit()
+
+    win.connect("map", on_map)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: GLib.idle_add(cleanup))
+
+    threading.Thread(target=guard.listen, name="thor-panel-hypr", daemon=True).start()
+    GLib.timeout_add(1000, refresh)
+    GLib.timeout_add(400, lambda: (apply_osk_layout(osk_running()) if osk_running() != osk else None, True)[1])
+    GLib.timeout_add(1500, lambda: (guard.sweep(), True)[1])
+
+    win.present()
+
+
+def run_app() -> int:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gio, Gtk
+
+    flags = getattr(Gio.ApplicationFlags, "DEFAULT_FLAGS", Gio.ApplicationFlags.FLAGS_NONE)
+    app = Gtk.Application(application_id=APP_ID, flags=flags)
+    app.connect("activate", lambda a: None if a.get_windows() else build_ui(a))
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "ui.pid").write_text(str(os.getpid()), encoding="utf-8")
+    try:
+        return app.run([])
+    finally:
+        for name in ("ui.pid", "ready"):
+            try:
+                (d / name).unlink()
+            except OSError:
+                pass
+
+
+def check() -> int:
+    info = {"gtk": False, "layer_shell": False, "wayland": bool(os.environ.get("WAYLAND_DISPLAY")), "error": ""}
+    try:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk  # noqa: F401
+
+        info["gtk"] = True
+        try:
+            gi.require_version("Gtk4LayerShell", "1.0")
+            from gi.repository import Gtk4LayerShell  # noqa: F401
+
+            info["layer_shell"] = True
+        except (ValueError, ImportError):
+            pass
+    except Exception as e:  # noqa: BLE001 — report toolkit problems, don't crash --check
+        info["error"] = str(e)
+    print(json.dumps(info, indent=2))
+    return 0 if info["gtk"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if argv and argv[0] == "--dump-stats":
+        collect_stats()  # prime /proc/stat so cpu_pct is a delta, not None
+        time.sleep(0.05)
+        print(json.dumps(collect_stats(), indent=2, default=str))
+        return 0
+    if argv and argv[0] == "--check":
+        return check()
+    if argv:
+        print("usage: thor-panel-ui [--dump-stats|--check]", file=sys.stderr)
+        return 2
+    return run_app()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
