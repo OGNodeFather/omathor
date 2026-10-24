@@ -99,6 +99,9 @@ add("setup.thor.screens.osk", "kbd", "On-screen keyboard", when=W + " && omarchy
 # Diagnostics
 add("setup.thor.diagnostics", "steth", "Diagnostics", title="Diagnostics")
 add("setup.thor.diagnostics.selftest", "hw", "Hardware selftest", action=f"{FT} thor-selftest")
+add("setup.thor.diagnostics.dp", "mon", "DP / Type-C diag",
+    when=W + " && omarchy-cmd-present thor-dp-diag",
+    action=f"{FT} thor-dp-diag")
 add("setup.thor.diagnostics.report", "doc", "Debug report (to /boot)", action=f"{FT} 'thor-ctl debug-report'")
 # Shortcut from Trigger > Hardware
 add("trigger.hardware.thor", "thor", "AYN Thor", target="setup.thor")

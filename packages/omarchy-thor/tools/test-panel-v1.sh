@@ -14,6 +14,7 @@ bash -n "$SRC/usr/bin/omarchy-thor-sync" && ok "omarchy-thor-sync bash -n" || ba
 bash -n "$SRC/usr/bin/thor-button-guide" && ok "thor-button-guide bash -n" || bad "thor-button-guide bash -n"
 bash -n "$SRC/usr/bin/thor-osk" && ok "thor-osk bash -n" || bad "thor-osk bash -n"
 bash -n "$SRC/usr/bin/thor-selftest" && ok "thor-selftest bash -n" || bad "thor-selftest bash -n"
+bash -n "$SRC/usr/bin/thor-dp-diag" && ok "thor-dp-diag bash -n" || bad "thor-dp-diag bash -n"
 python3 -m py_compile "$SRC/usr/bin/thor-panel-ui" && ok "thor-panel-ui py_compile" || bad "thor-panel-ui py_compile"
 python3 -m py_compile "$SRC/usr/lib/thor/notif-top-only" && ok "notif-top-only py_compile" || bad "notif-top-only py_compile"
 
@@ -647,7 +648,9 @@ else
 fi
 python3 "$ROOT/tools/gen-menu.py" /tmp/thor-menu-test.jsonc >/dev/null
 grep -q 'setup.thor.panel' /tmp/thor-menu-test.jsonc && ok "gen-menu emits setup.thor.panel" || bad "gen-menu panel"
+grep -q 'setup.thor.diagnostics.dp' /tmp/thor-menu-test.jsonc && ok "gen-menu emits DP / Type-C diag" || bad "gen-menu dp"
 grep -q 'setup.thor.panel' "$SRC/usr/share/omarchy-thor/menu.jsonc" && ok "shipped menu has panel" || bad "shipped menu"
+grep -q 'setup.thor.diagnostics.dp' "$SRC/usr/share/omarchy-thor/menu.jsonc" && ok "shipped menu has DP diag" || bad "shipped menu dp"
 "$SRC/usr/bin/thor-button-guide" --l1-show | grep -q 'bottom control panel' && ok "L1 legend: panel" || bad "L1 legend panel"
 "$SRC/usr/bin/thor-button-guide" --l1-show | grep -q 'fullscreen' && ok "L1 legend: Home fullscreen" || bad "L1 legend Home"
 "$SRC/usr/bin/thor-button-guide" --text | grep -q 'bottom control panel' && ok "full guide: panel" || bad "full guide panel"

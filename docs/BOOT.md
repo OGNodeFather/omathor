@@ -249,6 +249,45 @@ On the device (after ADSP is running and PipeWire has the AYN-Thor card):
 
 Offline: `packages/omarchy-thor/tools/test-audio-ucm.sh`.
 
+## DisplayPort / USB-C (diagnostics only; video and audio are unproven)
+
+Thor hardware is specified for USB-C DP alt-mode. **This image has never shown DP
+video or DP audio on a device.** Do not treat a green selftest line as a working
+monitor. The stack that *might* light a sink is already in-tree:
+
+* Kernel: `CONFIG_DRM_MSM_DP`, `CONFIG_TYPEC_DP_ALTMODE`, `CONFIG_UCSI_PMIC_GLINK`
+  (`kernel/config-7.2.0-thor-omarchy+`). ADSP must be running (blacklist guard above).
+* DRM: msm names the external connector `DP-1` (sometimes `HDMI-A-*` if a bridge
+  presents it that way). Sysfs: `/sys/class/drm/card*-DP-*`, `card*-HDMI-*`
+  (`status`, `enabled`, `dpms`, `modes`, `edid`).
+* Type-C: `/sys/class/typec/port*` from pmic_glink/UCSI. DisplayPort alt-mode is
+  SVID `0xff01` on a partner `mode*` node. A port with no partner is the usual
+  no-cable case. Charge-only cables never alt-mode.
+* Hyprland: `thor.lua` already has `DP-1` at `preferred` / `auto-right`.
+* UCM: HiFi `DisplayPort` (`DP0 Jack`, `DISPLAY_PORT_RX_0`). DP audio waits on DP video.
+
+**How to run:** `thor-dp-diag` (Setup > AYN Thor > Diagnostics > DP / Type-C diag)
+or `sudo thor-selftest` (it calls the same helper). Offline:
+`packages/omarchy-thor/tools/test-dp-diag.sh`.
+
+**How to read it:**
+
+| What you see | Meaning |
+|---|---|
+| `[OK]` UCM / Hyprland DP-1 / typec port / DRM DP node | The *stack is present*. Not a picture. |
+| `[SKIP]` no cable / disconnected / no modes | Expected with nothing plugged. Not a failure. |
+| `[SKIP]` no typec / no partner | ADSP/UCSI down, charge-only cable, or empty port. |
+| connected + modes, maybe DP SVID active | HPD/EDID *look* ready. Still hardware-unverified. |
+| connected but no modes | Cable/HPD without a usable mode list. Not a picture. |
+
+On the device, after a full-featured USB-C-to-DP (or USB-C) cable into a monitor:
+
+1. Re-run `thor-dp-diag`.
+2. Look for a typec partner + SVID `0xff01`, and `card*-DP-*` `status=connected` with modes.
+3. `hyprctl monitors` should then list `DP-1` (placed to the right of the panels).
+4. Only then try DisplayPort UCM playback (see Audio above). If video is still
+   unproven, skip audio with that reason.
+
 ## Sleep, lid and sticks (fixes-7)
 
 * **Sleep is off**, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so

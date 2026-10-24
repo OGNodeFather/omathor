@@ -49,7 +49,8 @@ scripts fetch them and check their hashes.
 **Not yet tested on hardware:** everything, including the DSI-1/DSI-2 order and touch
 orientation, InputPlumber virtual gamepad, the UFS sysfs path, fan rpm/RGB/backlight,
 Wi-Fi (ath12k), Bluetooth, audio (UCM already shipped from ROCKNIX #2675; hardware
-unverified), DP alt mode, suspend (`s2idle`), and the
+unverified), DP alt mode (`thor-dp-diag` reports link state only; video/audio
+unproven), suspend (`s2idle`), and the
 on-screen keyboard on the bottom screen.
 
 Included: the **omarchy-thor** package (Setup > AYN Thor menu in Omarchy, `thor-ctl`, fan,
