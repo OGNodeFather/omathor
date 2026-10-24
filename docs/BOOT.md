@@ -397,6 +397,13 @@ button, let go of L1; without L1 every button does what the table above says.
   maps L3 -> KeyF15, R3 -> KeyF16, Home (BTN_MODE, Guide) -> KeyF17 (keysyms XF86Launch6/7/8,
   symbols/inet:199-201; no Omarchy bind uses them); without L1 nothing reacts to them. Before
   fixes-22 these three passed through to the DS5 in desktop mode too; gamepad mode is unchanged.
+* On-screen keyboard (L1 + X, Super+Shift+K, the bar icon; fixes-23): `thor-osk` opens wvkbd on the
+  bottom screen, 192 px high in every case, 44% of the 432 px panel (4 rows of 48 px; was 380 px,
+  nearly the whole bottom screen, when typing on the top screen, 216 on the bottom;
+  `THOR_OSK_HEIGHT` overrides, clamped to 120-216). Typing into a top-screen window it floats over the bottom
+  screen (`--non-exclusive`); typing on the bottom screen it reserves its space so the window shrinks
+  above it. Colours come from the current Omarchy theme
+  (`~/.local/state/omarchy/current/theme/colors.toml`), read each time it opens.
 * How: `thor-desktop.yaml` maps L1 -> KeyF19 and X -> KeyF18 (keysyms F19 / XF86Launch9,
   xkeyboard-config 2.48 symbols/inet:104/202; no Omarchy bind uses them). InputPlumber passes press
   and release (IP 0.83 event/value.rs:237). `/usr/share/omarchy-thor/hypr/thor-l1.lua`, loaded from the

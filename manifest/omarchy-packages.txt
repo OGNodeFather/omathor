@@ -87,6 +87,7 @@ lua51
 luarocks
 man-db
 mariadb-libs
+mesa-utils
 mise-bin
 mkinitcpio
 monologue
@@ -160,6 +161,7 @@ unzip
 usage
 uwsm
 vulkan-freedreno
+vulkan-tools
 whois
 wireless-regdb
 wireplumber
