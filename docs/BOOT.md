@@ -412,10 +412,12 @@ button, let go of L1; without L1 every button does what the table above says.
   `default/hypr/bindings/media.lua`); inside the L1 submap they run
   `thor-brightness --screen focused +5%` / `5%-`.
 * UI scale stays 2.5 on both panels (fixes-24; Thorch `kwinoutputconfig.json`). Cursor size
-  is 32 (was Omarchy's 24). Touch (fixes-24b): Hyprland 0.56 detaches touch from the pointer;
-  `thor-touch-cursor.so` (loaded from `thor.lua`) warps the cursor to the finger on
-  down/motion via the compositor EventBus. `transform = 1` + DSI output binds stay. Stick
-  mouse still works. Edge workspace swipe gestures stay off.
+  is 32 (was Omarchy's 24). Touch (fixes-24b / panel fit): Hyprland 0.56 detaches touch from
+  the pointer; `thor-touch-cursor.so` warps the cursor to the finger on down/motion via the
+  EventBus, always using the device's bound output (DSI-1 / DSI-2) — motion no longer follows
+  the focused monitor. `transform = 0` overwrites the KWin udev 90° matrix (Hyprland does
+  not also apply the output transform). Stick mouse still works. Edge workspace swipe
+  gestures stay off.
 * Hold L1 ~1 s opens a floating **Thor L1 shortcuts** terminal on the bottom screen
   (opaque; dismiss on L1 release) — not a notification (fixes-24b).
 * Remap buttons (fixes-24b): Setup > AYN Thor > Controller > **Remap buttons…** runs
@@ -446,9 +448,15 @@ Off by default every boot (no persistent "panel on" flag; the UI process lives u
 desktop mode. Independent of desktop vs gamepad mode once on. When ON, DSI-1 is panel-only:
 windows that open or move there are sent to DSI-2 with a short toast.
 
+The layer is bound exclusively to **DSI-1** (never the focused monitor). Logical size is
+**496×432** from `thor.lua` (DSI-1 1080×1240, transform 3, scale 2.5 — swap on odd
+transform, then divide; unrotated 432×496 overflows the shortcut row onto DSI-2).
+
 Layout (OSK hidden), top → bottom:
 
 1. Shortcut row (always visible): Close · Maximize · workspace prev · workspace next.
+   Same Hyprland 0.56 Lua dispatchers as the L1 layer (`hl.dsp.window.close()`,
+   `hl.dsp.window.fullscreen({ mode = "maximized" })`, `hl.dsp.focus({ workspace = "m-1" / "m+1" })`).
    No send-window-to-other-screen button.
 2. Dense stats/controls (Omarchy theme colours from
    `~/.local/state/omarchy/current/theme/colors.toml`): CPU % + °C, GPU % + °C, RAM,
@@ -461,15 +469,17 @@ above, stats hide, OSK takes the bottom half (`--non-exclusive` while the panel 
 Wiring (existing helpers only; missing sensors show "—"):
 
 * Fan: tap cycles auto → 25% → 50% → 75% → 100% → auto via `thor-ctl fan-mode`
-  (same path as Setup > AYN Thor > Fan). Needs `pwmfan` hwmon for the live %; the mode
-  file still works if the hwmon node is missing.
+  (same path as Setup > AYN Thor > Fan). Live % from `pwmfan` (same walk as `thor-fan`).
+  Mode still works if the hwmon node is missing.
 * Brightness: ±10% per panel via `thor-brightness --screen top|bottom` (`ae96000.dsi.0` /
-  `ae94000.dsi.0`). Missing backlight sysfs shows "—".
+  `ae94000.dsi.0`). The displayed % is `thor-brightness --screen …` with those sysfs nodes
+  as fallback. Missing backlight shows "—".
 * Power profile: tap cycles power-saver → balanced → performance via `powerprofilesctl set`
   (then `thor-power-profile.service` runs `thor-ctl power-profile`). Fallback:
   `omarchy-powerprofiles-set`, then `thor-ctl power-profile`.
-* CPU / GPU / RAM / Battery / Network are read-only (`/proc/stat`, thermal zones,
-  Adreno busy-percent or cur/max clock, `/proc/meminfo`, `power_supply`, default route).
+* CPU / GPU / RAM / Battery / Network are read-only from the same absolute paths as
+  `thor-selftest` / `thor-fan` / `thor-gpu` (`/proc/stat`, `/proc/meminfo`, thermal zones,
+  `3d00000.gpu` devfreq, `power_supply`, default route). Paths are never CWD-relative.
 
 Safety: SD-only, no ABL/UFS/EFI/fwupd changes. `thor-panel` never writes those.
 

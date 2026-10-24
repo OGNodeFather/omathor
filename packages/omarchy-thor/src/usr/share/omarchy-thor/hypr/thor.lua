@@ -36,14 +36,17 @@ hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale
 -- and Pointer::pointerController()->warpTo. Stick mouse (InputPlumber relative) is
 -- unchanged. hide_on_touch stays false in omarchy-thor-sync.
 -- Rotation: Thorch udev LIBINPUT_CALIBRATION_MATRIX "0 -1 1 1 0 0" (= Hyprland
--- MATRICES[1], 90°; InputManager.hpp:67-72). setTouchDeviceConfigs only applies a
--- transform when set (default -1 leaves udev alone). We set transform = 1 explicitly
--- so the same matrix sticks if udev is skipped. DT also has touchscreen-swapped-x-y +
--- touchscreen-inverted-x (qcs8550-ayn-thor.dts). Output binds map each FocalTech panel
--- (DT labels; ROCKNIX patch 0015). Check: hyprctl devices.
+-- MATRICES[1], 90°; InputManager.hpp:67-72) was written for KWin, which also
+-- applies the output rotation to touch. Hyprland 0.56 does not: setTouchDeviceConfigs
+-- only stores m_boundOutput (the wlr_cursor_map_input_to_output call is commented
+-- out) and Touch.cpp maps e.pos * m_size. Stacking that 90° matrix on transform-3
+-- outputs plus the DT touchscreen-swapped-x-y (+ inverted-x) inverted one axis
+-- on the bottom panel. transform = 0 writes MATRICES[0] (identity) and replaces
+-- the udev matrix so libinput does not add a second rotation. Output binds still
+-- map each FocalTech panel (DT labels; ROCKNIX patch 0015). Check: hyprctl devices.
 -- Gestures: gestures:workspace_swipe_touch left off (no free pinch/3-finger stack).
-hl.device({ name = "top_touchscreen", output = "DSI-2", transform = 1 })
-hl.device({ name = "bottom_touchscreen", output = "DSI-1", transform = 1 })
+hl.device({ name = "top_touchscreen", output = "DSI-2", transform = 0 })
+hl.device({ name = "bottom_touchscreen", output = "DSI-1", transform = 0 })
 do
   local plug = "/usr/lib/omarchy-thor/thor-touch-cursor.so"
   local f = io.open(plug, "r")
