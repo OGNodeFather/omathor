@@ -239,7 +239,7 @@ grep -q 'keyboard: KeyF19' /usr/share/thor/inputplumber/profiles/thor-desktop.ya
 u=${SUDO_USER:-${USER:-$(id -un)}}; hb=$(getent passwd "$u" | cut -d: -f6)/.config/hypr/bindings.lua
 grep -q 'thor-l1.lua' "$hb" 2>/dev/null && ok "L1 layer referenced in $hb" || info "L1 layer not in $hb yet (run omarchy-thor-sync)"
 
-hr "Bottom control panel (v1)"
+hr "Bottom control panel"
 have thor-panel && ok "thor-panel present (toggle: Setup > AYN Thor, L1+Y in desktop mode)" || bad "thor-panel missing"
 have thor-panel-ui && ok "thor-panel-ui present" || bad "thor-panel-ui missing"
 if have thor-panel; then
@@ -254,6 +254,16 @@ grep -q 'Home".*fullscreen' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null
 grep -q 'bottom control panel' /usr/bin/thor-button-guide 2>/dev/null && ok "button guide lists L1+Y = bottom control panel" || bad "button guide missing panel bind"
 grep -q 'setup.thor.panel' /usr/share/omarchy-thor/menu.jsonc 2>/dev/null && ok "menu has Setup > AYN Thor > Bottom control panel" || bad "menu missing setup.thor.panel"
 [[ -f /usr/share/omarchy-thor/hypr/thor-panel.lua ]] && ok "thor-panel.lua fallback window rules shipped" || bad "thor-panel.lua missing"
+grep -q 'omarchy-launch-wifi' /usr/bin/thor-panel-ui 2>/dev/null && ok "panel Wi-Fi tile uses omarchy-launch-wifi" || bad "panel missing omarchy-launch-wifi"
+grep -q 'fan_apply_now' /usr/bin/thor-ctl 2>/dev/null && ok "thor-ctl fan-mode applies PWM immediately" || bad "thor-ctl fan-mode has no PWM apply"
+bat=/sys/class/power_supply/battery
+if [[ -d $bat ]]; then
+  for a in capacity status power_now voltage_now charge_counter time_to_empty_avg; do
+    [[ -r $bat/$a ]] && ok "battery sysfs $a=$(tr -d '\n' <"$bat/$a")" || info "battery sysfs $a missing"
+  done
+  [[ -r $bat/time_to_full_avg ]] && ok "battery time_to_full_avg=$(tr -d '\n' <"$bat/time_to_full_avg")" || info "battery time_to_full_avg missing (hide ETA while charging)"
+  [[ -r $bat/charge_full || -r $bat/energy_now ]] && info "battery also exports charge_full/energy_* (panel prefers power_now + charge_counter)" || ok "battery has no charge_full/energy_* (panel uses charge_counter × voltage_now)"
+fi
 
 hr "Internal UFS protection (must be read-only, never written)"
 found=0
