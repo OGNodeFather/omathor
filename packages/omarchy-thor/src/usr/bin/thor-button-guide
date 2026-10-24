@@ -29,8 +29,7 @@ guide() {
   )
   local -a layer=(
     "HOLD L1 +"
-    "D-pad up     window to top screen"
-    "D-pad down   window to bottom screen"
+    "D-pad up/dn  window to top/bottom"
     "D-pad l / r  prev / next window"
     "A            app launcher"
     "B            close window"
@@ -40,6 +39,8 @@ guide() {
     "Select       toggle floating"
     "R1           terminal"
     "Back         screenshot"
+    "L3 / R3      prev / next workspace"
+    "Home         window to next workspace"
   )
   local i n=${#normal[@]}
   (( ${#layer[@]} > n )) && n=${#layer[@]}

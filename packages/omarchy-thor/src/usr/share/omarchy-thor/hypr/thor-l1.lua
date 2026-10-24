@@ -28,6 +28,24 @@
 -- The legend notification and the bind come from the same row.
 
 local SUBMAP = "thor-l1"
+
+-- fixes-22: move the focused window to the next of the focused monitor's own workspaces.
+-- Omarchy gives every monitor a block of ten workspace ids (default/hypr/monitor-workspaces.lua:
+-- 1-24; block_of_id l.252-254) and moves windows by slot with o.workspaces.move_window(slot)
+-- (l.452-464, the SUPER+SHIFT+1..0 action, bindings/tiling.lua:22-27), which follows the window.
+-- Slot = position in the block; after slot 10 it wraps to 1. A plain "m+1" would only reach
+-- workspaces that already exist (helpers/MiscFunctions.cpp:380), so a lone workspace could
+-- never be left; "r+1" (l.217) would run into the next monitor's block after slot 10.
+local function window_to_next_workspace()
+  local ws = hl.get_active_workspace and hl.get_active_workspace()
+  if not ws or ws.special or not ws.id or ws.id < 1 then return end
+  if not (o.workspaces and o.workspaces.move_window) then      -- not Omarchy's per-monitor setup
+    hl.dispatch(hl.dsp.window.move({ workspace = "r+1" })); return
+  end
+  local slots = o.workspaces.slots or 10
+  local slot = (ws.id - 1) % slots + 1
+  hl.dispatch(o.workspaces.move_window(slot % slots + 1))
+end
 local LEGEND_TITLE = "Thor L1 shortcuts"
 
 -- Omarchy's own actions (default/hypr/bindings/*.lua in Omarchy 4):
@@ -51,6 +69,13 @@ local LAYER = {
   -- profile, so only this layer bind is needed; F1 outside the layer is unchanged.
   -- (The button with the play icon is Start.)
   { "Back",   "screenshot",        "F1", "omarchy-capture-screenshot" },
+  -- fixes-22: workspaces on the focused monitor, Omarchy's SUPER+SHIFT+TAB / SUPER+TAB
+  -- (bindings/tiling.lua:36-37: hl.dsp.focus({ workspace = "m-1" / "m+1" })). thor-desktop.yaml
+  -- sends L3 = KEY_F15 (XF86Launch6), R3 = KEY_F16 (XF86Launch7), Home (BTN_MODE, Guide) =
+  -- KEY_F17 (XF86Launch8), xkeyboard-config 2.48 symbols/inet:199-201; nothing binds them.
+  { "L3",     "previous workspace", "XF86Launch6", hl.dsp.focus({ workspace = "m-1" }) },
+  { "R3",     "next workspace",     "XF86Launch7", hl.dsp.focus({ workspace = "m+1" }) },
+  { "Home",   "window to next workspace", "XF86Launch8", window_to_next_workspace },
 }
 
 local held, used, shown = false, false, false
