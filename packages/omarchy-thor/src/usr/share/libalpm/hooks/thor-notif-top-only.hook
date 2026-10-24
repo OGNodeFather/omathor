@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/share/omarchy/shell/plugins/notifications/Service.qml
+
+[Action]
+Description = AYN Thor: keep Omarchy notification overlays off the bottom panel
+When = PostTransaction
+Exec = /usr/lib/thor/notif-top-only

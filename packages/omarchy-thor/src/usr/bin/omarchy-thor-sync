@@ -7,13 +7,18 @@
 #     --dry-run  report what would change, write nothing
 #     --remove   take the Thor menu block, bar widgets and Hypr blocks out again
 # What it touches (each part can be switched off with KEY=no in
-# ~/.config/omarchy-thor/sync.conf, keys: menu widgets hypr bindings hooks plugins power):
+# ~/.config/omarchy-thor/sync.conf, keys: menu widgets notifications hypr bindings hooks plugins power):
 #   menu      ~/.config/omarchy/extensions/omarchy-menu.jsonc: the block between
 #             "// >>> omarchy-thor menu" and "// <<< omarchy-thor menu <<<"
 #             (copied from /usr/share/omarchy-thor/menu.jsonc). Entries you add
 #             after the block with the same id override it.
 #   widgets   ~/.config/omarchy/shell.json: thor.thermal, thor.rgb, thor.osk
 #             (added if missing; legacy image versions upgraded; yours kept)
+#   notifications  ~/.config/omarchy/shell.json notifications.displayMode=specific
+#             + displayName=DSI-2, only while still on Omarchy's default (active /
+#             empty). Pins Overlay toasts on the top screen so critical first-run
+#             cards ("Setup Wi-Fi") cannot stick on DSI-1. Appearance-menu
+#             changes after that are left alone; KEY=no skips the seed.
 #   hypr      ~/.config/hypr/thor.lua (if missing) + require("hypr.thor") block
 #             in monitors.lua, legacy autostart path fix
 #   bindings  per-screen brightness keys + SUPER+SHIFT+K OSK in bindings.lua
@@ -31,7 +36,7 @@ force=0 quiet=0 dry=0 remove=0
 for a in "$@"; do
   case $a in
     --force) force=1 ;; --quiet) quiet=1 ;; --dry-run) dry=1 ;; --remove) remove=1 ;;
-    -h|--help) sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "omarchy-thor-sync: unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -195,6 +200,46 @@ sync_widgets() {
   # Compare semantically so formatting-only differences never trigger a rewrite.
   if [[ $src == "$dst" ]] && jq -e --slurpfile a "$dst" '. == $a[0]' "$tmp" >/dev/null; then return 0; fi
   commit "$tmp" "$dst" "bar widgets (shell.json)" || return 1
+  (( COMMITTED )) && changed_shell=1
+  return 0
+}
+
+# ---------------------------------------------------------------- notifications
+# Omarchy 4.5: notifications.displayMode "active" (default) pins a new deck to
+# the focused output; critical cards stay until dismissed. Seed specific +
+# DSI-2 while the user is still on that default so Overlay toasts land on the
+# top screen (same policy as the bar). Do not overwrite a later choice.
+sync_notifications() {
+  local dst=$CFG/omarchy/shell.json src tmp
+  local spec=$SHARE/notifications.json
+  if [[ -s $dst ]]; then src=$dst
+  elif [[ -r ${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json ]]; then src=${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json
+  else warn "no shell.json"; return 1; fi
+  jq -e 'type == "object"' "$src" >/dev/null 2>&1 || { warn "$dst is not valid JSON; not touching it"; return 1; }
+  [[ -r $spec ]] || { warn "$spec missing"; return 1; }
+  mkdir -p "${dst%/*}"
+  tmp=$(mktmp "$dst") || return 1
+  jq --slurpfile d "$spec" --argjson remove "$remove" '
+    ($d[0]) as $def
+    | (.notifications // {}) as $cur
+    | ($cur.displayMode // "active") as $mode
+    | ($cur.displayName // "") as $name
+    | def ours: $mode == $def.displayMode and $name == $def.displayName;
+    def unset: ($mode == "active" or $mode == "" or $mode == null) and ($name == "");
+    if $remove == 1 then
+      if ours then
+        .notifications = ($cur | del(.displayMode, .displayName))
+        | if (.notifications | length) == 0 then del(.notifications) else . end
+      else .
+      end
+    elif unset or ours then
+      .notifications = ($cur + {displayMode: $def.displayMode, displayName: $def.displayName})
+    else .
+    end
+  ' "$src" >"$tmp" || { warn "jq failed on $src (notifications)"; return 1; }
+  jq -e 'type == "object"' "$tmp" >/dev/null || return 1
+  if [[ $src == "$dst" ]] && jq -e --slurpfile a "$dst" '. == $a[0]' "$tmp" >/dev/null; then return 0; fi
+  commit "$tmp" "$dst" "notification routing (shell.json)" || return 1
   (( COMMITTED )) && changed_shell=1
   return 0
 }
@@ -406,6 +451,7 @@ enabled power    && { sync_power    || rc=1; }
 enabled hooks    && { sync_hooks    || rc=1; }
 enabled menu     && { sync_menu     || rc=1; }
 enabled widgets  && { sync_widgets  || rc=1; }
+enabled notifications && { sync_notifications || rc=1; }
 enabled plugins  && { sync_plugins  || rc=1; }
 enabled hypr     && { sync_hypr     || rc=1; }
 enabled bindings && { sync_bindings || rc=1; }

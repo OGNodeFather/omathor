@@ -1,0 +1,5 @@
+{
+  "comment": "Omarchy 4.5 notification routing that omarchy-thor-sync seeds in ~/.config/omarchy/shell.json (notifications.*). displayMode 'active' (upstream default) pins a new deck to the focused output; critical cards stay until dismissed and the Overlay canvas covers DSI-1. Seed specific + DSI-2 only while the user still has the default (active / empty name). A later Appearance-menu choice is left alone; the Service.qml patch still refuses DSI-1.",
+  "displayMode": "specific",
+  "displayName": "DSI-2"
+}

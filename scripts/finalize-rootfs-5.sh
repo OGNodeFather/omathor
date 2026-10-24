@@ -33,7 +33,8 @@ if C bash -c "pacman -Qlpq /var/tmp/omarchy-thor/*.pkg.tar.* | grep -E '__pycach
 rm -f "$R"/usr/local/bin/thor-{fan,firstboot-password,osk,remap,selftest}
 rm -rf "$R/usr/local/lib/thor"
 rm -f "$R/etc/initcpio/post/thor-abl-kernel" "$R/etc/modules-load.d/thor-fan.conf" \
-      "$R/etc/pacman.d/hooks/thor-bar-top-only.hook" "$R/etc/tmpfiles.d/thor-fan.conf" \
+      "$R/etc/pacman.d/hooks/thor-bar-top-only.hook" "$R/etc/pacman.d/hooks/thor-notif-top-only.hook" \
+      "$R/etc/tmpfiles.d/thor-fan.conf" \
       "$R/etc/udev/hwdb.d/61-thor-ft5x06.hwdb" "$R/etc/udev/rules.d/90-thor-touchscreen.rules" \
       "$R/usr/lib/sysusers.d/thor-fan.conf" "$R/usr/share/licenses/thor-omarchy/NOTICE"
 rmdir "$R/usr/share/licenses/thor-omarchy" 2>/dev/null || true

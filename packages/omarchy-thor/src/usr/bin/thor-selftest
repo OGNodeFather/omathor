@@ -255,6 +255,22 @@ grep -q 'bottom control panel' /usr/bin/thor-button-guide 2>/dev/null && ok "but
 grep -q 'setup.thor.panel' /usr/share/omarchy-thor/menu.jsonc 2>/dev/null && ok "menu has Setup > AYN Thor > Bottom control panel" || bad "menu missing setup.thor.panel"
 [[ -f /usr/share/omarchy-thor/hypr/thor-panel.lua ]] && ok "thor-panel.lua fallback window rules shipped" || bad "thor-panel.lua missing"
 grep -q 'omarchy-launch-wifi' /usr/bin/thor-panel-ui 2>/dev/null && ok "panel Wi-Fi tile uses omarchy-launch-wifi" || bad "panel missing omarchy-launch-wifi"
+[[ -x /usr/lib/thor/notif-top-only ]] && ok "notif-top-only patcher present" || bad "notif-top-only missing"
+[[ -f /usr/share/libalpm/hooks/thor-notif-top-only.hook ]] && ok "notif-top-only pacman hook present" || bad "notif-top-only hook missing"
+if [[ -f $S ]]; then
+  mode=$(jq -r '.notifications.displayMode // empty' "$S" 2>/dev/null || true)
+  name=$(jq -r '.notifications.displayName // empty' "$S" 2>/dev/null || true)
+  if [[ $mode == specific && $name == DSI-2 ]]; then
+    ok "shell.json pins notification overlays to DSI-2"
+  else
+    info "shell.json notification routing is ${mode:-active}/${name:-focused} (QML still skips DSI-1; run omarchy-thor-sync to seed specific/DSI-2)"
+  fi
+fi
+if [[ -f /usr/share/omarchy/shell/plugins/notifications/Service.qml ]]; then
+  grep -q 'name === "DSI-1"' /usr/share/omarchy/shell/plugins/notifications/Service.qml \
+    && ok "notification Service.qml treats DSI-1 as away" \
+    || info "Service.qml not yet patched (run /usr/lib/thor/notif-top-only; overlay may still land on DSI-1 until the shell restarts)"
+fi
 grep -q 'fan_apply_now' /usr/bin/thor-ctl 2>/dev/null && ok "thor-ctl fan-mode applies PWM immediately" || bad "thor-ctl fan-mode has no PWM apply"
 bat=/sys/class/power_supply/battery
 if [[ -d $bat ]]; then

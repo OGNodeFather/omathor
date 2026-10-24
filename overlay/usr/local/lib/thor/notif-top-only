@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# AYN Thor image: keep Omarchy Quickshell notification overlays off DSI-1.
+#
+# Omarchy 4.5's notification daemon (shell/plugins/notifications/Service.qml)
+# creates one WlrLayer.Overlay surface per output and, with the default
+# displayMode "active", pins a new deck to the focused monitor. Critical
+# toasts (first-run "Setup Wi-Fi", "Update System", …) have lifetime 0, so
+# they stay until dismissed. On the Thor that traps a full-screen overlay on
+# the 496×432 bottom panel (and covers thor-panel when it is mapped).
+#
+# Two existing hooks in that QML are enough — no new daemon:
+#   1. awayFrom() already routes cards off a display (used for fullscreen-away).
+#      Treat DSI-1 as away so active/all/specific never target the bottom panel.
+#   2. Variants { id: surfaceVariants; model: Quickshell.screens } is the
+#      per-output Overlay canvas. Filter DSI-1 so the idle mapped surface
+#      (which stays up even with no cards) cannot cover the control panel.
+#
+# Idempotent; re-run by /etc/pacman.d/hooks/thor-notif-top-only.hook
+# after omarchy upgrades. Exits 0 when the layout is already patched or when
+# Service.qml is missing / has moved (image builds without omarchy, upgrades).
+import re
+import sys
+
+p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"
+try:
+    s = open(p).read()
+except OSError as e:
+    print(f"notif-top-only: skip ({e})", file=sys.stderr)
+    sys.exit(0)
+
+changed = False
+applied = []
+
+away_old = "function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }"
+away_new = (
+    "function awayFrom(name) { return name === \"DSI-1\" || "
+    "(fullscreenAway && fullscreenOn(name)) }"
+)
+if away_new in s:
+    applied.append("awayFrom")
+elif away_old in s:
+    s = s.replace(away_old, away_new, 1)
+    changed = True
+    applied.append("awayFrom")
+
+# 4.5 canvas: Variants { id: surfaceVariants; model: Quickshell.screens }
+model_pat = re.compile(
+    r"(id:\s*surfaceVariants\s*\n\s*model:\s*)Quickshell\.screens\b"
+    r"(?!\.filter)"
+)
+model_already = re.compile(
+    r"id:\s*surfaceVariants\s*\n\s*model:\s*Quickshell\.screens\.filter"
+    r"\(s => s\.name !== \"DSI-1\"\)"
+)
+if model_already.search(s):
+    applied.append("surfaceVariants")
+elif model_pat.search(s):
+    s, n = model_pat.subn(
+        r'\1Quickshell.screens.filter(s => s.name !== "DSI-1")',
+        s,
+        count=1,
+    )
+    if n:
+        changed = True
+        applied.append("surfaceVariants")
+
+# Older 4.5 / quattro popup-per-output (no surfaceVariants): one PanelWindow
+# per Quickshell.screens, visible whenever the shared popup model is non-empty.
+legacy_old = """  Variants {
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: popupWindow"""
+legacy_new = """  Variants {
+    // thor: notification overlay on the top panel only (DSI-1 excluded)
+    model: Quickshell.screens.filter(s => s.name !== "DSI-1")
+
+    PanelWindow {
+      id: popupWindow"""
+if "surfaceVariants" not in applied:
+    if legacy_new in s:
+        applied.append("popupWindow")
+    elif legacy_old in s:
+        s = s.replace(legacy_old, legacy_new, 1)
+        changed = True
+        applied.append("popupWindow")
+
+if not applied:
+    print(
+        "notif-top-only: Service.qml layout changed, NOT patched "
+        "(notification overlay may still land on DSI-1)",
+        file=sys.stderr,
+    )
+    sys.exit(0)
+
+if not changed:
+    print("notif-top-only: already applied (" + ", ".join(applied) + ")")
+    sys.exit(0)
+
+open(p, "w").write(s)
+print("notif-top-only: applied (" + ", ".join(applied) + ")")

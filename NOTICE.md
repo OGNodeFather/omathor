@@ -29,7 +29,7 @@ This file covers the **source repository**. The notice installed into the image 
 
 **Our own `thor-*` files** (overlay; most are now shipped by the `omarchy-thor` package under `/usr/bin` and `/usr/lib/thor`, see `packages/omarchy-thor/`, including the UEFI tool `mkuki` and the mkinitcpio post hook `thor-uki`):
 * `usr/local/bin/thor-{selftest,fan,remap,osk,firstboot-password}`
-* `usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,pacman-sandbox,placeholder-guard,firewall-firstboot}`
+* `usr/local/lib/thor/{growroot,inputplumber-guard,bar-top-only,notif-top-only,pacman-sandbox,placeholder-guard,firewall-firstboot}`
 * `usr/lib/udev/rules.d/10-thor-ufs-readonly.rules` and `90-thor-fan.rules`
 * `etc/udev/hwdb.d/61-thor-ft5x06.hwdb`
 * the remaining units, presets and config files under `etc/` and `usr/lib/`

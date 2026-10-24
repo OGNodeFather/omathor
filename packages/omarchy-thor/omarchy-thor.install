@@ -1,5 +1,6 @@
 post_install() {
   /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
+  /usr/lib/thor/notif-top-only >/dev/null 2>&1 || true
   cat <<'MSG'
 ==> omarchy-thor: the Setup > AYN Thor menu, Thor bar widgets and per-screen
     brightness keys are added per user at the next login (post-boot hook), or now:
@@ -10,6 +11,7 @@ MSG
 }
 post_upgrade() {
   /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
+  /usr/lib/thor/notif-top-only >/dev/null 2>&1 || true
   echo "==> omarchy-thor: run omarchy-thor-sync (or log in again) to refresh your Thor menu and widgets."
 }
 pre_remove() {
