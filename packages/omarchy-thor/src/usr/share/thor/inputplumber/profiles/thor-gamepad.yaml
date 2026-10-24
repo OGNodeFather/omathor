@@ -5,5 +5,5 @@
 version: 1
 kind: DeviceProfile
 name: Thor Gamepad
-description: Pass-through gamepad; AYN key toggles back to desktop mode
+description: InputPlumber pass-through pad (not a game launcher); AYN key toggles desktop
 mapping: []

@@ -30,6 +30,7 @@ _thor_dp_diag() {
 # THOR_SELFTEST_ROOT prefixes /usr and /sys (package src or a fake sysroot).
 # THOR_SELFTEST_AUDIO_ONLY=1 runs only this section (used by tools/test-audio-ucm.sh).
 # THOR_SELFTEST_DP_ONLY=1 runs only thor-dp-diag (used by tools/test-dp-diag.sh).
+# THOR_SELFTEST_INPUT_ONLY=1 runs only input_defaults_selftest (tools/test-input-defaults.sh).
 audio_selftest() {
   local R=${THOR_SELFTEST_ROOT:-}
   local UCM=$R/usr/share/alsa/ucm2
@@ -144,6 +145,142 @@ audio_selftest() {
   info "Bluetooth headset mic is a different path (fixes-19 rfcomm/bnep), not the 3.5 mm jack."
 }
 
+# Input defaults: offline-safe file inventory + on-device extras.
+# Gamepad mode is an InputPlumber profile only — not Steam Deck game mode / ES.
+input_defaults_selftest() {
+  local R=${THOR_SELFTEST_ROOT:-}
+  local P=$R/usr/share/thor/inputplumber
+  local DESK=$P/profiles/thor-desktop.yaml
+  local GAME=$P/profiles/thor-gamepad.yaml
+  local MCU=$P/ayn_mcu.yaml
+  local DEV=$P/02-ayn-thor-controller.yaml
+  local PAD=$R/usr/bin/thor-pad-mode
+  local GUIDE=$R/usr/bin/thor-button-guide
+  local SYNC=$R/usr/bin/omarchy-thor-sync
+  local GUARD=$R/usr/lib/thor/inputplumber-guard
+  local UDEV=$R/usr/lib/udev/rules.d/61-thor-gamepad-joystick.rules
+  local MENU=$R/usr/share/omarchy-thor/menu.jsonc
+  local L1=$R/usr/share/omarchy-thor/hypr/thor-l1.lua
+  local mode
+
+  hr "Input defaults (desktop vs gamepad)"
+  info "Gamepad mode = InputPlumber remap only (DS5 pass-through). Not Steam Deck game mode, not EmulationStation."
+  info "Desktop is the boot default. AYN key (KEY_F24) toggles. Setup > AYN Thor > Controller."
+
+  [[ -f $DESK && -f $GAME ]] && ok "profiles thor-desktop.yaml + thor-gamepad.yaml shipped" \
+    || bad "InputPlumber profiles missing under $P/profiles"
+  if [[ -f $DESK ]]; then
+    grep -q '^name: Thor Desktop' "$DESK" && ok "desktop profile name is Thor Desktop" \
+      || bad "desktop profile name is not Thor Desktop"
+    grep -q 'keyboard: KeyF19' "$DESK" && ok "desktop profile maps L1 -> F19 (shortcut layer)" \
+      || bad "desktop profile has no L1 -> F19 mapping"
+    grep -q 'name: RightStick' "$DESK" && ok "desktop profile maps right stick as pointer" \
+      || bad "desktop profile missing RightStick pointer"
+    grep -q 'button: South' "$DESK" && grep -q 'button: Left' "$DESK" \
+      && ok "desktop profile maps A/South to left click" \
+      || bad "desktop profile missing A = left click"
+    if grep -v '^[[:space:]]*#' "$DESK" | grep -q 'KeyF24'; then
+      bad "desktop profile remaps AYN key (must stay F24 in ayn_mcu.yaml)"
+    else
+      ok "desktop profile leaves AYN key to ayn_mcu.yaml (F24)"
+    fi
+  fi
+  if [[ -f $GAME ]]; then
+    grep -q '^name: Thor Gamepad' "$GAME" && ok "gamepad profile name is Thor Gamepad" \
+      || bad "gamepad profile name is not Thor Gamepad"
+    grep -q 'not a game launcher' "$GAME" && ok "gamepad profile says it is not a game launcher" \
+      || bad "gamepad profile missing 'not a game launcher' wording"
+    if grep -q '^mapping: \[\]' "$GAME"; then
+      ok "gamepad profile is pass-through (empty mapping)"
+    else
+      bad "gamepad profile is not empty (must stay InputPlumber pass-through)"
+    fi
+  fi
+  if [[ -f $MCU ]]; then
+    grep -q 'keyboard: KeyF24' "$MCU" && ok "ayn_mcu.yaml maps AYN key -> KeyF24" \
+      || bad "ayn_mcu.yaml does not map AYN key to KeyF24"
+    grep -q 'event_code: KEY_F24' "$MCU" && ok "ayn_mcu.yaml source for AYN key is KEY_F24" \
+      || bad "ayn_mcu.yaml AYN key source is not KEY_F24"
+  else
+    bad "ayn_mcu.yaml missing ($MCU)"
+  fi
+  if [[ -f $DEV ]]; then
+    grep -q 'name: gpio-keys-ayn' "$DEV" && ok "composite device claims gpio-keys-ayn" \
+      || bad "02-ayn-thor-controller.yaml missing gpio-keys-ayn"
+    grep -q 'phys_path: rsinput-gamepad/input0' "$DEV" && ok "composite device claims rsinput-gamepad" \
+      || bad "02-ayn-thor-controller.yaml missing rsinput-gamepad"
+    grep -q 'name: AYN Thor Layout' "$DEV" && ok "composite device name is AYN Thor Layout" \
+      || bad "composite device name is not AYN Thor Layout"
+  else
+    bad "02-ayn-thor-controller.yaml missing ($DEV)"
+  fi
+  if [[ -x $PAD || -f $PAD ]]; then
+    grep -q 'thor-pad-mode desktop' "$GUARD" 2>/dev/null \
+      && ok "inputplumber-guard loads desktop mode on boot" \
+      || bad "inputplumber-guard does not call thor-pad-mode desktop"
+    if [[ -x $PAD ]]; then
+      "$PAD" help 2>/dev/null | grep -q 'not Steam Deck' \
+        && ok "thor-pad-mode help says not Steam Deck / ES" \
+        || bad "thor-pad-mode help missing Steam Deck / ES wording"
+    fi
+  else
+    bad "thor-pad-mode missing ($PAD)"
+  fi
+  if [[ -f $UDEV ]]; then
+    grep -q 'AYN Odin2 Gamepad' "$UDEV" && grep -q 'ID_INPUT_JOYSTICK' "$UDEV" \
+      && grep -q 'LIBINPUT_IGNORE_DEVICE' "$UDEV" \
+      && ok "udev tags raw gamepad as joystick and ignores it in libinput" \
+      || bad "61-thor-gamepad-joystick.rules missing joystick/ignore tags"
+  else
+    bad "61-thor-gamepad-joystick.rules missing"
+  fi
+  if [[ -f $SYNC ]]; then
+    grep -q 'o.bind("F24"' "$SYNC" && grep -q 'thor-pad-mode toggle' "$SYNC" \
+      && ok "omarchy-thor-sync binds AYN key F24 -> thor-pad-mode toggle" \
+      || bad "omarchy-thor-sync missing F24 / thor-pad-mode bind"
+  else
+    bad "omarchy-thor-sync missing"
+  fi
+  if [[ -f $MENU ]]; then
+    grep -q 'How desktop vs gamepad works' "$MENU" \
+      && ok "menu has Controller > How desktop vs gamepad works" \
+      || bad "menu missing controller help row"
+    grep -q 'Desktop mode (right stick = mouse)' "$MENU" \
+      && ok "menu desktop label names the right stick" \
+      || bad "menu desktop label is not 'right stick = mouse'"
+    grep -q 'Gamepad mode (InputPlumber remap)' "$MENU" \
+      && ok "menu gamepad label says InputPlumber remap" \
+      || bad "menu gamepad label is not InputPlumber remap"
+    grep -q 'Button guide (desktop + L1)' "$MENU" \
+      && ok "menu button guide mentions desktop + L1" \
+      || bad "menu button guide label stale"
+  else
+    bad "menu.jsonc missing"
+  fi
+  [[ -f $L1 ]] && grep -q 'thor-l1' "$L1" && ok "L1 shortcut layer thor-l1.lua shipped" \
+    || bad "thor-l1.lua missing"
+  if [[ -x $GUIDE ]]; then
+    "$GUIDE" --text 2>/dev/null | grep -q 'InputPlumber remap only' \
+      && ok "button guide states gamepad is InputPlumber remap only" \
+      || bad "button guide missing InputPlumber remap wording"
+    "$GUIDE" --text 2>/dev/null | grep -q 'AYN key' \
+      && ok "button guide lists AYN key toggle" \
+      || bad "button guide missing AYN key"
+  fi
+
+  # Live extras only on a Thor (skip package-src tests and non-Thor hosts).
+  if [[ -z $R && -r /proc/device-tree/compatible ]] \
+     && grep -q 'ayn,thor' /proc/device-tree/compatible 2>/dev/null; then
+    grep -q 'Name="gpio-keys-ayn"' /proc/bus/input/devices \
+      && ok "AYN key device present (gpio-keys-ayn)" \
+      || bad "gpio-keys-ayn missing (AYN key)"
+    if have thor-pad-mode; then
+      mode=$(thor-pad-mode status 2>/dev/null || echo unknown)
+      info "pad-mode now: $mode (desktop every boot; AYN key toggles)"
+    fi
+  fi
+}
+
 if [[ ${THOR_SELFTEST_AUDIO_ONLY:-} == 1 ]]; then
   audio_selftest
   echo
@@ -151,6 +288,11 @@ if [[ ${THOR_SELFTEST_AUDIO_ONLY:-} == 1 ]]; then
 fi
 if [[ ${THOR_SELFTEST_DP_ONLY:-} == 1 ]]; then
   _thor_dp_diag
+  exit 0
+fi
+if [[ ${THOR_SELFTEST_INPUT_ONLY:-} == 1 ]]; then
+  input_defaults_selftest
+  echo
   exit 0
 fi
 
@@ -191,6 +333,7 @@ grep -q -i 'bottom_touchscreen' /proc/bus/input/devices && ok "bottom touchscree
 grep -q -E 'Name="pmic_pwrkey"|Name="pm8941_pwrkey"' /proc/bus/input/devices && ok "power key (pmic_pwrkey) present" || bad "power key device missing"
 grep -q -E 'Name="pmic_resin"|Name="pm8941_resin"' /proc/bus/input/devices && ok "volume-down key (pmic_resin, KEY_VOLUMEDOWN) present" || bad "volume-down (resin) device missing"
 grep -q 'Name="gpio-keys"' /proc/bus/input/devices && ok "gpio-keys present (volume-up)" || bad "gpio-keys (volume-up) missing"
+grep -q 'Name="gpio-keys-ayn"' /proc/bus/input/devices && ok "AYN key present (gpio-keys-ayn, KEY_F24)" || bad "gpio-keys-ayn (AYN key) missing"
 ls /dev/input/js* >/dev/null 2>&1 && ok "joystick nodes: $(ls /dev/input/js* | tr '\n' ' ')" || bad "no /dev/input/js* node"
 if have evtest; then
   info "evtest device list:"; (timeout 2 evtest </dev/null 2>&1 | grep -E '^/dev/input' | sed 's/^/           /') || true
@@ -205,6 +348,11 @@ vg=""; for d in /sys/devices/virtual/misc/uhid/*/input/input* /sys/devices/virtu
   compgen -G "$d/js[0-9]*" >/dev/null && { vg="$(cat "$d/name")"; break; }
 done
 if systemctl is-active --quiet inputplumber; then [[ -n $vg ]] && ok "virtual gamepad: $vg" || bad "InputPlumber active but no virtual gamepad"; else info "InputPlumber not active - raw RSInput gamepad in use (thor-remap on to enable)"; fi
+if have thor-pad-mode; then
+  info "pad-mode: $(thor-pad-mode status 2>/dev/null || echo unknown) (desktop every boot; gamepad = InputPlumber remap only)"
+fi
+
+input_defaults_selftest
 
 hr "Displays (DRM connectors)"
 for c in /sys/class/drm/card*-*; do

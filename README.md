@@ -55,7 +55,9 @@ on-screen keyboard on the bottom screen.
 
 Included: the **omarchy-thor** package (Setup > AYN Thor menu in Omarchy, `thor-ctl`, fan,
 RGB, brightness, bottom control panel v1, GPcal, selftest, `mkuki`) and **thor-extra-firmware**,
-both built from `packages/omarchy-thor/`.
+both built from `packages/omarchy-thor/`. Controller default is **desktop mode**
+(right stick = mouse); the AYN key toggles **gamepad mode**, which is an
+InputPlumber remap only (not Steam Deck game mode, not EmulationStation).
 
 ## Layout
 

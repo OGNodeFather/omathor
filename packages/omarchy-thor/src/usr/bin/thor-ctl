@@ -90,7 +90,7 @@ status() {
   echo "fan:        mode $(get fan-mode)$( [[ $(get fan-mode) == manual ]] && echo " $(get fan-speed)%"), profile $(get fan-profile), daemon $(systemctl is-active thor-fancontrol 2>/dev/null || true)"
   if command -v thor-fan >/dev/null; then thor-fan bar 2>/dev/null | sed -n 's/.*"tooltip":"\([^"]*\)".*/            \1/p' || true; fi
   echo "lights:     mode $(get rgb-mode), colour $(get rgb-color), brightness $(get rgb-brightness)/255"
-  echo "controller: InputPlumber $(get inputplumber) ($(systemctl is-active inputplumber 2>/dev/null || true)), remap profile $(get remap)"
+  echo "controller: InputPlumber $(get inputplumber) ($(systemctl is-active inputplumber 2>/dev/null || true)), remap $(get remap), mode $(thor-pad-mode status 2>/dev/null || echo unknown)"
   local d n
   for d in ae96000.dsi.0:top ae94000.dsi.0:bottom; do
     n=/sys/class/backlight/${d%%:*}
