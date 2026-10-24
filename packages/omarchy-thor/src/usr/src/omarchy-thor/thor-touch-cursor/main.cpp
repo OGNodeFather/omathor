@@ -13,6 +13,13 @@
 // grab or replace the touch devices, so wl_touch delivery to clients is unchanged.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+// Pull libstdc++ in before `private` is redefined. Otherwise <any> and
+// <sstream> are parsed twice with different access and the build fails.
+#include <any>
+#include <chrono>
+#include <sstream>
+#include <string>
+
 #define private public
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/event/EventBus.hpp>
@@ -23,8 +30,6 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/helpers/memory/Memory.hpp>
 #undef private
-
-#include <string>
 
 inline HANDLE PHANDLE = nullptr;
 
