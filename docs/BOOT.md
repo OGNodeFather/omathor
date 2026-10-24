@@ -372,18 +372,19 @@ button, let go of L1; without L1 every button does what the table above says.
 | B / L2            | right click                    | D-pad left   | previous window on this screen          |
 | R1                | middle click (+ R.stick scroll)| D-pad right  | next window on this screen              |
 | D-pad / L.stick   | arrow keys                     | A            | app launcher (Omarchy Apps)             |
-| Start             | Enter                          | B            | close window                            |
+| Start (play icon) | Enter                          | B            | close window                            |
 | Y                 | Esc                            | X            | on-screen keyboard (thor-osk toggle)    |
 | Select            | Omarchy menu (Super+Space)     | Y            | fullscreen                              |
 | L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
 | X                 | nothing on its own             | Select       | toggle floating                         |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
+| Back              | F1                             | Back         | screenshot (as Print)                   |
 
 * Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
   L1 + R2 = L1 + A, L1 + L2 = L1 + B and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
   that needs a button that is not already a click.
-* Screenshot (L1 + the "play" button) is not bound yet: the evdev code of that button is still to be
-  confirmed (BTN_BACK -> F1 or BTN_MODE -> Guide); it is one commented row in `thor-l1.lua`.
+* L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
+  already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
 * How: `thor-desktop.yaml` maps L1 -> KeyF19 and X -> KeyF18 (keysyms F19 / XF86Launch9,
   xkeyboard-config 2.48 symbols/inet:104/202; no Omarchy bind uses them). InputPlumber passes press
   and release (IP 0.83 event/value.rs:237). `/usr/share/omarchy-thor/hypr/thor-l1.lua`, loaded from the

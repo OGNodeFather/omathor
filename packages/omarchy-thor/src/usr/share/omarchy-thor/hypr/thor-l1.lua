@@ -46,15 +46,11 @@ local LAYER = {
   { "Start",  "Omarchy menu",      "Return", "omarchy-menu toggle root" },                  -- utilities.lua:1 SUPER+SPACE
   { "Select", "toggle floating",   "SUPER + SPACE", hl.dsp.window.float({ action = "toggle" }) }, -- tiling.lua:7 SUPER+T; Select = Super+Space
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
-  -- Screenshot (utilities.lua:38 PRINT: "omarchy-capture-screenshot") goes on the "play"
-  -- button, not bound yet: which evdev code that button sends is unconfirmed. The two
-  -- free front buttons on the MCU pad are BTN_MODE and BTN_BACK (rsinput.c keymap, last
-  -- two entries); ayn_mcu.yaml turns BTN_MODE into gamepad Guide (passes to the DS5 here)
-  -- and BTN_BACK into KeyF1 in every profile. Once confirmed, uncomment ONE row:
-  --   BTN_BACK: works as is (already F1 in desktop mode):
-  -- { "Play", "screenshot", "F1", "omarchy-capture-screenshot" },
-  --   BTN_MODE: also map Guide -> KeyF17 (keysym XF86Launch8, symbols/inet:201) in thor-desktop.yaml:
-  -- { "Play", "screenshot", "XF86Launch8", "omarchy-capture-screenshot" },
+  -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK on the MCU pad
+  -- (rsinput.c keymap, last entry), which ayn_mcu.yaml already turns into KeyF1 in every
+  -- profile, so only this layer bind is needed; F1 outside the layer is unchanged.
+  -- (The button with the play icon is Start.)
+  { "Back",   "screenshot",        "F1", "omarchy-capture-screenshot" },
 }
 
 local held, used, shown = false, false, false

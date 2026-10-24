@@ -21,10 +21,11 @@ guide() {
     "R1           middle click"
     "R1 + R.stick scroll"
     "D-pad/L.stick arrow keys"
-    "Start        Enter"
+    "Start (play) Enter"
     "Y            Escape"
     "Select       Omarchy menu"
     "AYN key      desktop <-> gamepad"
+    "Back         F1"
   )
   local -a layer=(
     "HOLD L1 +"
@@ -38,6 +39,7 @@ guide() {
     "Start        Omarchy menu"
     "Select       toggle floating"
     "R1           terminal"
+    "Back         screenshot"
   )
   local i n=${#normal[@]}
   (( ${#layer[@]} > n )) && n=${#layer[@]}
