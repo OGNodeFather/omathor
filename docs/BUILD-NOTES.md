@@ -133,6 +133,7 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
 - **Emulators** (repo only): retroarch 1.22.2, libretro-core-info, ppsspp 1.20.4, mgba-qt 0.10.5. No Flathub, Steam, FEX or Steam installer.
 - **Controls:** RSInput gamepad, gpio-keys volume and AYN key.
   - **InputPlumber 0.83.0 is enabled** with the ROCKNIX profile (`/etc/inputplumber/devices.d/02-ayn-thor-controller.yaml`, `capability_maps.d/ayn_mcu.yaml`). The one change is that gpio-keys-ayn uses phys `gpio-keys/input0`, which is what our kernel's gpio_keys.c sets. It matches DT model "AYN Thor".
+  - **Defaults:** every boot loads desktop mode (`thor-pad-mode desktop`: right stick = pointer). Gamepad mode is that same InputPlumber stack with an empty profile (pass-through DualSense-style pad) — not Steam Deck game mode and not EmulationStation. AYN key (KEY_F24) toggles. Help: Setup > AYN Thor > Controller > How desktop vs gamepad works.
   - **Fallback:** `thor-inputplumber-guard` stops InputPlumber and unhides the raw devices if no virtual gamepad appears within 15 s or the service fails. It logs to the journal and `/run/thor/inputplumber-guard`.
   - **CLI:** `thor-remap status|on|off|profile rocknix|upstream`.
 - **Fan:**

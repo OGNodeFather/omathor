@@ -15,7 +15,7 @@ set -u
 guide() {
   local w=${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}
   local -a normal=(
-    "DESKTOP MODE (AYN key = gamepad)"
+    "DESKTOP (default; AYN key = gamepad)"
     "Right stick  pointer"
     "A / R2       left click"
     "B / L2       right click"
@@ -53,6 +53,7 @@ guide() {
   fi
   echo
   echo " Hold L1 ~1 s for L1 list (floating).  Any button closes this guide."
+  echo " Gamepad mode = InputPlumber remap only (not Steam Deck / ES)."
 }
 
 # Short one-column L1 legend: fits bottom panel (~496 logical px wide @ scale 2.5).

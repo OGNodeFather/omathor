@@ -66,10 +66,14 @@ for pct, val, ic in ((25, 64, "b5"), (50, 128, "b6"), (75, 191, "b6"), (100, 255
 # Controller
 add("setup.thor.controller", "pad", "Controller", title="Controller")
 DM = W + " && omarchy-cmd-present thor-pad-mode && thor-ctl is inputplumber on && thor-ctl is remap rocknix"
-add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (stick = mouse)", when=DM, checked="thor-pad-mode is desktop", action="thor-pad-mode desktop")
-add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (for games)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
+# Help first: desktop vs gamepad is InputPlumber remap only (not Steam Deck / ES).
+add("setup.thor.controller.help", "info", "How desktop vs gamepad works",
+    when=W + " && omarchy-cmd-present thor-pad-mode",
+    action=f"{FT} 'thor-pad-mode help'")
+add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (right stick = mouse)", when=DM, checked="thor-pad-mode is desktop", action="thor-pad-mode desktop")
+add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (InputPlumber remap)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
 # fixes-20: desktop-mode button map incl. the L1 layer (closes on any button or tap)
-add("setup.thor.controller.guide", "info", "Button guide (desktop mode)", when=W + " && omarchy-cmd-present thor-button-guide", action="thor-button-guide")
+add("setup.thor.controller.guide", "info", "Button guide (desktop + L1)", when=W + " && omarchy-cmd-present thor-button-guide", action="thor-button-guide")
 # fixes-24b: interactive button remapper (edits ~/.config/.../thor-desktop.yaml)
 add("setup.thor.controller.remap-buttons", "swap", "Remap buttons…", when=DM + " && omarchy-cmd-present thor-remap-menu",
     action="thor-remap-menu")

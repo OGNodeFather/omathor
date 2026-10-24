@@ -5,6 +5,7 @@
 #   thor-pad-mode desktop|gamepad|toggle [--wait] [--quiet]
 #   thor-pad-mode status            -> prints desktop|gamepad|unknown
 #   thor-pad-mode is desktop|gamepad (exit 0/1, for menu "checked")
+#   thor-pad-mode help              -> desktop vs gamepad (InputPlumber remap only)
 # Uses org.shadowblip.Input.CompositeDevice.LoadProfilePath(s) (IP 0.83
 # src/dbus/interface/composite_device.rs:153). Polkit: wheel/inputplumber group
 # is allowed by /usr/share/polkit-1/rules.d/org.shadowblip.InputPlumber.rules,
@@ -28,6 +29,47 @@ cmd=${1:-status}; shift || true
 wait=0; quiet=0
 for a in "$@"; do case $a in --wait) wait=1;; --quiet) quiet=1;; esac; done
 [[ $cmd == is ]] && { want=${1:-desktop}; }
+
+# help / help-custom do not need D-Bus (menu + selftest call them offline).
+if [[ $cmd == help || $cmd == help-custom ]]; then
+  case $cmd in
+    help)
+      cat <<'EOH'
+AYN Thor controller modes (InputPlumber remap only)
+
+Desktop — default every boot
+  Right stick = mouse pointer
+  A / R2 = left click · B / L2 = right click · R1 = middle
+  D-pad / left stick = arrow keys
+  Start = Enter · Select = Omarchy menu · Y = Escape
+  Hold L1 = shortcuts (Setup > AYN Thor > Controller > Button guide)
+
+Gamepad — InputPlumber pass-through
+  Buttons and sticks go to games as the DualSense-style pad
+  This is a profile switch only: not Steam Deck game mode,
+  not EmulationStation, not a game launcher.
+
+Toggle: AYN key, or Setup > AYN Thor > Controller
+Modes appear only while InputPlumber is on and remap is ROCKNIX.
+Status:  thor-pad-mode status
+Custom:  thor-pad-mode help-custom
+EOH
+      ;;
+    help-custom)
+      cat <<'EOH'
+Custom InputPlumber profiles (fixes-24):
+  mkdir -p ~/.config/omarchy-thor/inputplumber
+  cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml \
+     ~/.config/omarchy-thor/inputplumber/
+  cp /usr/share/thor/inputplumber/profiles/thor-gamepad.yaml \
+     ~/.config/omarchy-thor/inputplumber/
+  # edit the copies, then: thor-pad-mode desktop|gamepad|toggle
+  # AYN key / mode switch still call thor-pad-mode; user files win when present.
+EOH
+      ;;
+  esac
+  exit 0
+fi
 
 bus() { timeout 3 busctl --system "$@"; }
 
@@ -65,8 +107,8 @@ load() {   # $1 = mode
     notify "Controller" "InputPlumber is not running — raw gamepad only"; exit 1
   fi
   if bus call "$SVC" "$dev" "$IFACE" LoadProfilePath s "$f" >/dev/null; then
-    if [[ $1 == desktop ]]; then notify "Desktop mode" "Right stick = pointer · R2/A click · L2/B right click · hold L1 = shortcuts · AYN key = gamepad"
-    else notify "Gamepad mode" "Controller goes to games · AYN key = desktop"; fi
+    if [[ $1 == desktop ]]; then notify "Desktop mode" "Right stick = pointer · hold L1 = shortcuts · AYN key = gamepad remap"
+    else notify "Gamepad mode" "InputPlumber pass-through pad (not a game launcher) · AYN key = desktop"; fi
     logger -t thor-pad-mode "loaded $1 ($f) on $dev"
     # fixes-20: never leave Hyprland in the L1 shortcut submap across a mode switch (the
     # gamepad profile sends no F19 release). Lua form first, legacy form as fallback
@@ -84,17 +126,5 @@ case $cmd in
   toggle) [[ -z $dev ]] && load desktop; [[ $(current) == desktop ]] && load gamepad || load desktop ;;
   status) [[ -z $dev ]] && echo unknown || current ;;
   is) [[ -n $dev && $(current) == "$want" ]] ;;
-  help-custom)
-    cat <<'EOH'
-Custom InputPlumber profiles (fixes-24):
-  mkdir -p ~/.config/omarchy-thor/inputplumber
-  cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml \
-     ~/.config/omarchy-thor/inputplumber/
-  cp /usr/share/thor/inputplumber/profiles/thor-gamepad.yaml \
-     ~/.config/omarchy-thor/inputplumber/
-  # edit the copies, then: thor-pad-mode desktop|gamepad|toggle
-  # AYN key / mode switch still call thor-pad-mode; user files win when present.
-EOH
-    ;;
-  *) echo "usage: thor-pad-mode desktop|gamepad|toggle|status|is MODE|help-custom [--wait] [--quiet]" >&2; exit 2 ;;
+  *) echo "usage: thor-pad-mode desktop|gamepad|toggle|status|is MODE|help|help-custom [--wait] [--quiet]" >&2; exit 2 ;;
 esac

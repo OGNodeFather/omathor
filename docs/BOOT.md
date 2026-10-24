@@ -520,6 +520,38 @@ button, let go of L1; without L1 every button does what the table above says.
 * Check on the device: `sudo thor-selftest` (fixes-20 lines); `hyprctl submap` while holding L1
   should print `thor-l1`.
 
+## Input defaults (discoverability)
+
+In-tree stack (no Steam Deck game mode, no EmulationStation frontend — gamepad
+mode is an InputPlumber profile switch only):
+
+| Piece | Path |
+|---|---|
+| Desktop profile | `packages/omarchy-thor/src/usr/share/thor/inputplumber/profiles/thor-desktop.yaml` |
+| Gamepad profile (empty mapping) | `…/profiles/thor-gamepad.yaml` |
+| ROCKNIX composite device | `…/inputplumber/02-ayn-thor-controller.yaml` (also `overlay/etc/inputplumber/devices.d/`) |
+| AYN MCU map (AYN key = F24) | `…/inputplumber/ayn_mcu.yaml` (also overlay) |
+| Mode switch | `packages/omarchy-thor/src/usr/bin/thor-pad-mode` |
+| Boot default = desktop | `…/usr/lib/thor/inputplumber-guard` |
+| AYN key bind | `omarchy-thor-sync` → `o.bind("F24", …, "thor-pad-mode toggle")` |
+| L1 layer (desktop only) | `…/hypr/thor-l1.lua` |
+| Button guide | `…/usr/bin/thor-button-guide` |
+| Remap wizard | `…/usr/bin/thor-remap-menu` |
+| Raw-pad udev | `…/usr/lib/udev/rules.d/61-thor-gamepad-joystick.rules` |
+| Stick range (unchanged) | `kernel/dts-patches/0001-…-set-gamepad-axis-range.patch` |
+
+Discoverability: Setup > AYN Thor > Controller now leads with **How desktop vs
+gamepad works** (`thor-pad-mode help`), labels desktop as **right stick = mouse**
+and gamepad as **InputPlumber remap**, and the button guide states the same
+limit. `thor-ctl status` prints the current pad mode. `thor-selftest` has an
+offline-safe Input defaults section (`THOR_SELFTEST_INPUT_ONLY=1`;
+`packages/omarchy-thor/tools/test-input-defaults.sh`).
+
+On the device: `thor-pad-mode help`, `thor-pad-mode status` (expect `desktop`
+after boot), AYN key toggles, Setup > AYN Thor > Controller > Button guide,
+`sudo thor-selftest` (gpio-keys-ayn + Input defaults). Out of scope: kernel/DTS
+rewrites, Steam Deck game mode, ES, UCM/DP, panel UI, UFS/ABL/EFI/fwupd.
+
 ## Bottom control panel (v1)
 
 Off by default every boot (no persistent "panel on" flag under `~/.config`). Toggle:
