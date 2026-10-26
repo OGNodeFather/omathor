@@ -294,6 +294,9 @@ On the device, after a full-featured USB-C-to-DP (or USB-C) cable into a monitor
   we'll disable it."). This kernel has none of Thorch's SM8550 s2idle/wake patches.
   `/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf` sets all `Allow*=no`. The file name is the one
   Omarchy tests (`/usr/bin/omarchy-sleep-disabled`), so the menu hides Suspend.
+  `kernel/patches/0005` and `0006` backport the mainline a6xx GMU-wrapper resume
+  fixes (`8128ae7af6b4`, `e2f57c576f14`): OPP put-after-set, and checked
+  `pm_runtime_resume_and_get` with ordered unwind. They do not enable sleep.
 * **Lid**: `/etc/systemd/logind.conf.d/30-thor-lid.conf` sets `HandleLidSwitch*=ignore`. The lid input device is
   `gpio-keys-lid`, because gpio_keys.c falls back to `pdev->name` when there is no `label`, so Omarchy's
   `switch:*:Lid Switch` binds never fire. `omarchy-thor-sync` adds `switch:on:gpio-keys-lid` ->
