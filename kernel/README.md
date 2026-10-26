@@ -1,18 +1,28 @@
 # Kernel
 
-**There are no kernel patches of our own.** The kernel is mainline Linux 7.2 plus the
-ROCKNIX SM8550 patch set and device trees from ROCKNIX tag `20261001`
-(`c445081a59518f37d9776e5412dd7b14910696f7`). `scripts/build-kernel.sh` applies them in
-this order (sorted by name within each directory):
+The kernel is mainline Linux 7.2 plus the ROCKNIX SM8550 patch set and device
+trees from ROCKNIX tag `20261001` (`c445081a59518f37d9776e5412dd7b14910696f7`),
+then omathor's own backports. `scripts/build-kernel.sh` applies them in this
+order (sorted by name within each directory):
 
 1. `packages/linux/patches/7.2/*.patch`
 2. `packages/linux/patches/mainline/*.patch`
 3. `patches/linux/*.patch` (SM8550 device patches)
-4. `linux/dts/` copied over `arch/arm64/boot/dts/`
+4. `kernel/patches/*.patch` (omathor backports, stored here, applied last)
+5. `linux/dts/` copied over `arch/arm64/boot/dts/`
+6. `kernel/dts-patches/*.patch` (after the rsync, so it cannot overwrite them)
 
-The paths are relative to the ROCKNIX SM8550 tree that `scripts/fetch-inputs.sh` imports
-with Thorch's `scripts/sync-rocknix-sources.sh --ref <ROCKNIX_COMMIT>`. All of these
-are GPL-2.0 and are fetched, not stored here.
+Steps 1–3 and 5 are relative to the ROCKNIX SM8550 tree that `scripts/fetch-inputs.sh`
+imports with Thorch's `scripts/sync-rocknix-sources.sh --ref <ROCKNIX_COMMIT>`.
+Those are GPL-2.0 and are fetched, not stored here.
+
+Adreno a6xx resume backports in `kernel/patches/` (linux-7.2 context; no code
+adaptation — hunk line numbers only):
+
+* `0005-drm-msm-a6xx-fix-use-after-free-of-OPP-in-a6xx_pm_resume.patch`
+  — mainline `8128ae7af6b4dc95e486c5c0a80839a069df578e`
+* `0006-drm-msm-a6xx-check-pm_runtime_resume_and_get-during-resume.patch`
+  — mainline `e2f57c576f14f96449cfee840860cb9707501d23`
 
 ## Config
 
