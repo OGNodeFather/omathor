@@ -24,6 +24,15 @@ adaptation — hunk line numbers only):
 * `0006-drm-msm-a6xx-check-pm_runtime_resume_and_get-during-resume.patch`
   — mainline `e2f57c576f14f96449cfee840860cb9707501d23`
 
+AW88166 speaker-amp start/stop (linux-7.2 + SM8550 `0047`; hunk line numbers
+only — no code change vs ROCKNIX):
+
+* `0007-ASoC-codecs-aw88166-start-the-amp-once-the-bit-clock-runs.patch`
+  — ROCKNIX `bfb567e6e351262c6cf50b7113790ff515396ee2` (RK3566 `0031`;
+  Noxwell). Defers amp start until the stream trigger and drops the
+  stop-time DSP firmware reload. Does not overlap SM8550 `0047` (Odin2/Thor
+  I2C-hub DSP writes + OF match). Not upstream; untested on SM8550.
+
 ## Config
 
 Base: ROCKNIX `linux/linux.aarch64.conf`. Our changes are made by `scripts/build-kernel.sh`
