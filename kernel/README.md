@@ -58,6 +58,24 @@ no code adaptation; untested on Thor hardware):
 * `0013-soc-qcom-pmic_glink-Fix-device-access-from-worker-during-suspend.patch`
   — mainline `c7c56b6ec077cb96657494b8c18c2c78625035b1`
 
+SoundWire clock-stop (linux-7.2 + ROCKNIX SM8550; hunk line numbers only
+— no code adaptation):
+
+* `0014-soundwire-qcom-decide-about-clock-stop-support-on-runtime-suspend.patch`
+  — patchwork `20261028223850.2683359-1-m.szyprowski@samsung.com` (Marek
+  Szyprowski). Evaluates `clk_stop_mode1` on every runtime suspend
+  instead of once at enumerate. No matching commit in `torvalds/linux`
+  master as of 2026-10-30. `git apply --check` clean.
+
+Dropped (does not apply cleanly on this tree; not forced):
+
+* ath12k RXDMA ring-size — patchwork
+  `20261029095541.685879-1-shengchao.guo@oss.qualcomm.com` (7.3.y
+  backport of mainline `643f0bf936176c114d5631da7547e991b5d99f10` +
+  `15f7603b69a83a0acc7fcc8992ecbea6110f9424`). 7.2 still has
+  `DP_RXDMA_BUF_RING_SIZE` as a 4096 constant and the profile struct in
+  `core.h` without `rx_release_ring_size` / `rxdma_buf_ring_size`.
+
 ## Config
 
 Base: ROCKNIX `linux/linux.aarch64.conf`. Our changes are made by `scripts/build-kernel.sh`
