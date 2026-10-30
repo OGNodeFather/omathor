@@ -412,9 +412,16 @@ audio_selftest
 hr "Battery"
 for p in /sys/class/power_supply/*; do [[ -e $p/type ]] && info "${p##*/}: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null)"; done
 
-hr "Temperatures + fan (thor-fancontrol, ported from Thorch/ROCKNIX)"
+hr "Temperatures + fan (kernel cooling-maps or thor-fancontrol)"
 have thor-fan && thor-fan status 2>/dev/null | sed 's/^/         /'
-systemctl is-active --quiet thor-fancontrol && ok "thor-fancontrol active (profile curve drives pwm1)" || bad "thor-fancontrol not active (fan stays at the driver's boot duty 70/255)"
+if have thor-fancontrol && thor-fancontrol kernel-owned 2>/dev/null; then
+  ok "kernel thermal cooling-maps bind pwm-fan (thor-fancontrol gated)"
+  systemctl is-active --quiet thor-fancontrol \
+    && info "thor-fancontrol still active (gate should have exited 0)" \
+    || ok "thor-fancontrol inactive (kernel thermal owns pwm-fan)"
+else
+  systemctl is-active --quiet thor-fancontrol && ok "thor-fancontrol active (profile curve drives pwm1)" || bad "thor-fancontrol not active (fan stays at the driver's boot duty 70/255)"
+fi
 lsmod | grep -q '^pwm_fan' && ok "pwm_fan loaded" || bad "pwm_fan not loaded"
 
 hr "Boot-time hardware defaults (thor-hw-defaults)"

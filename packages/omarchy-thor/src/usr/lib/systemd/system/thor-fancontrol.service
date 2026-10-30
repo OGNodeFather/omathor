@@ -2,6 +2,9 @@
 Description=Thor (from Thorch): apply PWM fan control profile
 After=systemd-udevd.service
 ConditionPathExistsGlob=/sys/class/hwmon/hwmon*/pwm1
+# Kernel thermal owns the fan when DTB cooling-maps bind pwm-fan. The
+# daemon then exits 0 without writing pwm1_enable=1. Leave the unit
+# enabled so an older kernel without maps still gets the userspace curve.
 
 [Service]
 Type=simple

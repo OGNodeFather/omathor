@@ -278,6 +278,42 @@ if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/
 else
   bad "thor-fancontrol once auto failed"
 fi
+# Kernel cooling-maps: a zone cdev typed pwm-fan means thermal owns the fan.
+mkdir -p "$FFAN/sys/class/thermal/thermal_zone0/cdev0"
+echo pwm-fan >"$FFAN/sys/class/thermal/thermal_zone0/cdev0/type"
+echo 99 >"$FFAN/sys/class/hwmon/hwmon0/pwm1"
+if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/mode" \
+   THORCH_FAN_CONFIG="$FFAN/fan.conf" \
+   "$SRC/usr/bin/thor-fancontrol" kernel-owned; then
+  ok "thor-fancontrol kernel-owned is true when a zone cdev is pwm-fan"
+else
+  bad "thor-fancontrol kernel-owned missed pwm-fan cdev"
+fi
+if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/mode" \
+   THORCH_FAN_CONFIG="$FFAN/fan.conf" THORCH_FAN_KICK_SECONDS=0 \
+   "$SRC/usr/bin/thor-fancontrol" once; then
+  pwm=$(cat "$FFAN/sys/class/hwmon/hwmon0/pwm1")
+  if [[ $pwm == 99 ]]; then
+    ok "thor-fancontrol once leaves pwm1=99 when kernel thermal owns the fan"
+  else
+    bad "thor-fancontrol once wrote pwm1=$pwm under kernel thermal (want 99)"
+  fi
+else
+  bad "thor-fancontrol once failed while gated"
+fi
+if THORCH_FAN_SYSFS_ROOT="$FFAN/sys" THOR_FAN_MODE_FILE="$FFAN/var/lib/thor-fan/mode" \
+   THORCH_FAN_CONFIG="$FFAN/fan.conf" THORCH_FAN_KICK_SECONDS=0 \
+   THOR_FAN_FORCE_USERSPACE=1 \
+   "$SRC/usr/bin/thor-fancontrol" once; then
+  pwm=$(cat "$FFAN/sys/class/hwmon/hwmon0/pwm1")
+  if [[ $pwm == 0 ]]; then
+    ok "THOR_FAN_FORCE_USERSPACE=1 still writes pwm1=0 on auto below T1"
+  else
+    bad "FORCE_USERSPACE pwm1=$pwm (want 0)"
+  fi
+else
+  bad "thor-fancontrol once FORCE_USERSPACE failed"
+fi
 rm -rf "$FFAN"
 
 echo "=== Wi-Fi tile copy + brightness absolute path ==="

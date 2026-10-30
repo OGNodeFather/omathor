@@ -11,6 +11,8 @@
 #  - on daemon exit the fan is left at max_speed with pwm1_enable=1 instead of
 #    pwm1_enable=0 (Thorch/ROCKNIX), which switches PWM *and* the fan regulator off;
 #    a stopped/crashed daemon must not leave a hot SoC without airflow.
+#  - omathor kernel cooling-maps: if a thermal zone cdev is pwm-fan, exit 0
+#    without writing pwm1_enable=1 (THOR_FAN_FORCE_USERSPACE=1 overrides).
 # Temperature profiles and SM8550 sensor filtering are adapted from ROCKNIX
 # commit 524d0c9941452da4d29a635b31de11cb2bf82312.
 set -euo pipefail
@@ -238,6 +240,25 @@ resolve_temp_sensors() {
   ((${#temp_sensors[@]} > 0))
 }
 
+kernel_owns_pwm_fan() {
+  local zone cdev typ
+  local thermal_class="${THORCH_FAN_THERMAL_CLASS:-${sysfs_root}/class/thermal}"
+  [[ "${THOR_FAN_FORCE_USERSPACE:-0}" == 1 ]] && return 1
+  shopt -s nullglob
+  for zone in "${thermal_class}"/thermal_zone*; do
+    for cdev in "${zone}"/cdev[0-9]*; do
+      [[ -e "${cdev}/type" ]] || continue
+      typ="$(read_first_line "${cdev}/type")"
+      if [[ "${typ}" == "pwm-fan" ]]; then
+        shopt -u nullglob
+        return 0
+      fi
+    done
+  done
+  shopt -u nullglob
+  return 1
+}
+
 prepare_runtime() {
   resolve_pwm_path || return 1
   resolve_temp_sensors || return 1
@@ -368,6 +389,10 @@ print_status() {
 
 run_once() {
   load_config
+  if kernel_owns_pwm_fan; then
+    log "kernel thermal cooling-maps own pwm-fan; not writing pwm1"
+    return 0
+  fi
   prepare_runtime || die "fan PWM or thermal sensors not available"
   set_control 1 || die "failed to enable manual fan control"
   apply_current_pwm 1
@@ -380,6 +405,10 @@ cleanup_daemon() {
 
 run_daemon() {
   load_config
+  if kernel_owns_pwm_fan; then
+    log "kernel thermal cooling-maps own pwm-fan; not writing pwm1"
+    return 0
+  fi
   prepare_runtime_with_wait || die "fan PWM or thermal sensors not available"
   set_control 1 || die "failed to enable manual fan control"
   trap cleanup_daemon EXIT

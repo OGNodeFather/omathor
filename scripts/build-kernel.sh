@@ -10,8 +10,8 @@ if [ "${1:-}" != "--reconfig" ]; then   # --reconfig: reuse patched tree, redo c
 rm -rf "$SRC" "$OUT"; mkdir -p "$SRC" "$OUT"
 tar -xf "$TARBALL" --strip-components=1 -C "$SRC"
 cd "$SRC"; git init -q; git add -A >/dev/null; git -c user.email=b@b -c user.name=b commit -qm base
-# ROCKNIX SM8550 patch stack, then omathor's own backports (kernel/patches, applied last)
-for d in "$RK/packages/linux/patches/7.2" "$RK/packages/linux/patches/mainline" "$RK/patches/linux" "$OMATHOR_REPO/kernel/patches"; do
+# ROCKNIX SM8550 patch stack (C and SoC dtsi). Board DTS is copied next.
+for d in "$RK/packages/linux/patches/7.2" "$RK/packages/linux/patches/mainline" "$RK/patches/linux"; do
   for p in $(find "$d" -maxdepth 1 -name '*.patch' | LC_ALL=C sort); do
     if git apply --check --whitespace=nowarn "$p" 2>/dev/null; then git apply --whitespace=nowarn "$p"; echo "applied $(basename $d)/$(basename $p)";
     elif patch -p1 --dry-run --forward --batch <"$p" >/dev/null 2>&1; then patch -p1 --forward --batch <"$p" >/dev/null; echo "applied-fuzz $(basename $d)/$(basename $p)";
@@ -19,8 +19,17 @@ for d in "$RK/packages/linux/patches/7.2" "$RK/packages/linux/patches/mainline" 
   done
 done
 rsync -a "$RK/linux/dts/" arch/arm64/boot/dts/
-# omathor's own board-dts changes: applied AFTER the ROCKNIX dts copy above, which would
-# otherwise overwrite them (kernel/patches runs before the rsync)
+# omathor backports after the ROCKNIX dts rsync so kernel/patches/0008 (Thor
+# cooling-maps) is not overwritten. C patches 0001-0007/0009+ do not depend on
+# the rsync; they stay last relative to ROCKNIX.
+for d in "$OMATHOR_REPO/kernel/patches"; do
+  for p in $(find "$d" -maxdepth 1 -name '*.patch' | LC_ALL=C sort); do
+    if git apply --check --whitespace=nowarn "$p" 2>/dev/null; then git apply --whitespace=nowarn "$p"; echo "applied $(basename $d)/$(basename $p)";
+    elif patch -p1 --dry-run --forward --batch <"$p" >/dev/null 2>&1; then patch -p1 --forward --batch <"$p" >/dev/null; echo "applied-fuzz $(basename $d)/$(basename $p)";
+    else echo "FAILED $p"; exit 1; fi
+  done
+done
+# Older board-dts patches (gamepad axis, lowest GPU OPP): still after rsync.
 for p in $(find "$OMATHOR_REPO/kernel/dts-patches" -maxdepth 1 -name '*.patch' | LC_ALL=C sort); do
   git apply --whitespace=nowarn "$p" || { echo "FAILED $p"; exit 1; }; echo "applied dts-patches/$(basename "$p")"
 done

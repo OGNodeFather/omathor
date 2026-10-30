@@ -1,0 +1,322 @@
+From: omathor contributors
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn-common: restore pwm-fan cooling-maps
+
+Port mainline qcs8550-ayntec-common.dtsi fan cooling-maps onto this tree's
+ROCKNIX Thor DTS (qcs8550-ayn-common.dtsi). Mainline (Aaron Kling, applied
+as ac99695769bab4d9e21b0458e0f7b0c2165fe2de, first in 7.4) binds &pwm_fan
+to CPU/GPU active trips with #cooling-cells = <2>.
+
+This tree already has the pwm-fan cooling-levels and the trip labels
+(cpuss*_fan*, gpuss*_fan*, cpu7_top_fan*), but ROCKNIX #2653
+(1534917d56d8ac5dfcc42cc385caebde825851fc, "fan-userland") removed the
+cooling-maps and flipped those trips to passive so userspace pwm1 control
+could own the fan.
+
+Restore the maps that ROCKNIX removed, which use the same pairing as
+mainline (trip N -> pwm_fan N / N+1; GPU/cpu7 70/75/80 C start at
+level 4). Keep this tree's 8 cooling-levels (0 30 45 60 70 90 120 150)
+and existing trip temperatures; do not add mainline's 85 C trip or ninth
+cooling level (0..175) without on-device characterization.
+
+Mark the fan trips type = "active" again (mainline and pre-#2653
+ROCKNIX). The kernel thermal step_wise governor then drives pwm-fan;
+userspace thor-fancontrol must not write pwm1_enable=1.
+
+[omathor: next quilt patch after kernel/patches/0007. DTS file exists
+only after scripts/build-kernel.sh rsyncs ROCKNIX linux/dts/, so this
+patch is applied with the rest of kernel/patches after that rsync.
+Source: torvalds/linux qcs8550-ayntec-common.dtsi (mainline 7.4+);
+pairing taken from that file and from ROCKNIX qcs8550-ayn-common.dtsi
+before #2653. Untested on Thor hardware.]
+
+Signed-off-by: omathor contributors
+---
+ arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi | 148 +++++++++++++------
+ 1 file changed, 110 insertions(+), 38 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi b/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi
+@@ -207,133 +207,227 @@
+ 		cpuss0-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				cpuss0_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss0_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				cpuss0_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				cpuss0_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map0 { trip = <&cpuss0_fan0>; cooling-device = <&pwm_fan 0 1>; };
++				map1 { trip = <&cpuss0_fan1>; cooling-device = <&pwm_fan 1 2>; };
++				map2 { trip = <&cpuss0_fan2>; cooling-device = <&pwm_fan 2 3>; };
++				map3 { trip = <&cpuss0_fan3>; cooling-device = <&pwm_fan 3 4>; };
++				map4 { trip = <&cpuss0_fan4>; cooling-device = <&pwm_fan 4 5>; };
++				map5 { trip = <&cpuss0_fan5>; cooling-device = <&pwm_fan 5 6>; };
++				map6 { trip = <&cpuss0_fan6>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		cpuss1-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				cpuss1_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss1_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				cpuss1_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				cpuss1_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map0 { trip = <&cpuss1_fan0>; cooling-device = <&pwm_fan 0 1>; };
++				map1 { trip = <&cpuss1_fan1>; cooling-device = <&pwm_fan 1 2>; };
++				map2 { trip = <&cpuss1_fan2>; cooling-device = <&pwm_fan 2 3>; };
++				map3 { trip = <&cpuss1_fan3>; cooling-device = <&pwm_fan 3 4>; };
++				map4 { trip = <&cpuss1_fan4>; cooling-device = <&pwm_fan 4 5>; };
++				map5 { trip = <&cpuss1_fan5>; cooling-device = <&pwm_fan 5 6>; };
++				map6 { trip = <&cpuss1_fan6>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		cpuss2-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				cpuss2_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss2_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				cpuss2_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				cpuss2_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map0 { trip = <&cpuss2_fan0>; cooling-device = <&pwm_fan 0 1>; };
++				map1 { trip = <&cpuss2_fan1>; cooling-device = <&pwm_fan 1 2>; };
++				map2 { trip = <&cpuss2_fan2>; cooling-device = <&pwm_fan 2 3>; };
++				map3 { trip = <&cpuss2_fan3>; cooling-device = <&pwm_fan 3 4>; };
++				map4 { trip = <&cpuss2_fan4>; cooling-device = <&pwm_fan 4 5>; };
++				map5 { trip = <&cpuss2_fan5>; cooling-device = <&pwm_fan 5 6>; };
++				map6 { trip = <&cpuss2_fan6>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		cpuss3-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				cpuss3_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				cpuss3_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				cpuss3_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan2: trip-point4 { temperature = <60000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan3: trip-point5 { temperature = <65000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan4: trip-point6 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan5: trip-point7 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				cpuss3_fan6: trip-point8 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map0 { trip = <&cpuss3_fan0>; cooling-device = <&pwm_fan 0 1>; };
++				map1 { trip = <&cpuss3_fan1>; cooling-device = <&pwm_fan 1 2>; };
++				map2 { trip = <&cpuss3_fan2>; cooling-device = <&pwm_fan 2 3>; };
++				map3 { trip = <&cpuss3_fan3>; cooling-device = <&pwm_fan 3 4>; };
++				map4 { trip = <&cpuss3_fan4>; cooling-device = <&pwm_fan 4 5>; };
++				map5 { trip = <&cpuss3_fan5>; cooling-device = <&pwm_fan 5 6>; };
++				map6 { trip = <&cpuss3_fan6>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		cpu7-top-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				cpu7_top_fan0: trip-point2 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				cpu7_top_fan1: trip-point3 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				cpu7_top_fan2: trip-point4 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				cpu7_top_fan0: trip-point2 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				cpu7_top_fan1: trip-point3 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				cpu7_top_fan2: trip-point4 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map0 { trip = <&cpu7_top_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map1 { trip = <&cpu7_top_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map2 { trip = <&cpu7_top_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-0-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss0_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss0_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss0_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss0_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss0_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss0_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss0_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss0_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss0_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-1-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss1_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss1_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss1_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss1_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss1_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss1_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss1_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss1_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss1_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-2-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss2_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss2_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss2_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss2_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss2_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss2_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss2_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss2_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss2_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-3-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss3_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss3_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss3_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss3_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss3_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss3_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss3_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss3_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss3_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-4-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss4_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss4_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss4_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss4_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss4_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss4_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss4_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss4_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss4_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-5-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss5_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss5_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss5_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss5_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss5_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss5_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss5_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss5_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss5_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-6-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss6_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss6_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss6_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss6_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss6_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss6_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss6_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss6_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss6_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};
+ 		gpuss-7-thermal {
+ 			polling-delay = <200>;
+ 			trips {
+-				gpuss7_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss7_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+-				gpuss7_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "passive"; };
++				gpuss7_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "active"; };
++				gpuss7_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "active"; };
++				gpuss7_fan2: trip-point5 { temperature = <80000>; hysteresis = <3000>; type = "active"; };
++			};
++
++			cooling-maps {
++				map1 { trip = <&gpuss7_fan0>; cooling-device = <&pwm_fan 4 5>; };
++				map2 { trip = <&gpuss7_fan1>; cooling-device = <&pwm_fan 5 6>; };
++				map3 { trip = <&gpuss7_fan2>; cooling-device = <&pwm_fan 6 7>; };
+ 			};
+ 
+ 		};

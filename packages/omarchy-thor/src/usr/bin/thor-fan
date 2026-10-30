@@ -1,9 +1,10 @@
 #!/bin/bash
 # thor-fan: temperatures + fan status/control for the AYN Thor Omarchy image.
 # Wraps thor-fancontrol (ported from Thorch thorch-fancontrol @82e7472, which
-# adapts ROCKNIX's SM8550 fancontrol). The kernel does NOT drive this fan from
-# temperature: qcs8550-ayn-common.dtsi has fan trip points but no cooling-maps
-# that reference &pwm_fan, so the userspace daemon is what runs the curve.
+# adapts ROCKNIX's SM8550 fancontrol). When kernel/patches/0008 cooling-maps
+# are in the DTB, the kernel thermal governor drives pwm-fan and
+# thor-fancontrol exits 0 without writing pwm1. Without maps the userspace
+# daemon still runs the curve.
 #
 #   thor-fan [status]         thermal zones, fan pwm/rpm, profile, mode
 #   thor-fan profile [P]      show/set profile quiet|moderate|aggressive (via thor-ctl; restarts daemon)
@@ -32,6 +33,11 @@ case ${1:-status} in
       [[ -r $F/fan1_input ]] && echo "fan rpm: $(cat "$F/fan1_input")" || echo "fan rpm: (no tachometer input)"
     else
       echo "fan: pwmfan hwmon not found (lsmod | grep pwm_fan)"
+    fi
+    if /usr/bin/thor-fancontrol kernel-owned 2>/dev/null; then
+      echo "controller: kernel-thermal (cooling-maps; thor-fancontrol gated)"
+    else
+      echo "controller: userspace"
     fi
     echo "profile: $(profile)  mode: $(cat "$STATE" 2>/dev/null || echo auto)  daemon: $(systemctl is-active thor-fancontrol 2>/dev/null)"
     ;;
