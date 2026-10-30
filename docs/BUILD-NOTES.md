@@ -137,9 +137,9 @@ No EFI/systemd-boot path is shipped. Only the `/KERNEL` path is proven, by ROCKN
   - **Fallback:** `thor-inputplumber-guard` stops InputPlumber and unhides the raw devices if no virtual gamepad appears within 15 s or the service fails. It logs to the journal and `/run/thor/inputplumber-guard`.
   - **CLI:** `thor-remap status|on|off|profile rocknix|upstream`.
 - **Fan:**
-  - The DTB pwm-fan has no cooling-maps, so the userspace `thor-fancontrol.service` runs it (Thorch/ROCKNIX, moderate profile).
-  - `thor-fan status|profile|set N|auto|bar` (group `thorfan`).
-  - Manual speed is ignored at ≥85 °C. On exit the fan is left at full speed.
+  - `kernel/patches/0008` restores pwm-fan cooling-maps on `qcs8550-ayn-common.dtsi` (mainline `qcs8550-ayntec-common.dtsi` pairing; this tree's trips and 8 cooling-levels). The kernel thermal governor then drives the fan.
+  - `thor-fancontrol` detects a zone `cdev*` typed `pwm-fan` and exits 0 without writing `pwm1_enable=1`, so userspace does not fight kernel thermal. Without maps the userspace curve still runs.
+  - `thor-fan status|profile|set N|auto|bar` (group `thor`). Manual PWM apply is skipped when kernel thermal owns the fan.
 - **Other Thorch ports:** thor-hw-defaults, thor-rgb (battery mode), thor-backlight, thor-debug-report, GPcal (gamepad calibration, saved to `/etc/thor/gpcal.sh`). Notices are in `/usr/share/doc/thor-omarchy/NOTICE`.
 - **Audio:** ROCKNIX `0005_Add-AYN-Thor.patch` / [#2675](https://github.com/ROCKNIX/distribution/issues/2675)
   UCM (`/usr/share/alsa/ucm2/AYN/Thor`). Already in-tree (overlay + `omarchy-thor`); **do not re-port.**

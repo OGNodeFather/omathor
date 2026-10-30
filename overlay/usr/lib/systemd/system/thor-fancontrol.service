@@ -2,6 +2,7 @@
 Description=Thor (from Thorch): apply PWM fan control profile
 After=systemd-udevd.service
 ConditionPathExistsGlob=/sys/class/hwmon/hwmon*/pwm1
+# Exits 0 without writing pwm1 when kernel cooling-maps bind pwm-fan.
 
 [Service]
 Type=simple

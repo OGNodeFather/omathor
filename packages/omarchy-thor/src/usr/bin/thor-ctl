@@ -178,6 +178,10 @@ fan_state_write() { printf '%s\n' "$1" >"$FAN_STATE"; }
 # daemon was not running. Prefer USR1 on the running daemon (keeps last_speed
 # / kick state); otherwise apply once with no kick-start sleep.
 fan_apply_now() {
+  if /usr/bin/thor-fancontrol kernel-owned 2>/dev/null; then
+    echo "thor-ctl: kernel thermal owns pwm-fan (cooling-maps); not writing pwm1" >&2
+    return 0
+  fi
   if systemctl is-active --quiet thor-fancontrol.service 2>/dev/null; then
     systemctl kill -s USR1 --kill-who=main thor-fancontrol.service 2>/dev/null && return 0
   fi

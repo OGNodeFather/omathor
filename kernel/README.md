@@ -8,9 +8,10 @@ order (sorted by name within each directory):
 1. `packages/linux/patches/7.2/*.patch`
 2. `packages/linux/patches/mainline/*.patch`
 3. `patches/linux/*.patch` (SM8550 device patches)
-4. `kernel/patches/*.patch` (omathor backports, stored here, applied last)
-5. `linux/dts/` copied over `arch/arm64/boot/dts/`
-6. `kernel/dts-patches/*.patch` (after the rsync, so it cannot overwrite them)
+4. `linux/dts/` copied over `arch/arm64/boot/dts/`
+5. `kernel/patches/*.patch` (omathor backports, stored here, applied after
+   the rsync so DTS hunks in this directory are not overwritten)
+6. `kernel/dts-patches/*.patch` (also after the rsync)
 
 Steps 1–3 and 5 are relative to the ROCKNIX SM8550 tree that `scripts/fetch-inputs.sh`
 imports with Thorch's `scripts/sync-rocknix-sources.sh --ref <ROCKNIX_COMMIT>`.
@@ -32,6 +33,30 @@ only — no code change vs ROCKNIX):
   Noxwell). Defers amp start until the stream trigger and drops the
   stop-time DSP firmware reload. Does not overlap SM8550 `0047` (Odin2/Thor
   I2C-hub DSP writes + OF match). Not upstream; untested on SM8550.
+
+Fan cooling-maps (after 0007; DTS, so it needs the post-rsync apply):
+
+* `0008-arm64-dts-qcom-qcs8550-ayn-common-restore-pwm-fan-cooling-maps.patch`
+  — port of mainline `qcs8550-ayntec-common.dtsi` cooling-maps (Aaron Kling,
+  `ac99695769bab4d9e21b0458e0f7b0c2165fe2de`, 7.4) onto ROCKNIX
+  `qcs8550-ayn-common.dtsi`. Restores the maps ROCKNIX #2653 removed;
+  keeps this tree's 8 cooling-levels and trip temperatures. Kernel thermal
+  then owns the fan; `thor-fancontrol` must stay gated.
+
+GPU power-rail + DP + pmic_glink backports (mainline / drm-msm-next; git
+apply --check clean on linux-7.2 + ROCKNIX SM8550 20261001 + 0001-0008;
+no code adaptation; untested on Thor hardware):
+
+* `0009-drm-msm-a6xx-Fix-secondary-rail-vote-in-ARC-votes.patch`
+  — mainline `128a0edde50780ed9eb93ab5d2e18ca24c1f1c43`
+* `0010-drm-msm-a6xx-Fix-RPMH-dependency-votes.patch`
+  — mainline `eab0aff8965ee17cf972a37eb6456032c45b7acd`
+* `0011-drm-msm-dp-Serialize-HPD-state-updates.patch`
+  — mainline `62c6146e5fde2e47f051dd2aa29b99bc469349bf`
+* `0012-drm-msm-dp-dont-report-link-training-success-after-a-reinit.patch`
+  — mainline `a47987366e7fc2c05aeffc97f8e1f776e583f792`
+* `0013-soc-qcom-pmic_glink-Fix-device-access-from-worker-during-suspend.patch`
+  — mainline `c7c56b6ec077cb96657494b8c18c2c78625035b1`
 
 ## Config
 

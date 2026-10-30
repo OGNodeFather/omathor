@@ -434,11 +434,12 @@ is retired, because `omarchy-hw-platform` reports `aarch64-qualcomm` for `qcom,s
   kept by the kernel across boots, so `85-thor-charge-limit.rules` starts
   `thor-charge-limit.service` when the battery appears; it retries for up to 60 s while the
   ADSP battery service starts. 100 is left alone when no limit was ever set.
-* Fan: the curve starts at 55 C and idle is 34-46 C, so 0 % at idle is by design. The daemon
-  now follows only the CPU and GPU thermal zones (as ROCKNIX), keeps a speed 15 s before slowing
-  down, and gives a stopped fan 1 s at full duty before a low duty. Fan > Fixed 25/50/75/100 %
-  set a speed with one tap (the curve still takes over above 85 C). Full speed at shutdown is
-  intentional: the daemon leaves the fan at full speed when it stops.
+* Fan: `kernel/patches/0008` puts mainline-style cooling-maps on this tree's Thor DTS, so
+  the kernel thermal governor drives `pwm-fan`. `thor-fancontrol` then exits 0 and does not
+  write `pwm1`. Without those maps the userspace curve still starts at 55 C (idle 34-46 C,
+  0 % at idle by design), follows only CPU and GPU zones, holds 15 s before slowing, and
+  kick-starts a stopped fan. Fan > Fixed 25/50/75/100 % is userspace-only and is skipped
+  when kernel thermal owns the fan.
 * Check on the device: `sudo thor-selftest` has a fixes-19 section; `powerprofilesctl list` should
   show performance; `thor-ctl status` shows the power profile and charge limit.
 
