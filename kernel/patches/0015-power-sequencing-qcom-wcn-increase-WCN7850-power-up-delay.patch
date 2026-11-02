@@ -1,0 +1,61 @@
+From: Shuai Zhang <shuai.zhang@oss.qualcomm.com>
+Date: Mon,  2 Nov 2026 17:48:00 +0800
+Subject: [PATCH v1] power: sequencing: qcom-wcn: increase WCN7850 power-up
+ delay
+
+When the WCN7850 is powered up from the Bluetooth side first, i.e.
+BT_EN is asserted while WLAN_EN is still low, the chip starts from a
+cold state and is not ready to accept the first HCI command 50 ms after
+BT_EN goes high. The first command (0xfc00, read QCA version) is lost,
+hci_qca does not resend it and fails after the 2 s command timeout:
+
+  Bluetooth: hci0: Reading QCA version information failed (-110)
+
+When WLAN is powered first, 50 ms is sufficient, so the failure only
+shows up in the BT-first ordering. Measured on the affected board by
+which enable pin rose first:
+
+  pwup_delay_ms   BT-first boots   with -110
+  50              9                9
+  75              23               0
+  100             21               0
+  300             20               0
+
+Raise the power-up delay of WCN7850 to 100 ms. The delay is shared by
+the Bluetooth and WLAN targets, so WLAN power-up also waits 50 ms
+longer.
+
+[omathor: quilt backport of patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261102094800.3225454-1-shuai.zhang@oss.qualcomm.com/
+(Message-ID 20261102094800.3225454-1-shuai.zhang@oss.qualcomm.com; fetched
+via lore.kernel.org/linux-arm-msm/.../raw because patchwork.kernel.org
+serves Anubis). v1, under review, not merged as of 2026-11-02 (no
+matching commit in torvalds/linux). Raises WCN7850 pwup_delay_ms 50->100
+in pwrseq_wcn7850_of_data. Thor ROCKNIX qcs8550-ayn-common.dtsi uses
+this path: wcn7850-pmu compatible = "qcom,wcn7850-pmu" plus
+wlan-enable-gpios / bt-enable-gpios, uart14 bluetooth compatible =
+"qcom,wcn7850-bt", pcieport0 wifi@0 pci17cb,1107 consuming the PMU
+regulators. Untested on Thor hardware.]
+
+Fixes: 2f1630f437df ("power: pwrseq: add a driver for the PMU module on the QCom WCN chipsets")
+Signed-off-by: Cheng Jiang <cheng.jiang@oss.qualcomm.com>
+Signed-off-by: Shuai Zhang <shuai.zhang@oss.qualcomm.com>
+---
+ drivers/power/sequencing/pwrseq-qcom-wcn.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/power/sequencing/pwrseq-qcom-wcn.c b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+index 636dd7e63..05ee1785e 100644
+--- a/drivers/power/sequencing/pwrseq-qcom-wcn.c
++++ b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+@@ -427,7 +427,7 @@ static const char *const pwrseq_wcn7850_vregs[] = {
+ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn7850_of_data = {
+ 	.vregs = pwrseq_wcn7850_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn7850_vregs),
+-	.pwup_delay_ms = 50,
++	.pwup_delay_ms = 100,
+ 	.targets = pwrseq_qcom_wcn_targets,
+ };
+
+-- 
+2.34.1

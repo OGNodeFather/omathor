@@ -67,6 +67,22 @@ SoundWire clock-stop (linux-7.2 + ROCKNIX SM8550; hunk line numbers only
   instead of once at enumerate. No matching commit in `torvalds/linux`
   master as of 2026-10-30. `git apply --check` clean.
 
+WCN7850 BT power-up delay (linux-7.2 + ROCKNIX SM8550 20261001 +
+0001-0014; no code adaptation; untested on Thor hardware):
+
+* `0015-power-sequencing-qcom-wcn-increase-WCN7850-power-up-delay.patch`
+  — patchwork `20261102094800.3225454-1-shuai.zhang@oss.qualcomm.com`
+  (Shuai Zhang / Cheng Jiang). v1, under review, not merged as of
+  2026-11-02. Raises `pwrseq_wcn7850_of_data.pwup_delay_ms` 50→100 so
+  BT-first cold boot does not lose HCI 0xfc00 (`Reading QCA version
+  information failed (-110)`). Thor ROCKNIX `qcs8550-ayn-common.dtsi`
+  uses this path: `wcn7850-pmu` compatible `qcom,wcn7850-pmu` (matches
+  `pwrseq_qcom_wcn_of_match` → `pwrseq_wcn7850_of_data`) with
+  `wlan-enable-gpios` / `bt-enable-gpios`; `uart14` bluetooth
+  `qcom,wcn7850-bt`; `pcieport0` `wifi@0` `pci17cb,1107` consuming the
+  PMU regulators. `git apply --check` clean. arm64
+  `pwrseq-qcom-wcn.o` compile-tested with the repo config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -75,6 +91,18 @@ Dropped (does not apply cleanly on this tree; not forced):
   `15f7603b69a83a0acc7fcc8992ecbea6110f9424`). 7.2 still has
   `DP_RXDMA_BUF_RING_SIZE` as a 4096 constant and the profile struct in
   `core.h` without `rx_release_ring_size` / `rxdma_buf_ring_size`.
+* rpmh timeout UAF — patchwork
+  `20261102-rpmh-timeout-uaf-v1-1-f1fe9d38f1b8@oss.qualcomm.com` (Abel
+  Vesa). Standalone v1 (b4 change-id
+  `20261030-rpmh-timeout-uaf-d4a86e21c0bd`; subject `[PATCH]`, not 1/N;
+  no other series members; Maulik Shah skip-read overlap is independent
+  and was not a prerequisite). `git apply --check` and
+  `patch --dry-run --forward` both fail on linux-7.2 + ROCKNIX SM8550
+  20261001 + 0001-0015: 7 of 13 hunks fail. Written against
+  `base-commit d89e1d186ec9271bf78e62771779e9fc03bf0fc3` (post-7.2).
+  7.2 `rpmh.c` has no `rpmh_read()`, `__fill_rpmh_msg()` takes 4 args
+  (no `is_read`), no `send_data:` label in `__rpmh_write()`, and no
+  kernel-doc on `rpmh_tx_done()`. Not rewritten.
 
 ## Config
 
