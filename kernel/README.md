@@ -83,6 +83,22 @@ WCN7850 BT power-up delay (linux-7.2 + ROCKNIX SM8550 20261001 +
   PMU regulators. `git apply --check` clean. arm64
   `pwrseq-qcom-wcn.o` compile-tested with the repo config.
 
+UCSI DP-altmode mux (linux-7.2 + ROCKNIX SM8550 20261001 + 0001-0015;
+no code adaptation; untested on Thor hardware):
+
+* `0016-usb-typec-ucsi-Leave-the-mux-to-the-altmode-driver-for-alt-mode-partners.patch`
+  — patchwork `20261103135046.1654-1-26rote@gmail.com` (Joonhoe Kim).
+  v1, Cc: stable. Reviewed-by Heikki Krogerus 2026-11-06
+  (`au4DThRaGmNzZ0HU@black.igk.intel.com`). No v2; not merged as of
+  2026-11-07. Restores the pre-226ff2e681d0 rule: `typec_set_mode(
+  TYPEC_STATE_USB)` only when the partner is USB and not alt mode, so
+  pmic_glink altmode keeps the SBU mux for DP. Thor
+  `qcs8550-ayn-common.dtsi` is `qcom,sm8550-pmic-glink` with
+  `gpio-sbu-mux` and DP combo PHY; config `TYPEC_UCSI=y`,
+  `UCSI_PMIC_GLINK=y`, `TYPEC_DP_ALTMODE=y`, `TYPEC_MUX_GPIO_SBU=y`.
+  `git apply --check` clean. arm64 `ucsi.o` + `pmic_glink_altmode.o`
+  compile-tested with the repo config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -102,7 +118,17 @@ Dropped (does not apply cleanly on this tree; not forced):
   `base-commit d89e1d186ec9271bf78e62771779e9fc03bf0fc3` (post-7.2).
   7.2 `rpmh.c` has no `rpmh_read()`, `__fill_rpmh_msg()` takes 4 args
   (no `is_read`), no `send_data:` label in `__rpmh_write()`, and no
-  kernel-doc on `rpmh_tx_done()`. Not rewritten.
+  kernel-doc on `rpmh_tx_done()`. Not rewritten. Rechecked 2026-11-07:
+  still v1 only, no 7.2-friendly update.
+* drm/msm/dp failed-enable teardown — patchwork
+  `20261104072048.3486286-1-burke.cates@gmail.com` (Burke Cates).
+  Fixes 7.4-rc MST commit `1bda647ce61b` (`msm_dp_display_unprepare`
+  calling `msm_dp_ctrl_off_link` without `power_on`). linux-7.2 has no
+  `msm_dp_display_unprepare`; disable already gates on `power_on`. Not
+  imported (would need the MST split).
+* a6xx GMU hibernation restore — patchwork
+  `20261103-b4-drm-msm-a6xx-rsc-restore-hibernation-v1-1-3250fd8eefb6@oss.qualcomm.com`
+  (Abel Vesa). RFC, experimental hibernation. Excluded.
 
 ## Config
 
