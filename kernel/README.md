@@ -99,6 +99,25 @@ no code adaptation; untested on Thor hardware):
   `git apply --check` clean. arm64 `ucsi.o` + `pmic_glink_altmode.o`
   compile-tested with the repo config.
 
+SM8550 MDSS identity domain (linux-7.2 + ROCKNIX SM8550 20261001 +
+0001-0016; hunk context adjusted for 7.2; untested on Thor hardware):
+
+* `0017-iommu-arm-smmu-qcom-Add-SM8550-MDSS-compatible.patch`
+  — patchwork `20261107-b4-smmu-sm8550-v1-1-777d0a41170b@dxdmail.cc`
+  (Nizat Mikayilli). v1. Reviewed-by Konrad Dybcio 2026-11-09
+  (`1704850e-c461-4ba1-9a01-7fae3167bf5d@oss.qualcomm.com`). No v2;
+  not merged as of 2026-11-11. Adds `qcom,sm8550-mdss` to
+  `qcom_smmu_client_of_match` so MDSS gets an identity domain at boot
+  and splash scanout does not raise unhandled SMMU context faults
+  (black screen at handoff). Upstream hunk assumes `qcom,sm8450-mdss`
+  is already in that list (true in 7.4, not in 7.2). 7.2 context is
+  `sm8150` / `sm8250` / `x1e80100`; insert `sm8550` after `sm8250`.
+  Do not add `sm8450`. Thor `sm8550.dtsi` `display-subsystem@ae00000`
+  is `compatible = "qcom,sm8550-mdss"` (`qcs8550-ayn-thor.dts` →
+  `qcs8550-ayn-common.dtsi` → `qcs8550.dtsi` → `sm8550.dtsi`).
+  `git apply --check` clean. arm64 `arm-smmu-qcom.o` compile-tested
+  with the repo config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
