@@ -118,6 +118,23 @@ SM8550 MDSS identity domain (linux-7.2 + ROCKNIX SM8550 20261001 +
   `git apply --check` clean. arm64 `arm-smmu-qcom.o` compile-tested
   with the repo config.
 
+dwc3 glue role-switch from freezable work (linux-7.2 + ROCKNIX
+SM8550 20261001 + 0001-0017; no code adaptation; untested on Thor
+hardware):
+
+* `0018-usb-dwc3-Notify-the-glue-of-role-changes-from-the-mode-switch-work.patch`
+  — patchwork `20261111090122.134-1-tvlad744@gmail.com` (Vladyslav
+  Tymoshchuk). v3, Suggested-by Thinh Nguyen. Under review, not
+  merged as of 2026-11-11. Records the requested USB role and calls
+  glue `pre_set_role()` from `__dwc3_set_mode()` on freezable
+  `drd_work`, so UCSI (non-freezable system wq) cannot poke QSCRATCH
+  in `dwc3_qcom_set_role_notifier()` with glue clocks gated — that
+  path resets the SoC when the USB-C cable is unplugged in s2idle.
+  Thor `qcs8550-ayn-common.dtsi` is `qcom,sm8550-pmic-glink` UCSI;
+  config `USB_DWC3=y`, `USB_DWC3_QCOM=y`, `USB_DWC3_DUAL_ROLE=y`,
+  `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
+  arm64 `drivers/usb/dwc3/*.o` compile-tested with the repo config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
