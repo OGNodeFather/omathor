@@ -14,7 +14,7 @@ I = dict(thor="\U000F0B82", info="\U000F02FD", fan="\U000F0210", fanauto="\U000F
          mon="\U000F037A", top="\U000F0379", up="\U000F005D", down="\U000F0045",
          kbd="\U000F030C", steth="\U000F04D9", doc="\U000F09EE", hw="\U000F061A",
          gpu="\U000F08AE", sp_med="\U000F0F85", rocket="\U000F14DE", leaf="\U000F032A",
-         cap="\U000F0795", floor="\U000F0792")
+         cap="\U000F0795", floor="\U000F0792", linux="\uf17c")
 FT = "omarchy-launch-floating-terminal-with-presentation"
 def is_(k, v): return f'thor-ctl is {k} {v}'
 rows = []
@@ -113,6 +113,10 @@ add("controller-guide", "pad", "Controller guide",
     action="thor-guide toggle")
 # Shortcut from Trigger > Hardware
 add("trigger.hardware.thor", "thor", "AYN Thor", target="setup.thor")
+# Stub Update > Kernel: linux-omarchy has no SM8550 DTB. provider="" clears the
+# upstream "kernels" enumerator so this stays an action, not a Limine picker.
+add("update.kernel", "linux", "Kernel", when=W, provider="",
+    action=f"{FT} thor-kernel-notice")
 
 out = ["{",
        "  // >>> omarchy-thor menu (generated; omarchy-thor-sync copies the lines between",

@@ -79,5 +79,6 @@
   "setup.thor.diagnostics.report": {"icon":"󰧮","label":"Debug report (to /boot)","action":"omarchy-launch-floating-terminal-with-presentation 'thor-ctl debug-report'","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   "controller-guide": {"icon":"󰊗","label":"Controller guide","action":"thor-guide toggle","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl && omarchy-cmd-present thor-guide"},
   "trigger.hardware.thor": {"icon":"󰮂","label":"AYN Thor","target":"setup.thor","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
+  "update.kernel": {"icon":"","label":"Kernel","provider":"","action":"omarchy-launch-floating-terminal-with-presentation thor-kernel-notice","when":"omarchy-hw-match-device-tree ayn,thor && omarchy-cmd-present thor-ctl"},
   // <<< omarchy-thor menu <<<
 }

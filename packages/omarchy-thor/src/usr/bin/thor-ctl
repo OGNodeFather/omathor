@@ -25,7 +25,7 @@
 #                                                      (run by thor-power-profile.service when
 #                                                      the Omarchy power profile changes)
 #   thor-ctl charge-limit 60|70|80|90|100              stop charging at N % (100 = full)
-#   thor-ctl pacman-sandbox                            keep DisableSandboxFilesystem
+#   thor-ctl pacman-sandbox                            DisableSandboxFilesystem + IgnorePkg pins
 #   thor-ctl debug-report                              write /boot/thor-debug-report.txt
 #
 # Every argument is checked against a fixed allowlist both before and after the
@@ -203,15 +203,11 @@ unhide_raw() {
 }
 
 pacman_sandbox() {
-  local conf=/etc/pacman.conf
-  if [[ -r /sys/kernel/security/lsm ]] && grep -qw landlock /sys/kernel/security/lsm; then
-    echo "kernel has Landlock; pacman sandbox left as configured"; return 0
-  fi
-  if grep -q '^DisableSandboxFilesystem' "$conf"; then echo "pacman.conf already has DisableSandboxFilesystem"; return 0; fi
-  grep -q '^\[options\]' "$conf" || die "$conf has no [options] section"
-  sed -i '/^\[options\]/a DisableSandboxFilesystem' "$conf"
-  logger -t thor-ctl "added DisableSandboxFilesystem to $conf (kernel has no Landlock)" 2>/dev/null || true
-  echo "added DisableSandboxFilesystem to $conf"
+  # DisableSandboxFilesystem (no Landlock) + IgnorePkg for stock kernels.
+  # Shared with the boot service and image-build scripts.
+  local pins=/usr/lib/thor/pacman-pins
+  [[ -x $pins ]] || die "$pins missing"
+  "$pins"
 }
 
 # ---- dispatch -----------------------------------------------------------

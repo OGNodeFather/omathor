@@ -5,6 +5,6 @@ Type = Path
 Target = usr/share/omarchy/shell/plugins/notifications/Service.qml
 
 [Action]
-Description = AYN Thor: keep Omarchy notification overlays off the bottom panel
+Description = AYN Thor: keep notification overlays off DSI-1 (exits 1 if Service.qml no longer matches)
 When = PostTransaction
 Exec = /usr/lib/thor/notif-top-only

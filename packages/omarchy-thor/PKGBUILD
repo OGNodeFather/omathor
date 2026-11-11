@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=32
+pkgrel=33
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -15,7 +15,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('59f9eae4375fa6f91ca96ebbd72fa53990b4b1a47a60912426517a8edf705f5c'  # omarchy-thor-src
+sha256sums=('3acf375c7e7af882a2b4377fcbbe42199e20754b28801679803c4028cbd779c3'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 
@@ -45,7 +45,9 @@ package_omarchy-thor() {
   # A stock kernel, Limine, or a UEFI firmware updater has no business on it: with these
   # conflicts any "pacman -S --noconfirm" (omarchy-update, migrations, Menu > Update >
   # Firmware) stops at the conflict question (default No) and changes nothing.
-  conflicts=('fwupd' 'fwupd-efi' 'linux' 'linux-aarch64' 'linux-omarchy' 'linux-t2'
+  conflicts=('fwupd' 'fwupd-efi' 'linux' 'linux-aarch64' 'linux-aarch64-headers'
+             'linux-omarchy' 'linux-omarchy-headers' 'linux-omarchy-dtbs'
+             'linux-omarchy-nvidia-open' 'linux-aurora' 'linux-aurora-headers' 'linux-t2'
              'limine' 'limine-mkinitcpio-hook' 'limine-snapper-sync')
   optdepends=('inputplumber: controller remapping (Setup > AYN Thor > Controller)'
               'wvkbd: on-screen keyboard (thor-osk)'
@@ -77,6 +79,12 @@ package_omarchy-thor() {
   chmod 755 "$pkgdir/usr/bin/thor-panel"               # v1 bottom-screen control panel
   chmod 755 "$pkgdir/usr/bin/thor-panel-ui"
   chmod 755 "$pkgdir/usr/lib/thor/notif-top-only"      # stability C: keep overlays off DSI-1
+  chmod 755 "$pkgdir/usr/lib/thor/bar-top-only"
+  chmod 755 "$pkgdir/usr/lib/thor/pacman-pins"         # IgnorePkg + DisableSandboxFilesystem
+  chmod 755 "$pkgdir/usr/lib/thor/hold-hyprland"       # refuse Hyprland outside 0.56
+  chmod 755 "$pkgdir/usr/lib/thor/refuse-stock-kernel"
+  chmod 755 "$pkgdir/usr/bin/thor-kernel-notice"
+  chmod 755 "$pkgdir/usr/local/bin/omarchy-kernel"     # PATH stub ahead of Update > Kernel
   chmod 755 "$pkgdir/usr/bin/thor-dp-diag"             # DP / Type-C diagnostics (read-only)
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes

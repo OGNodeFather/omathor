@@ -1,0 +1,18 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = linux-omarchy
+Target = linux-omarchy-headers
+Target = linux-omarchy-dtbs
+Target = linux-omarchy-nvidia-open
+Target = linux-aarch64
+Target = linux-aarch64-headers
+Target = linux-aurora
+Target = linux-aurora-headers
+
+[Action]
+Description = AYN Thor: refuse stock kernels (no SM8550 DTB; SD UKI only)
+When = PreTransaction
+AbortOnFail = true
+Exec = /usr/lib/thor/refuse-stock-kernel

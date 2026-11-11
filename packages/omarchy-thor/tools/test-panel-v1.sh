@@ -431,8 +431,8 @@ assert "m-1" in s["dispatch_ws_prev"] and "m+1" in s["dispatch_ws_next"]
 assert s["fallback_monitor"] is False
 assert s["tiles"] == ["cpu", "gpu", "ram", "bat", "wifi", "bt", "fan", "led"], s["tiles"]
 assert s["battery_sysfs"] == "/sys/class/power_supply/battery", s["battery_sysfs"]
-assert ["omarchy-launch-wifi"] in s["wifi_launchers"], s["wifi_launchers"]
-assert ["omarchy-launch-bluetooth"] in s["bt_launchers"], s["bt_launchers"]
+assert ["omarchy-shell", "shell", "summon", "omarchy.network"] in s["wifi_launchers"], s["wifi_launchers"]
+assert ["omarchy-shell", "shell", "summon", "omarchy.bluetooth"] in s["bt_launchers"], s["bt_launchers"]
 PY
 
 # v1 bug: Path("proc","meminfo") was CWD-relative, so a $HOME launch showed "no /proc/meminfo".
@@ -727,8 +727,8 @@ else
   ok "Wi-Fi subtitle is not the iface name"
 fi
 grep -q 'thor-ctl' "$SRC/usr/bin/thor-panel-ui" && ok "fan/profile/LED via thor-ctl" || bad "no thor-ctl"
-grep -q 'omarchy-launch-wifi' "$SRC/usr/bin/thor-panel-ui" && ok "Wi-Fi opens omarchy-launch-wifi" || bad "no omarchy-launch-wifi"
-grep -q 'omarchy-launch-bluetooth' "$SRC/usr/bin/thor-panel-ui" && ok "BT opens omarchy-launch-bluetooth" || bad "no omarchy-launch-bluetooth"
+grep -q 'omarchy.network' "$SRC/usr/bin/thor-panel-ui" && ok "Wi-Fi opens omarchy.network panel" || bad "no omarchy.network launcher"
+grep -q 'omarchy.bluetooth' "$SRC/usr/bin/thor-panel-ui" && ok "BT opens omarchy.bluetooth panel" || bad "no omarchy.bluetooth launcher"
 if grep -nE 'nmtui|nm-connection-editor|nmcli +dev +wifi|nmcli +connect' "$SRC/usr/bin/thor-panel-ui"; then
   bad "panel invents a NetworkManager UI"
 else
@@ -791,7 +791,7 @@ fi
 grep -q 'class StatsPump' "$SRC/usr/bin/thor-panel-ui" && ok "PR-A StatsPump still present" || bad "PR-A StatsPump gone"
 grep -q 'class VisibilityIpc' "$SRC/usr/bin/thor-panel-ui" && ok "PR-B VisibilityIpc still present" || bad "PR-B VisibilityIpc gone"
 
-# 4.5 Service.qml snippets the patcher must rewrite
+# rc1 Service.qml (awayFrom + surfaceVariants)
 cat >"$NFIX/Service.qml" <<'QML'
 Item {
   function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }
@@ -810,26 +810,38 @@ Item {
   }
 }
 QML
-python3 - "$NOTIF" "$NFIX/Service.qml" <<'PY' && ok "notif-top-only patches 4.5 awayFrom + surfaceVariants" || bad "4.5 Service.qml patch"
-import pathlib, subprocess, sys
-src, qml = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-assert "function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }" in qml.read_text()
-code = src.read_text().replace(
-    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
-    f"p = {str(qml)!r}",
-)
-modp = qml.parent / "run_patch.py"
-modp.write_text(code)
-r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
-assert r.returncode == 0, (r.stdout, r.stderr)
-out = qml.read_text()
-assert 'name === "DSI-1"' in out, out
-assert 'Quickshell.screens.filter(s => s.name !== "DSI-1")' in out, out
-assert "surfaceVariants" in out
-r2 = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
-assert r2.returncode == 0 and "already applied" in r2.stdout, r2.stdout
-print(r.stdout.strip())
-PY
+if THOR_NOTIF_QML="$NFIX/Service.qml" python3 "$NOTIF" >/tmp/thor-notif-rc1.out 2>/tmp/thor-notif-rc1.err \
+   && grep -q 'name !== "DSI-1"' "$NFIX/Service.qml" \
+   && grep -q 'Quickshell.screens.filter' "$NFIX/Service.qml"; then
+  THOR_NOTIF_QML="$NFIX/Service.qml" python3 "$NOTIF" | grep -q 'already applied' \
+    && ok "notif-top-only patches rc1 awayFrom + surfaceVariants" \
+    || bad "rc1 Service.qml not idempotent"
+else
+  bad "rc1 Service.qml patch"
+fi
+
+# 4.5.0-3: displayNames + surfaceVariants (awayFrom is gone)
+cat >"$NFIX/Service-4503.qml" <<'QML'
+Item {
+  readonly property var displayNames: Quickshell.screens.map(function(screen) { return screen.name })
+  Variants {
+    id: surfaceVariants
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: surface
+      screen: modelData
+    }
+  }
+}
+QML
+if THOR_NOTIF_QML="$NFIX/Service-4503.qml" python3 "$NOTIF" >/tmp/thor-notif-4503.out 2>/tmp/thor-notif-4503.err \
+   && grep -q 'filter(function(name) { return name !== "DSI-1" })' "$NFIX/Service-4503.qml" \
+   && grep -q 'Quickshell.screens.filter' "$NFIX/Service-4503.qml"; then
+  ok "notif-top-only patches 4.5.0-3 displayNames + surfaceVariants"
+else
+  bad "4.5.0-3 Service.qml patch"
+fi
 
 cat >"$NFIX/legacy.qml" <<'QML'
   Variants {
@@ -841,35 +853,26 @@ cat >"$NFIX/legacy.qml" <<'QML'
     }
   }
 QML
-python3 - "$NOTIF" "$NFIX/legacy.qml" <<'PY' && ok "notif-top-only patches legacy popupWindow Variants" || bad "legacy popupWindow patch"
-import pathlib, subprocess, sys
-src, qml = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-code = src.read_text().replace(
-    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
-    f"p = {str(qml)!r}",
-)
-modp = qml.parent / "run_legacy.py"
-modp.write_text(code)
-r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
-assert r.returncode == 0, r.stderr
-out = qml.read_text()
-assert 'Quickshell.screens.filter(s => s.name !== "DSI-1")' in out, out
-assert "popupWindow" in out
-PY
+if THOR_NOTIF_QML="$NFIX/legacy.qml" python3 "$NOTIF" >/dev/null \
+   && grep -q 'Quickshell.screens.filter' "$NFIX/legacy.qml"; then
+  ok "notif-top-only patches legacy popupWindow Variants"
+else
+  bad "legacy popupWindow patch"
+fi
 
-python3 - "$NOTIF" <<'PY' && ok "notif-top-only skips a missing Service.qml" || bad "missing Service.qml is not skipped"
-import pathlib, subprocess, sys, tempfile
-src = pathlib.Path(sys.argv[1])
-code = src.read_text().replace(
-    'p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"',
-    'p = "/tmp/omarchy-thor-missing-Service.qml"',
-)
-modp = pathlib.Path(tempfile.mkdtemp()) / "run_missing.py"
-modp.write_text(code)
-r = subprocess.run([sys.executable, str(modp)], capture_output=True, text=True)
-assert r.returncode == 0, r.stderr
-assert "skip" in r.stderr, r.stderr
-PY
+if THOR_NOTIF_QML="/tmp/omarchy-thor-missing-Service.qml" python3 "$NOTIF" >/tmp/thor-notif-missing.out 2>/tmp/thor-notif-missing.err \
+   && grep -q skip /tmp/thor-notif-missing.err; then
+  ok "notif-top-only skips a missing Service.qml"
+else
+  bad "missing Service.qml is not skipped"
+fi
+
+if echo 'Item {}' >"$NFIX/bad.qml" && ! THOR_NOTIF_QML="$NFIX/bad.qml" python3 "$NOTIF" >/dev/null 2>/tmp/thor-notif-bad.err \
+   && grep -q 'NOT patched' /tmp/thor-notif-bad.err; then
+  ok "notif-top-only fails loudly when Service.qml layout changed"
+else
+  bad "notif-top-only silent on a layout change"
+fi
 
 # shell.json seed: default → specific/DSI-2; custom left alone; remove only ours
 SPEC=$SRC/usr/share/omarchy-thor/notifications.json

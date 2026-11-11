@@ -643,7 +643,8 @@ Layout (OSK hidden), top → bottom:
    `% · W · estimated Wh · time remaining` from `/sys/class/power_supply/battery`
    (`power_now`, `charge_counter` × `voltage_now`, `time_to_empty_avg` /
    `time_to_full_avg`). Wi-Fi / BT open the same Omarchy pickers as the top bar
-   (`omarchy-launch-wifi` / `omarchy-launch-bluetooth`). Fan tap cycles
+   (`omarchy-shell summon omarchy.network` / `omarchy.bluetooth`; 4.5.0-3
+   dropped `omarchy-launch-wifi` / `omarchy-launch-bluetooth`). Fan tap cycles
    auto → 25 → 50 → 75 → 100 via `thor-ctl fan-mode`, which now applies `pwm1`
    immediately. LED tap cycles battery → static → off; long-press (or the colour
    swatch) opens a compact colour + brightness sheet (`thor-ctl` / `thor-rgb`).
@@ -705,11 +706,40 @@ Safety: SD-only, no ABL/UFS/EFI/fwupd changes. `thor-panel` never writes those.
   Armbian on an SM8550 Odin 2 Mini (Clownacy, armbian/build issue #9570, 2026-09-01),
   though through ROCKNIX-ABL's EFI rather than AYN U-Boot.
 
-## Keeping it up to date on the device
+## Updating Omarchy on Thor
 
-`/usr/lib/thor/mkuki` (package `omarchy-thor`) rebuilds `/boot/EFI/BOOT/BOOTAA64.EFI` with
-`ukify` every time mkinitcpio regenerates `initramfs-thor.img` (post hook `thor-uki`). The
-previous UKI is kept as `/boot/EFI/thor/BOOTAA64.EFI.previous`. To edit the cmdline, change
+This image pins **Omarchy 4.5.0-3** from the **stable** aarch64 channel
+(`https://pkgs.omarchy.org/stable/$arch`, Hyprland **0.56.2-7**). It does **not**
+use Omarchy's kernel, Limine, or `\EFI\UpdateCapsule`. The Thor boots our own
+Linux 7.2 UKI at `\EFI\BOOT\BOOTAA64.EFI`.
+
+**Do not use Menu > Update > Kernel.** That path installs `linux-omarchy`, which
+has no SM8550 / `ayn,thor` device tree (the families it ships are x1e*, glymur,
+hamoa, mahua, purwa, sc8280xp, …). Installing it and booting it would not start
+the panels. On this image the menu entry is stubbed to a notice, `omarchy-kernel`
+is wrapped, and pacman `IgnorePkg` plus a PreTransaction hook refuse
+`linux-omarchy` / `linux-aarch64` / `linux-aurora` (and their headers/dtbs).
+
+**Hyprland stays on 0.56.x.** Stable ships 0.56.2-7. Edge currently ships 0.57,
+which is untested on Thor's Lua / lock / OSK / `above_lock` stack. A series hold
+(not `IgnorePkg`) still lets a 0.56.x pkgrel from stable apply, and aborts a
+transaction that would install 0.57. Stay on `pkgs.omarchy.org/stable`; do not
+run `omarchy-channel-set edge`.
+
+**`omarchy-update` on a live card is still risky and untested on Thor.** The
+image now talks to stable (not edge), so it should not jump to Hyprland 0.57, and
+the kernel IgnorePkg / hooks should stop `linux-omarchy`. An in-place `-Syu` can
+still overwrite packaged Omarchy QML; the `thor-bar-top-only` /
+`thor-notif-top-only` hooks re-patch those files and **fail loudly** (log +
+exit 1) if the layout no longer matches. There is no Snapper rollback. **The SD
+card image is the rollback:** keep a copy of the `.img` you flashed, and rebuild
+from this repo rather than treating the live card as the upgrade path.
+
+UKI rebuilds (initramfs / cmdline only, not an Omarchy kernel switch):
+`/usr/lib/thor/mkuki` (package `omarchy-thor`) rebuilds
+`/boot/EFI/BOOT/BOOTAA64.EFI` with `ukify` every time mkinitcpio regenerates
+`initramfs-thor.img` (post hook `thor-uki`). The previous UKI is kept as
+`/boot/EFI/thor/BOOTAA64.EFI.previous`. To edit the cmdline, change
 `/etc/thor/kernel-cmdline`, then run `sudo mkinitcpio -p thor`. Check with
 `sudo thor-selftest` (Boot section).
 

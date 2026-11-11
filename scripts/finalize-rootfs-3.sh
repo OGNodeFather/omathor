@@ -40,7 +40,10 @@ install -Dm644 $OVERLAY/usr/lib/systemd/system/thor-pacman-sandbox.service "$R/u
 install -Dm644 $OVERLAY/usr/share/doc/thor-omarchy/NOTICE "$R/usr/share/doc/thor-omarchy/NOTICE"
 (cd $OVERLAY/usr/share/alsa && tar --owner=0 --group=0 -cf - ucm2) | tar -C "$R/usr/share/alsa" --no-overwrite-dir -xf -
 chmod -R a+rX "$R/usr/share/gpcal"
-grep -q '^DisableSandboxFilesystem' "$R/etc/pacman.conf" || sed -i '/^\[options\]/a DisableSandboxFilesystem' "$R/etc/pacman.conf"
+# omarchy-apply-system (finalize-rootfs.sh) copied the channel template over
+# pacman.conf, wiping IgnorePkg / DisableSandboxFilesystem. Put them back.
+THOR_IGNOREPKG_FILE=$OMATHOR_REPO/packages/omarchy-thor/src/usr/share/omarchy-thor/pacman-ignorepkg \
+  bash "$OMATHOR_REPO/packages/omarchy-thor/src/usr/lib/thor/pacman-pins" "$R/etc/pacman.conf"
 C systemctl enable thor-pacman-sandbox.service
 # 5. DTBs with __symbols__ (build-kernel.sh now passes DTC_FLAGS=-@)
 rm -f "$R"/boot/dtbs/qcom/*.dtb; install -m644 $B/kernel-out/arch/arm64/boot/dts/qcom/qcs8550-*.dtb "$R/boot/dtbs/qcom/"

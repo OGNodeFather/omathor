@@ -1,0 +1,75 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Re-apply Thor pacman.conf pins after omarchy-refresh-pacman / channel set
+# overwrite /etc/pacman.conf with Omarchy's template (no IgnorePkg, no
+# DisableSandboxFilesystem).
+#
+#   1. DisableSandboxFilesystem — Thor kernel has no Landlock
+#   2. IgnorePkg — stock kernels (linux-omarchy has no SM8550 DTB)
+#
+# Hyprland is held to the 0.56 series by the PreTransaction hook
+# thor-hold-hyprland, not IgnorePkg, so a stable 0.56.x pkgrel still applies.
+set -euo pipefail
+conf=${1:-/etc/pacman.conf}
+ignore_file=${THOR_IGNOREPKG_FILE:-/usr/share/omarchy-thor/pacman-ignorepkg}
+
+die() { printf 'thor-pacman-pins: %s\n' "$*" >&2; exit 2; }
+log() { logger -t thor-pacman-pins "$*" 2>/dev/null || true; printf 'thor-pacman-pins: %s\n' "$*"; }
+
+[[ -f $conf ]] || die "$conf missing"
+grep -q '^\[options\]' "$conf" || die "$conf has no [options] section"
+
+# --- Landlock sandbox -------------------------------------------------------
+# Only skip this on a live /etc/pacman.conf whose running kernel has Landlock.
+# Image builds edit a rootfs copy from a host that may have Landlock even
+# though the Thor kernel does not, so a host LSM check would drop the pin.
+live=0
+[[ $conf -ef /etc/pacman.conf ]] && live=1
+if (( live )) && [[ -r /sys/kernel/security/lsm ]] && grep -qw landlock /sys/kernel/security/lsm; then
+  :
+elif grep -q '^DisableSandboxFilesystem' "$conf"; then
+  :
+else
+  sed -i '/^\[options\]/a DisableSandboxFilesystem' "$conf"
+  log "added DisableSandboxFilesystem to $conf (kernel has no Landlock)"
+fi
+
+# --- IgnorePkg --------------------------------------------------------------
+[[ -r $ignore_file ]] || die "IgnorePkg list missing: $ignore_file"
+mapfile -t want < <(grep -v -e '^#' -e '^[[:space:]]*$' "$ignore_file" | awk '{print $1}')
+(( ${#want[@]} > 0 )) || die "empty IgnorePkg list in $ignore_file"
+
+declare -A seen=()
+order=()
+# Keep any IgnorePkg packages the user already set, then append ours.
+while read -r p; do
+  [[ -n $p && -z ${seen[$p]+x} ]] || continue
+  seen[$p]=1
+  order+=("$p")
+done < <(sed -n 's/^IgnorePkg[[:space:]]*=[[:space:]]*//p' "$conf" | tr ' ' '\n')
+for p in "${want[@]}"; do
+  [[ -z ${seen[$p]+x} ]] || continue
+  seen[$p]=1
+  order+=("$p")
+done
+
+line="IgnorePkg = ${order[*]}"
+tmp=$(mktemp)
+# Drop existing IgnorePkg lines (comments stay) and insert one canonical line
+# immediately after [options] so a later refresh that copies the template is
+# the only way this disappears — and the pre-refresh hook puts it back.
+awk -v line="$line" '
+  BEGIN { done=0 }
+  /^IgnorePkg[[:space:]]*=/ { next }
+  /^\[options\]/ { print; print line; done=1; next }
+  { print }
+  END { if (!done) exit 1 }
+' "$conf" >"$tmp" || { rm -f "$tmp"; die "failed to rewrite IgnorePkg in $conf"; }
+if cmp -s "$tmp" "$conf"; then
+  rm -f "$tmp"
+else
+  cat "$tmp" >"$conf"
+  rm -f "$tmp"
+  log "set $line in $conf"
+fi
+exit 0

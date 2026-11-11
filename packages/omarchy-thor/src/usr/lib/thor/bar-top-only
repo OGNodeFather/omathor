@@ -1,26 +1,86 @@
 #!/usr/bin/env python3
 # AYN Thor image: show the Omarchy (Quickshell) bar on the top panel only.
-# Omarchy 4.5's bar instantiates one BarPanel per screen (Bar.qml:
-# `Variants { model: Quickshell.screens ... BarPanel`) and has no per-screen
-# option in shell.json, so the BarPanel model is filtered to drop the bottom
-# panel (DSI-1, see ~/.config/hypr/thor.lua). Idempotent; re-run by the pacman
-# hook /usr/share/libalpm/hooks/thor-bar-top-only.hook after omarchy upgrades.
+#
+# Omarchy 4.5.0-3's bar instantiates one BarPanel per screen plus drag/move
+# ghost panels (Bar.qml: `Variants { model: Quickshell.screens ...}`). There is
+# no per-screen option in shell.json, so each model is filtered to drop the
+# bottom panel (DSI-1, see ~/.config/hypr/thor.lua). Idempotent; re-run by
+# /usr/share/libalpm/hooks/thor-bar-top-only.hook after omarchy upgrades.
+#
+# Missing Bar.qml (image builds without omarchy) is a skip. A layout that no
+# longer matches fails loudly (stderr + syslog, exit 1) so an upgrade cannot
+# silently put the bar back on both screens.
+import os
+import subprocess
 import sys
-p = "/usr/share/omarchy/shell/plugins/bar/Bar.qml"
-s = open(p).read()
-old = """  Variants {
-    model: Quickshell.screens
 
-    delegate: Component {
-      BarPanel {"""
-new = """  Variants {
-    // thor: bar on the top panel only (bottom panel DSI-1 excluded)
-    model: Quickshell.screens.filter(s => s.name !== "DSI-1")
+p = os.environ.get("THOR_BAR_QML", "/usr/share/omarchy/shell/plugins/bar/Bar.qml")
+TAG = "thor-bar-top-only"
 
-    delegate: Component {
-      BarPanel {"""
-if new in s:
-    print("bar-top-only: already applied"); sys.exit(0)
-if old not in s:
-    print("bar-top-only: Bar.qml layout changed, NOT patched (bar shows on both panels)", file=sys.stderr); sys.exit(0)
-open(p, "w").write(s.replace(old, new, 1)); print("bar-top-only: applied")
+
+def log(msg, *, error=False):
+    stream = sys.stderr if error else sys.stdout
+    print(f"{TAG}: {msg}", file=stream)
+    try:
+        subprocess.run(["logger", "-t", TAG, msg], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def fail(msg):
+    log(msg, error=True)
+    sys.exit(1)
+
+
+try:
+    s = open(p).read()
+except OSError as e:
+    log(f"skip ({e})", error=True)
+    sys.exit(0)
+
+# 4.5.0-3 (and 4.5.0rc1): one Variants model per panel type.
+DELEGATES = ("BarPanel", "DragGhostPanel", "BarMoveGhostPanel")
+FILTER = 'Quickshell.screens.filter(s => s.name !== "DSI-1")'
+
+
+def block(delegate, model):
+    return (
+        f"  Variants {{\n"
+        f"    model: {model}\n"
+        f"\n"
+        f"    delegate: Component {{\n"
+        f"      {delegate} {{"
+    )
+
+
+changed = False
+applied = []
+missing = []
+for d in DELEGATES:
+    already = block(d, FILTER)
+    old = block(d, "Quickshell.screens")
+    if already in s:
+        applied.append(d)
+        continue
+    if old not in s:
+        missing.append(d)
+        continue
+    s = s.replace(old, already, 1)
+    changed = True
+    applied.append(d)
+
+if "BarPanel" not in applied:
+    fail(
+        f"{p} layout changed, NOT patched (bar would show on both panels). "
+        f"applied={applied or '-'} missing={missing or '-'}"
+    )
+if missing:
+    fail(
+        f"{p} missing expected Variants for {', '.join(missing)} "
+        f"(Omarchy 4.5.0-3 has BarPanel + DragGhostPanel + BarMoveGhostPanel)"
+    )
+if not changed:
+    print(f"{TAG}: already applied ({', '.join(applied)})")
+    sys.exit(0)
+open(p, "w").write(s)
+print(f"{TAG}: applied ({', '.join(applied)})")

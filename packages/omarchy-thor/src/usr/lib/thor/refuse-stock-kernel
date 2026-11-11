@@ -1,0 +1,11 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# PreTransaction alpm hook: never install linux-omarchy / linux-aarch64 /
+# linux-aurora (or their headers/dtbs). linux-omarchy has no SM8550/Thor
+# device tree; booting it would not start the panels. Thor boots the image
+# UKI at \EFI\BOOT\BOOTAA64.EFI (our 7.2 kernel), not Limine.
+set -euo pipefail
+msg="refusing stock kernel package on Thor (linux-omarchy has no SM8550/ayn,thor DTB and will not boot). The SD image UKI is the kernel; do not use Update > Kernel. Keep a copy of the card image to roll back."
+printf 'thor-refuse-stock-kernel: %s\n' "$msg" >&2
+logger -t thor-refuse-stock-kernel "$msg" 2>/dev/null || true
+exit 1

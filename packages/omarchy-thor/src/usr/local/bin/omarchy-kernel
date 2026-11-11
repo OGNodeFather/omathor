@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# PATH wrapper ahead of /usr/bin/omarchy-kernel (Omarchy 4.5 Update > Kernel).
+# That command rewrites Limine BOOT_ORDER; Thor has no Limine and boots the
+# SD UKI. list/get report the Thor kernel name so the upstream menu `when`
+# (more than one installed kernel) stays false even if the wrapper is skipped.
+set -euo pipefail
+THOR_KERNEL=${THOR_KERNEL_PKGBASE:-linux-thor-omarchy}
+
+usage() { echo "Usage: omarchy-kernel [get|list|set <kernel>]"; }
+
+case "${1:-get}" in
+  get) printf '%s\n' "$THOR_KERNEL" ;;
+  list) printf '%s\n' "$THOR_KERNEL" ;;
+  set)
+    echo "omarchy-kernel: refusing to switch kernels on Thor." >&2
+    if [[ -x /usr/bin/thor-kernel-notice ]]; then
+      /usr/bin/thor-kernel-notice
+    else
+      echo "linux-omarchy has no SM8550 / ayn,thor device tree and will not boot." >&2
+      echo "Thor boots the SD UKI at \\EFI\\BOOT\\BOOTAA64.EFI. Do not use Update > Kernel." >&2
+    fi
+    exit 1
+    ;;
+  -h | --help | help) usage ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac
