@@ -131,6 +131,11 @@ end
 -- lock screen". Namespace is the one thor-osk waits for (`hyprctl layers`,
 -- "wvkbd"). Mixed reports: Hyprland #6195 (wvkbd + abovelock works) vs later
 -- reports that the layer still drew under the lock after the rule rename.
+-- Re-checked against omarchy 4.5.0-3 lock plugin: still WlSessionLock /
+-- ext-session-lock (Service.qml) with a password TextField in LockView.qml.
+-- QML changes since rc1 (video still-frame, VT-switch focus restore) do not
+-- replace the compositor lock surface, so above_lock remains the 0.56
+-- mechanism. Hardware (touch/key delivery into that field) is still untested.
 hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })
 -- Controller guide overlay (thor-guide). Keyboard mode none; tap to dismiss.
 -- above_lock is untested on Thor (same mechanism as wvkbd).

@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = hyprland
+
+[Action]
+Description = AYN Thor: refuse Hyprland outside the 0.56 series
+When = PreTransaction
+NeedsTargets = true
+AbortOnFail = true
+Exec = /usr/lib/thor/hold-hyprland

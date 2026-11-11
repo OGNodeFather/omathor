@@ -1,10 +1,15 @@
 # omathor: Omarchy on the AYN Thor (microSD, stock bootloader)
 
-omathor builds a raw microSD image that runs **Omarchy 4.5 (Arch Linux ARM, Hyprland)**
-on the **AYN Thor** (Snapdragon 8 Gen 2 / SM8550, dual screen). It boots through the
-Thor's **stock** fastboot menu ("Switch boot mode" -> **UEFI**), which starts AYN's own
-U-Boot, which loads `\EFI\BOOT\BOOTAA64.EFI` from the card (our unified kernel image).
-Nothing on the device is unlocked or reflashed. **Not yet booted on a Thor**, see Status.
+omathor builds a raw microSD image that runs **Omarchy 4.5.0-3** (Arch Linux ARM,
+Hyprland 0.56, **stable** aarch64 channel) on the **AYN Thor** (Snapdragon 8 Gen 2 /
+SM8550, dual screen). It boots through the Thor's **stock** fastboot menu
+("Switch boot mode" -> **UEFI**), which starts AYN's own U-Boot, which loads
+`\EFI\BOOT\BOOTAA64.EFI` from the card (our unified kernel image). Nothing on the
+device is unlocked or reflashed. **Not yet booted on a Thor**, see Status.
+
+Do not use Omarchy's **Update > Kernel** on this image (`linux-omarchy` has no
+SM8550 device tree). The SD card `.img` is the rollback. See
+`docs/BOOT.md` ("Updating Omarchy on Thor").
 
 This repository holds **source only**: build scripts, the Thor overlay (tools, services,
 udev rules, configs), the kernel config, docs and a manifest of pinned upstream inputs.

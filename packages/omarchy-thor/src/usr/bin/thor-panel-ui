@@ -77,17 +77,16 @@ LED_PALETTE = (
     ("Pink", 255, 0, 128),
     ("White", 255, 255, 255),
 )
-# Same pickers as the Omarchy top bar (waybar on-click / Super+Ctrl+W/B, then
-# the native shell panels if those wrappers are not on PATH).
+# Omarchy 4.5.0-3 dropped omarchy-launch-wifi / omarchy-launch-bluetooth.
+# Native pickers are the Quickshell bar-widget panels (same as Super+Ctrl+N
+# `{ panel = "omarchy.network" }` in default/hypr/bindings/utilities.lua).
 WIFI_LAUNCHERS = (
-    ("omarchy-launch-wifi",),
-    ("omarchy", "menu", "summon", "network"),
-    ("omarchy-menu", "summon", "network"),
+    ("omarchy-shell", "shell", "summon", "omarchy.network"),
+    ("omarchy-menu", "summon", "setup.network"),
 )
 BT_LAUNCHERS = (
-    ("omarchy-launch-bluetooth",),
-    ("omarchy", "menu", "summon", "bluetooth"),
-    ("omarchy-menu", "summon", "bluetooth"),
+    ("omarchy-shell", "shell", "summon", "omarchy.bluetooth"),
+    ("omarchy-menu", "summon", "setup"),
 )
 # Same skip list as thor-fancontrol detect_temp_sensors.
 THERMAL_SKIP = ("pm8550-thermal", "pm8550b-thermal", "pm8550ve-thermal", "battery")

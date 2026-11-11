@@ -18,7 +18,9 @@
   offline: `tools/test-dp-diag.sh`. Input defaults (desktop vs gamepad
   InputPlumber remap): `tools/test-input-defaults.sh`. Lock-screen power-hold
   and OSK (syntax/packaging only): `tools/test-lock-screen.sh`. Wi-Fi reconnect
-  (NM retries / iwd mask / bootlog): `tools/test-wifi-reconnect.sh`.
+  (NM retries / iwd mask / bootlog): `tools/test-wifi-reconnect.sh`. Omarchy
+  4.5.0-3 stable pin, IgnorePkg, Hyprland 0.56 series hold, and Bar.qml /
+  Service.qml hook dry-runs: `tools/test-omarchy-pin.sh`.
 * **thor-extra-firmware**: ROCKNIX extra-firmware @88b363e6 `SM8550/` (proprietary
   Qualcomm/AYN blobs, fetched by `scripts/fetch-inputs.sh`, never committed); files that
   linux-firmware also ships go to `/usr/lib/firmware/updates/` instead of overwriting.

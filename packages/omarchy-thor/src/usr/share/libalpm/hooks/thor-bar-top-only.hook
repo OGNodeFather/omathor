@@ -5,6 +5,6 @@ Type = Path
 Target = usr/share/omarchy/shell/plugins/bar/Bar.qml
 
 [Action]
-Description = AYN Thor: keep the Omarchy bar on the top panel only
+Description = AYN Thor: keep the Omarchy bar on the top panel only (exits 1 if Bar.qml no longer matches)
 When = PostTransaction
 Exec = /usr/lib/thor/bar-top-only

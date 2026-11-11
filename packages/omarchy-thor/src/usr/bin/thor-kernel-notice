@@ -1,0 +1,26 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Shown by Update > Kernel on Thor (menu override) and by the omarchy-kernel
+# PATH wrapper. linux-omarchy has no SM8550 device tree.
+set -euo pipefail
+cat <<'EOF'
+AYN Thor does not use Omarchy's Update > Kernel path.
+
+This image boots our own Linux 7.2 Thor kernel from the SD card UKI:
+  \EFI\BOOT\BOOTAA64.EFI
+There is no Limine, and linux-omarchy has no SM8550 / ayn,thor device tree
+(families it ships are x1e*, glymur, hamoa, mahua, purwa, sc8280xp, …).
+Installing that kernel and booting it would not start the Thor.
+
+Do not use Update > Kernel. Do not install linux-omarchy, linux-aarch64, or
+linux-aurora. The SD card image is the rollback (keep a copy of the .img).
+
+See: docs in the omathor repo, section "Updating Omarchy on Thor".
+EOF
+if command -v omarchy-notification-send >/dev/null 2>&1; then
+  omarchy-notification-send -u critical -g  \
+    "Thor kernel is the SD UKI" \
+    "linux-omarchy has no SM8550 device tree and will not boot. Do not use Update > Kernel." \
+    >/dev/null 2>&1 || true
+fi
+exit 0

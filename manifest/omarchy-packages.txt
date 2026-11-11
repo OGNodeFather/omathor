@@ -110,6 +110,9 @@ omarchy-hyprland-titlebars
 omarchy-keyring
 omarchy-nvim
 omarchy-settings
+# 4.5.0-3 hard depends (omarchy-security-functions is provided by omarchy-settings)
+omarchy-speedtest
+omarchy-themes-intros
 omasnap
 omawrite
 owe

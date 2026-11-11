@@ -52,7 +52,8 @@ wvkbd  https://git.sr.ht/~proycon/wvkbd  v0.20 (on-screen keyboard, /usr/bin/wvk
 thor-omarchy own files (GPL-2.0-or-later), all owned by the pacman package omarchy-thor
   (pacman -Ql omarchy-thor; build recipe /usr/share/doc/thor-omarchy/PKGBUILD):
   /usr/bin/thor-{ctl,menu,brightness,selftest,fan,remap,osk,firstboot-password,gpu}, /usr/bin/omarchy-thor-sync,
-  /usr/lib/thor/{growroot,inputplumber-guard,bar-top-only,notif-top-only,mkuki,firewall-firstboot,placeholder-guard},
+  /usr/lib/thor/{growroot,inputplumber-guard,bar-top-only,notif-top-only,pacman-pins,hold-hyprland,refuse-stock-kernel,mkuki,firewall-firstboot,placeholder-guard},
+  /usr/bin/thor-kernel-notice, /usr/local/bin/omarchy-kernel,
   /usr/lib/initcpio/post/thor-uki, /usr/lib/udev/rules.d/{10-thor-ufs-readonly,90-thor-fan,90-thor-leds}.rules,
   /etc/sudoers.d/50-thor-ctl, /usr/share/omarchy-thor/ (menu.jsonc, bar/widgets.json, notifications.json, hooks/, hypr/thor.lua,
   plugins/). The menu rows, bar widgets and hooks use Omarchy's documented extension points

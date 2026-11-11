@@ -8,10 +8,9 @@
 #   * rootfs: ArchLinuxARM-aarch64-latest.tar.gz signed 2026-08-05 (manifest/upstream.env)
 #   * ALARM's linux-aarch64 kernel package was removed (our kernel comes from build-kernel.sh)
 #   * packages: manifest/omarchy-packages.txt, from the Omarchy repo plus ALARM core/extra/alarm.
-#     First installed from Omarchy stable (4.0.6-1, which has no aarch64 support), then
-#     switched to the rc channel (pkgs.omarchy.org/edge on aarch64, see Omarchy
-#     bin/omarchy-upgrade-to-quattro): omarchy/omarchy-settings 4.5.0rc1-1 + vulkan-freedreno.
-#     Here that is done in a single pass on the rc/edge server.
+#     First installed from Omarchy stable 4.0.6 (no aarch64 packages in Oct 2026), then
+#     the rc/edge channel for 4.5.0rc1-1. Official 4.5.0-3 now publishes aarch64 on
+#     stable (pkgs.omarchy.org/stable, OMARCHY_CHANNEL in manifest/upstream.env).
 #   * pacman needs --disable-sandbox inside qemu-user (seccomp/Landlock fail there).
 #   * The exact versions in images a/b are in manifest/rootfs-packages-image-b.txt.
 #     Arch repos are rolling, so a re-run gets newer versions unless you use an
@@ -54,6 +53,19 @@ grep -q "^Server = ${ALARM_MIRROR}/" "$R/etc/pacman.d/mirrorlist" || \
   sed -i "0,/^Server/s|^Server|Server = ${ALARM_MIRROR}/\$arch/\$repo\nServer|" "$R/etc/pacman.d/mirrorlist"
 grep -q '^\[omarchy\]' "$R/etc/pacman.conf" || \
   sed -i "/^\[core\]/i [omarchy]\nServer = ${OMARCHY_PKG_SERVER}\n" "$R/etc/pacman.conf"
+# Fail closed if a leftover template still points at edge while we pin stable.
+if [[ ${OMARCHY_CHANNEL} == stable ]]; then
+  grep -q 'pkgs.omarchy.org/stable/' "$R/etc/pacman.conf" \
+    || { echo "pacman.conf [omarchy] is not the stable server (${OMARCHY_PKG_SERVER})"; exit 1; }
+  if grep -E 'pkgs.omarchy.org/(edge|rc)/' "$R/etc/pacman.conf"; then
+    echo "pacman.conf still lists an edge/rc Omarchy server; refusing to install"; exit 1
+  fi
+fi
+# IgnorePkg + DisableSandboxFilesystem before the first -Syu (stock kernels,
+# and the Thor kernel has no Landlock). Re-applied after omarchy-apply-system
+# overwrites pacman.conf, and again by the pre-refresh-pacman hook on device.
+THOR_IGNOREPKG_FILE=$OMATHOR_REPO/packages/omarchy-thor/src/usr/share/omarchy-thor/pacman-ignorepkg \
+  bash "$OMATHOR_REPO/packages/omarchy-thor/src/usr/lib/thor/pacman-pins" "$R/etc/pacman.conf"
 
 P -Rns linux-aarch64 || true
 mapfile -t PKGS < <(grep -v -e '^#' -e '^$' "$OMATHOR_REPO/manifest/omarchy-packages.txt")
@@ -68,5 +80,30 @@ C getent group cups >/dev/null || { echo "cups group missing after install"; exi
 C bash -c 'set -e; source /var/lib/pacman/local/omarchy-settings-*/install; _etc_overrides_apply'
 cmp "$R/usr/share/omarchy/etc-overrides/cups-cups-files.conf" "$R/etc/cups/cups-files.conf"
 got=$(C pacman -Q omarchy | cut -d' ' -f2)
-[[ $got = "$OMARCHY_VERSION" ]] || echo "NOTE: omarchy $got installed (images a/b used $OMARCHY_VERSION)"
+[[ $got = "$OMARCHY_VERSION" ]] || {
+  echo "FATAL: omarchy $got installed, pin is $OMARCHY_VERSION (OMARCHY_CHANNEL=$OMARCHY_CHANNEL server=$OMARCHY_PKG_SERVER)"
+  exit 1
+}
+settings=$(C pacman -Q omarchy-settings | cut -d' ' -f2)
+[[ $settings == "$OMARCHY_VERSION" ]] || {
+  echo "FATAL: omarchy-settings $settings installed, pin is $OMARCHY_VERSION"
+  exit 1
+}
+# Prefer the cached tarball sha256 when pacman left it (verify the pin, not just the name).
+pkg=$(ls "$R"/var/cache/pacman/pkg/omarchy-"$OMARCHY_VERSION"-*.pkg.tar.* 2>/dev/null | head -n1 || true)
+if [[ -n $pkg && -n ${OMARCHY_PKG_SHA256:-} ]]; then
+  gotsha=$(sha256sum "$pkg" | awk '{print $1}')
+  [[ $gotsha == "$OMARCHY_PKG_SHA256" ]] || {
+    echo "FATAL: $pkg sha256 $gotsha != OMARCHY_PKG_SHA256 $OMARCHY_PKG_SHA256"
+    exit 1
+  }
+fi
+spkg=$(ls "$R"/var/cache/pacman/pkg/omarchy-settings-"$OMARCHY_VERSION"-*.pkg.tar.* 2>/dev/null | head -n1 || true)
+if [[ -n $spkg && -n ${OMARCHY_SETTINGS_SHA256:-} ]]; then
+  gotsha=$(sha256sum "$spkg" | awk '{print $1}')
+  [[ $gotsha == "$OMARCHY_SETTINGS_SHA256" ]] || {
+    echo "FATAL: $spkg sha256 $gotsha != OMARCHY_SETTINGS_SHA256 $OMARCHY_SETTINGS_SHA256"
+    exit 1
+  }
+fi
 echo "BOOTSTRAP OK"

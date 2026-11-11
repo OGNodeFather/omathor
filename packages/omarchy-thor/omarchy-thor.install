@@ -1,6 +1,7 @@
 post_install() {
-  /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
-  /usr/lib/thor/notif-top-only >/dev/null 2>&1 || true
+  /usr/lib/thor/pacman-pins || echo "==> omarchy-thor: WARNING: pacman-pins failed (IgnorePkg / DisableSandboxFilesystem)"
+  /usr/lib/thor/bar-top-only || echo "==> omarchy-thor: WARNING: bar-top-only failed (bar may appear on both screens)"
+  /usr/lib/thor/notif-top-only || echo "==> omarchy-thor: WARNING: notif-top-only failed (toasts may land on DSI-1)"
   systemctl disable iwd.service >/dev/null 2>&1 || true
   systemctl mask iwd.service >/dev/null 2>&1 || true
   cat <<'MSG'
@@ -12,8 +13,9 @@ post_install() {
 MSG
 }
 post_upgrade() {
-  /usr/lib/thor/bar-top-only >/dev/null 2>&1 || true
-  /usr/lib/thor/notif-top-only >/dev/null 2>&1 || true
+  /usr/lib/thor/pacman-pins || echo "==> omarchy-thor: WARNING: pacman-pins failed (IgnorePkg / DisableSandboxFilesystem)"
+  /usr/lib/thor/bar-top-only || echo "==> omarchy-thor: WARNING: bar-top-only failed (bar may appear on both screens)"
+  /usr/lib/thor/notif-top-only || echo "==> omarchy-thor: WARNING: notif-top-only failed (toasts may land on DSI-1)"
   systemctl disable iwd.service >/dev/null 2>&1 || true
   systemctl mask iwd.service >/dev/null 2>&1 || true
   echo "==> omarchy-thor: run omarchy-thor-sync (or log in again) to refresh your Thor menu and widgets."

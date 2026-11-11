@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# PreTransaction alpm hook: refuse Hyprland that is not the 0.56 series.
+# Stable/rc ship 0.56.2-7; edge ships 0.57.x, which is untested on Thor's
+# Lua / lock / OSK / layer_rule stack. A 0.56.x pkgrel from stable still
+# applies (this is a series hold, not IgnorePkg).
+set -euo pipefail
+SERIES=${THOR_HYPRLAND_SERIES:-0.56}
+
+log() { logger -t thor-hold-hyprland "$*" 2>/dev/null || true; }
+
+candidate_version() {
+  local pkg=$1 v
+  v=$(pacman -Sp --print-format '%v' "$pkg" 2>/dev/null | tail -n1 || true)
+  [[ -n $v ]] || v=$(pacman -Si "$pkg" 2>/dev/null | awk '/^Version/{print $3; exit}')
+  printf '%s' "$v"
+}
+
+fail=0
+while read -r pkg; do
+  [[ $pkg == hyprland ]] || continue
+  new=$(candidate_version "$pkg")
+  if [[ -z $new ]]; then
+    log "could not read candidate version for $pkg; allowing (sync db query failed)"
+    continue
+  fi
+  case $new in
+    "$SERIES".*) ;;
+    *)
+      msg="refusing $pkg $new (Thor is pinned to Hyprland ${SERIES}.x; linux-omarchy/edge 0.57 is untested on the Thor Lua/lock/OSK stack). Stay on pkgs.omarchy.org/stable. SD card image is the rollback."
+      printf 'thor-hold-hyprland: %s\n' "$msg" >&2
+      log "$msg"
+      fail=1
+      ;;
+  esac
+done
+exit "$fail"

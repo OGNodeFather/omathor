@@ -1,0 +1,13 @@
+# Stock kernels that must never land on a Thor SD image.
+# linux-omarchy has no SM8550 / ayn,thor DTB (families are x1e*, glymur, hamoa, …).
+# linux-aarch64 is ALARM's generic kernel; linux-aurora is Omarchy's other ARM kernel.
+# omarchy-refresh-pacman copies a fresh pacman.conf; thor-ctl pacman-sandbox
+# re-applies this list (and DisableSandboxFilesystem) before the upgrade runs.
+linux-omarchy
+linux-omarchy-headers
+linux-omarchy-dtbs
+linux-omarchy-nvidia-open
+linux-aarch64
+linux-aarch64-headers
+linux-aurora
+linux-aurora-headers

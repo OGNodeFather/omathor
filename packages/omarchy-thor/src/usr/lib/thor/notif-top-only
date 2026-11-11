@@ -1,49 +1,73 @@
 #!/usr/bin/env python3
 # AYN Thor image: keep Omarchy Quickshell notification overlays off DSI-1.
 #
-# Omarchy 4.5's notification daemon (shell/plugins/notifications/Service.qml)
-# creates one WlrLayer.Overlay surface per output and, with the default
-# displayMode "active", pins a new deck to the focused monitor. Critical
-# toasts (first-run "Setup Wi-Fi", "Update System", …) have lifetime 0, so
-# they stay until dismissed. On the Thor that traps a full-screen overlay on
-# the 496×432 bottom panel (and covers thor-panel when it is mapped).
+# Omarchy 4.5.0-3's notification daemon (shell/plugins/notifications/Service.qml)
+# creates one WlrLayer.Overlay surface per output. A new deck pins to the
+# focused monitor (`targetDisplayName` / `showsOn`). Critical toasts have
+# lifetime 0, so they stay until dismissed. On the Thor that traps a
+# full-screen overlay on the 496×432 bottom panel (and covers thor-panel).
 #
-# Two existing hooks in that QML are enough — no new daemon:
-#   1. awayFrom() already routes cards off a display (used for fullscreen-away).
-#      Treat DSI-1 as away so active/all/specific never target the bottom panel.
-#   2. Variants { id: surfaceVariants; model: Quickshell.screens } is the
-#      per-output Overlay canvas. Filter DSI-1 so the idle mapped surface
-#      (which stays up even with no cards) cannot cover the control panel.
+# 4.5.0-3 no longer has awayFrom() or notifications.displayMode. Two edits:
+#   1. displayNames drops DSI-1, so a focused bottom panel falls back to DSI-2.
+#   2. Variants { id: surfaceVariants; model: Quickshell.screens } filters
+#      DSI-1 so the idle mapped surface cannot cover the control panel.
 #
-# Idempotent; re-run by /usr/share/libalpm/hooks/thor-notif-top-only.hook
-# after omarchy upgrades. Exits 0 when the layout is already patched or when
-# Service.qml is missing / has moved (image builds without omarchy, upgrades).
+# Older 4.5 rc1 files still have awayFrom() / popupWindow Variants; those
+# patches are kept as fallbacks.
+#
+# Missing Service.qml is a skip (image builds without omarchy). A layout that
+# no longer matches fails loudly (stderr + syslog, exit 1).
+import os
 import re
+import subprocess
 import sys
 
-p = "/usr/share/omarchy/shell/plugins/notifications/Service.qml"
+p = os.environ.get(
+    "THOR_NOTIF_QML",
+    "/usr/share/omarchy/shell/plugins/notifications/Service.qml",
+)
+TAG = "thor-notif-top-only"
+
+
+def log(msg, *, error=False):
+    stream = sys.stderr if error else sys.stdout
+    print(f"{TAG}: {msg}", file=stream)
+    try:
+        subprocess.run(["logger", "-t", TAG, msg], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def fail(msg):
+    log(msg, error=True)
+    sys.exit(1)
+
+
 try:
     s = open(p).read()
 except OSError as e:
-    print(f"notif-top-only: skip ({e})", file=sys.stderr)
+    log(f"skip ({e})", error=True)
     sys.exit(0)
 
 changed = False
 applied = []
 
-away_old = "function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }"
-away_new = (
-    "function awayFrom(name) { return name === \"DSI-1\" || "
-    "(fullscreenAway && fullscreenOn(name)) }"
+# 4.5.0-3: displayNames drives focusedDisplayName / targetDisplayName / showsOn.
+names_old = (
+    "readonly property var displayNames: Quickshell.screens.map(function(screen) { return screen.name })"
 )
-if away_new in s:
-    applied.append("awayFrom")
-elif away_old in s:
-    s = s.replace(away_old, away_new, 1)
+names_new = (
+    'readonly property var displayNames: Quickshell.screens.map(function(screen) { return screen.name })'
+    '.filter(function(name) { return name !== "DSI-1" })'
+)
+if names_new in s:
+    applied.append("displayNames")
+elif names_old in s:
+    s = s.replace(names_old, names_new, 1)
     changed = True
-    applied.append("awayFrom")
+    applied.append("displayNames")
 
-# 4.5 canvas: Variants { id: surfaceVariants; model: Quickshell.screens }
+# 4.5 canvas (rc1 and 4.5.0-3): Variants { id: surfaceVariants; model: Quickshell.screens }
 model_pat = re.compile(
     r"(id:\s*surfaceVariants\s*\n\s*model:\s*)Quickshell\.screens\b"
     r"(?!\.filter)"
@@ -64,8 +88,20 @@ elif model_pat.search(s):
         changed = True
         applied.append("surfaceVariants")
 
-# Older 4.5 / quattro popup-per-output (no surfaceVariants): one PanelWindow
-# per Quickshell.screens, visible whenever the shared popup model is non-empty.
+# rc1 fallback: awayFrom() (removed in 4.5.0-3).
+away_old = "function awayFrom(name) { return fullscreenAway && fullscreenOn(name) }"
+away_new = (
+    'function awayFrom(name) { return name === "DSI-1" || '
+    "(fullscreenAway && fullscreenOn(name)) }"
+)
+if away_new in s:
+    applied.append("awayFrom")
+elif away_old in s:
+    s = s.replace(away_old, away_new, 1)
+    changed = True
+    applied.append("awayFrom")
+
+# Older 4.5 / quattro popup-per-output (no surfaceVariants).
 legacy_old = """  Variants {
     model: Quickshell.screens
 
@@ -85,17 +121,21 @@ if "surfaceVariants" not in applied:
         changed = True
         applied.append("popupWindow")
 
-if not applied:
-    print(
-        "notif-top-only: Service.qml layout changed, NOT patched "
-        "(notification overlay may still land on DSI-1)",
-        file=sys.stderr,
+# 4.5.0-3 is patched when displayNames AND surfaceVariants both took.
+# rc1 is patched when awayFrom AND surfaceVariants (or popupWindow) took.
+# Older quattro popup-per-output is patched when popupWindow took.
+ok_4503 = "displayNames" in applied and "surfaceVariants" in applied
+ok_rc1 = "awayFrom" in applied and ("surfaceVariants" in applied or "popupWindow" in applied)
+ok_legacy = "popupWindow" in applied
+if not (ok_4503 or ok_rc1 or ok_legacy):
+    fail(
+        f"{p} layout changed, NOT patched "
+        f"(notification overlay may still land on DSI-1). applied={applied or '-'}"
     )
-    sys.exit(0)
 
 if not changed:
-    print("notif-top-only: already applied (" + ", ".join(applied) + ")")
+    print(f"{TAG}: already applied ({', '.join(applied)})")
     sys.exit(0)
 
 open(p, "w").write(s)
-print("notif-top-only: applied (" + ", ".join(applied) + ")")
+print(f"{TAG}: applied ({', '.join(applied)})")

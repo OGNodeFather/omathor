@@ -62,6 +62,6 @@ cp -p "$FW" "$B/omarchy-firewall.sh.orig"
 trap 'cp -p "$B/omarchy-firewall.sh.orig" "$FW"' EXIT
 printf '%s\n' '# omathor build-time stub (see scripts/finalize-rootfs.sh)' \
   "sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf" 'systemctl enable ufw' >"$FW"
-$CH env OMARCHY_MIRROR=rc omarchy-apply-system --install-user omarchy --first-install
+$CH env OMARCHY_MIRROR=${OMARCHY_CHANNEL:-stable} omarchy-apply-system --install-user omarchy --first-install
 cp -p "$B/omarchy-firewall.sh.orig" "$FW"; trap - EXIT
 $CH pacman -Qkkq omarchy 2>/dev/null | grep -q firewall.sh && { echo "firewall.sh not restored"; exit 1; } || true
