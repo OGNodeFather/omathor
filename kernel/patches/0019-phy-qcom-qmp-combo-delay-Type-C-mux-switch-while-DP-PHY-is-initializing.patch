@@ -1,0 +1,46 @@
+From: Saurabh Anand <saurabh.anand@oss.qualcomm.com>
+Date: Wed, 11 Nov 2026 16:13:53 +0530
+Subject: [PATCH v2 1/3] phy: qcom: qmp-combo: delay Type-C mux switch while DP
+ PHY is initializing
+
+The Type-C mux switch guard only checked dp_powered_on, which is set in
+qmp_combo_dp_power_on(). However there is a race window between
+qmp_combo_dp_init() and qmp_combo_dp_power_on() during which dp_init_count
+is non-zero but dp_powered_on is still false. A Type-C orientation change
+arriving in this window would proceed with the mux switch while the DP PHY
+is mid-initialization, corrupting the PHY state.
+
+Extend the guard to also block the mux switch when dp_init_count is
+non-zero, covering the full period from dp_init through dp_power_on.
+
+[omathor: quilt backport of patchwork series
+https://patchwork.kernel.org/series/1208234/ (mbox fetched from
+https://patchwork.kernel.org/series/1208234/mbox/). This is v2 1/3,
+Message-ID 20261111104434.2222182-2-naidu.nama@oss.qualcomm.com
+(series posted by naidu nama; From/Signed-off-by Saurabh Anand
+preserved). v2, under review, not merged as of 2026-11-11. No code
+adaptation; git apply --check clean on linux-7.2 + ROCKNIX SM8550
+20261001 + omathor 0001-0018 + dts-patches. Thor qcs8550-ayn-common.dtsi
+uses the QMP USB/DP combo PHY (usb_dp_qmpphy) with gpio-sbu-mux.
+config PHY_QCOM_QMP=y, PHY_QCOM_QMP_COMBO=y. Untested on Thor hardware.]
+
+Signed-off-by: Saurabh Anand <saurabh.anand@oss.qualcomm.com>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index 61d8b7a5ce8f..3f93043f94e5 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -5163,7 +5163,8 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		return 0;
+ 	}
+ 
+-	if (qmp->qmpphy_mode != QMPPHY_MODE_USB3_ONLY && qmp->dp_powered_on) {
++	if (qmp->qmpphy_mode != QMPPHY_MODE_USB3_ONLY &&
++	    (qmp->dp_powered_on || qmp->dp_init_count)) {
+ 		dev_dbg(qmp->dev, "typec_mux_set: DP PHY is still in use, delaying switch\n");
+ 		return 0;
+ 	}
+

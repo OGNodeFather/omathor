@@ -135,6 +135,40 @@ hardware):
   `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
   arm64 `drivers/usb/dwc3/*.o` compile-tested with the repo config.
 
+DP Type-C mux delay + AudioReach mixer/S24_LE (experimental test
+image branch; linux-7.2 + ROCKNIX SM8550 20261001 + 0001-0018;
+untested on Thor hardware):
+
+* `0019-phy-qcom-qmp-combo-delay-Type-C-mux-switch-while-DP-PHY-is-initializing.patch`
+  — patchwork series `1208234` v2 1/3,
+  `20261111104434.2222182-2-naidu.nama@oss.qualcomm.com` (Saurabh
+  Anand; series posted by naidu nama). v2, under review, not merged
+  as of 2026-11-11. Blocks Type-C mux switch while `dp_init_count`
+  is non-zero, not only while `dp_powered_on`, so a cable flip
+  during DP PHY init cannot corrupt the combo PHY. No code
+  adaptation. `git apply --check` clean. Thor
+  `qcs8550-ayn-common.dtsi` uses `usb_dp_qmpphy` + `gpio-sbu-mux`.
+  config `PHY_QCOM_QMP=y`, `PHY_QCOM_QMP_COMBO=y`. arm64
+  `phy-qcom-qmp-combo.o` compile-tested.
+* `0020-ASoC-qcom-audioreach-use-a-32-bit-container-for-S24_LE-PCM.patch`
+  — patchwork series `1208239` v1 1/2,
+  `20261111-q6apm-fixes-v1-1-1beb5702b372@proton.me` (Marc Herrero).
+  v1, under review. Sets `bits_per_sample` to 32 when `bit_width`
+  is 24 so the ADSP does not walk S24_LE as packed 3-byte words.
+  Hunk context adjusted for 7.2: `audioreach_pcm_set_media_format`
+  copies the channel map with `memcpy` (upstream 7.3+ converts it
+  with a for-loop). Same one-line assignment; no other code change.
+  `git apply --check` clean after that tweak. config
+  `SND_SOC_QDSP6_APM=m`. arm64 `audioreach.o` compile-tested.
+* `0021-ASoC-qcom-audioreach-only-disconnect-the-route-a-mixer-control-owns.patch`
+  — patchwork series `1208239` v1 2/2,
+  `20261111-q6apm-fixes-v1-2-1beb5702b372@proton.me` (Marc Herrero).
+  v1, under review. Only clears a virtual-mixer FE↔BE link when
+  `audioreach_is_vmixer_connected()` says this control owns it, so
+  alsactl restore / UCM HDMI enable cannot drop headphones or DP.
+  No code adaptation. `git apply --check` clean. arm64 `topology.o`
+  compile-tested.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -165,6 +199,22 @@ Dropped (does not apply cleanly on this tree; not forced):
 * a6xx GMU hibernation restore — patchwork
   `20261103-b4-drm-msm-a6xx-rsc-restore-hibernation-v1-1-3250fd8eefb6@oss.qualcomm.com`
   (Abel Vesa). RFC, experimental hibernation. Excluded.
+* DP Type-C reconnect v2 2/3 — patchwork series `1208234`
+  `20261111104434.2222182-3-naidu.nama@oss.qualcomm.com` (Saurabh
+  Anand). Removes `force_link_train` from
+  `msm_dp_ctrl_prepare_stream_on()`. linux-7.2 has no
+  `msm_dp_ctrl_prepare_stream_on`; `force_link_train` is still a
+  live argument of `msm_dp_ctrl_on_stream()` /
+  `msm_dp_display_enable()`. Not rewritten.
+* DP Type-C reconnect v2 3/3 — patchwork series `1208234`
+  `20261111104434.2222182-4-naidu.nama@oss.qualcomm.com` (Saurabh
+  Anand). Threads `bool plugged` through `msm_dp_ctrl_on_link(
+  ctrl, panel, plugged)` and `prepare_link`. linux-7.2
+  `msm_dp_ctrl_on_link` takes only `msm_dp_ctrl *` (panel is
+  already on the ctrl private data) and has no `prepare_link`.
+  The two `msm_dp_aux_is_link_connected` abort sites exist, but
+  adapting the post-7.2 signatures is not a context-only tweak.
+  Not rewritten. Recheck if 7.2 grows that API.
 
 ## Config
 
