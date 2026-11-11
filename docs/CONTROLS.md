@@ -126,6 +126,14 @@ Hold L1:
 
 Gamepad mode is unchanged (InputPlumber pass-through). AYN still toggles.
 
+User remaps are **overrides** in `~/.config/omarchy-thor/controls.json`, applied on
+top of stock `thor-desktop.yaml` by `thor-controls-apply`. The wizard
+(`thor-remap-menu`) and Phase 4 `thor-controls` write that file; they do not
+fork the whole profile, so a later image update of the stock YAML still
+applies. `thor-pad-mode` loads the generated YAML, and falls back to stock on
+any parse error. AYN and L1 are reserved. `thor-controls-apply reset` (or
+`thor-remap-menu --reset`) clears overrides.
+
 ## Source of truth
 
 `packages/omarchy-thor/src/usr/lib/omarchy-thor/controls_table.py` feeds:

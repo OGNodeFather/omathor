@@ -15,13 +15,22 @@ SVC=org.shadowblip.InputPlumber
 IFACE=org.shadowblip.Input.CompositeDevice
 DEV_NAME="AYN Thor Layout"            # name: in 02-ayn-thor-controller.yaml
 PDIR=/usr/share/thor/inputplumber/profiles
-# fixes-24: prefer a user copy under ~/.config/omarchy-thor/inputplumber/ if present.
-# Create with: mkdir -p ~/.config/omarchy-thor/inputplumber &&
-#   cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml ~/.config/omarchy-thor/inputplumber/
-#   (same for thor-gamepad.yaml). Edit the copy; mode switch / AYN key unchanged.
+# Prefer controls.json overlays (generated YAML) so stock profile updates still
+# flow. Legacy full-file forks under ~/.config/.../thor-desktop.yaml still win
+# if present and no generated file was produced. Parse errors → stock.
 UDIR=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/inputplumber
+JSON=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/controls.json
 profile() { # $1 = desktop|gamepad -> path
   local name=thor-$1.yaml
+  if [[ $1 == desktop && -n ${HOME:-} ]]; then
+    local gen=$UDIR/thor-desktop.generated.yaml
+    if [[ -r $JSON ]] && command -v thor-controls-apply >/dev/null; then
+      if thor-controls-apply apply >/dev/null 2>&1 && [[ -r $gen ]]; then
+        echo "$gen"; return
+      fi
+    fi
+    if [[ -r $gen ]]; then echo "$gen"; return; fi
+  fi
   if [[ -n ${HOME:-} && -r $UDIR/$name ]]; then echo "$UDIR/$name"; else echo "$PDIR/$name"; fi
 }
 
@@ -58,14 +67,15 @@ EOH
       ;;
     help-custom)
       cat <<'EOH'
-Custom InputPlumber profiles (fixes-24):
-  mkdir -p ~/.config/omarchy-thor/inputplumber
-  cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml \
-     ~/.config/omarchy-thor/inputplumber/
-  cp /usr/share/thor/inputplumber/profiles/thor-gamepad.yaml \
-     ~/.config/omarchy-thor/inputplumber/
-  # edit the copies, then: thor-pad-mode desktop|gamepad|toggle
-  # AYN key / mode switch still call thor-pad-mode; user files win when present.
+Custom InputPlumber profiles:
+  Preferred: edit ~/.config/omarchy-thor/controls.json (overrides only)
+    then: thor-controls-apply && thor-pad-mode desktop
+  Reset: thor-controls-apply reset
+  Legacy full-file fork still works:
+    mkdir -p ~/.config/omarchy-thor/inputplumber
+    cp /usr/share/thor/inputplumber/profiles/thor-desktop.yaml \
+       ~/.config/omarchy-thor/inputplumber/
+  AYN key / mode switch still call thor-pad-mode.
 EOH
       ;;
   esac
