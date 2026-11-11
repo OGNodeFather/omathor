@@ -263,7 +263,7 @@ grep -q 'WlSessionLock' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
   || bad "thor.lua lock comment / rule"
 
 echo "=== PKGBUILD pin ==="
-grep -q '^pkgrel=32' "$ROOT/PKGBUILD" && ok "pkgrel=32" || bad "pkgrel"
+grep -q '^pkgrel=33' "$ROOT/PKGBUILD" && ok "pkgrel=33" || bad "pkgrel"
 grep -q 'linux-omarchy-dtbs' "$ROOT/PKGBUILD" && grep -q 'linux-aurora' "$ROOT/PKGBUILD" \
   && ok "PKGBUILD conflicts include linux-omarchy-dtbs and linux-aurora" || bad "conflicts"
 
