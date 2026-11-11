@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=37
+pkgrel=38
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -15,7 +15,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('c048452896a79923f952e6ebad9c3f799f7789e26e193e41ecf83c4b79f9eef5'  # omarchy-thor-src
+sha256sums=('24508810fa060dacb6cc8f3b724ad5ebffbafcef3adeb058a3beea0d99db83a5'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 
@@ -77,6 +77,7 @@ package_omarchy-thor() {
   chmod 755 "$pkgdir/usr/bin/thor-l1-legend"           # L1 overlay (no focus steal)
   chmod 755 "$pkgdir/usr/bin/thor-remap-menu"          # new in fixes-24b (Controller > Remap buttons)
   chmod 755 "$pkgdir/usr/bin/thor-controls-apply"      # controls.json overlay → generated YAML
+  chmod 755 "$pkgdir/usr/bin/thor-controls"            # GTK4 remap app (Phase 4)
   chmod 755 "$pkgdir/usr/bin/thor-panel"               # v1 bottom-screen control panel
   chmod 755 "$pkgdir/usr/bin/thor-panel-ui"
   chmod 755 "$pkgdir/usr/lib/thor/notif-top-only"      # stability C: keep overlays off DSI-1

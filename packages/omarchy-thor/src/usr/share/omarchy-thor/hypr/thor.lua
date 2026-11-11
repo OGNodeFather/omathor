@@ -142,4 +142,6 @@ hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })
 -- Controller guide overlay (thor-guide). Keyboard mode none; tap to dismiss.
 -- above_lock is untested on Thor (same mechanism as wvkbd).
 hl.layer_rule({ match = { namespace = "^thor-guide" }, above_lock = 2 })
+-- Remap app (thor-controls). Keyboard on demand; bound to one output at runtime.
+hl.layer_rule({ match = { namespace = "^thor-controls" }, above_lock = 2 })
 

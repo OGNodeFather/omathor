@@ -41,6 +41,13 @@ The bottom-panel shortcut strip (Close / Maximize / WS / Guide) is denser than
 48 dp — that row predates this guide and is not enlarged, because doing so
 would steal the dashboard.
 
+`thor-controls` is the same runtime-geometry path: one gtk4-layer-shell surface
+bound with `set_monitor`, sized from hyprctl / GdkMonitor (odd transform swap,
+then scale), cairo-clipped so it cannot spill onto the neighbouring panel.
+Close, the action grid, and the footer are ≥ 48 dp. The nine mockup rows on the
+left cannot all be 48 dp in 432 logical px (9 × 44 = 396, plus header), so those
+rows stay ~36 logical like the mockup.
+
 Text: action titles ≥ 12.5 logical px (~31 physical / ~2.1 mm on top), hints ≥ 8.5.
 That is larger than the old 12 px terminal guide, not 9 mm tall (9 mm is the
 **hit** size).
@@ -58,7 +65,7 @@ may be taller than its output (that spilled the last L1 row onto DSI-1).
 |---|---|---|
 | Full controller guide | **DSI-2 (top)** | 768×432 is the only Thor panel that fits three cards + footer without clipping. Home, Select → Controller guide, Setup → Controller → Controller guide, and the panel **Guide** button all open this. |
 | L1 shortcut tiles | **DSI-1 (bottom)** | 14 tiles at ≥ 48 dp. Hold L1 ~1 s. Home also shows this page at the same time as the full guide. |
-| `thor-controls` / remap (Phase 4) | **The screen it was launched from**, if that screen's logical width is ≥ 768; otherwise **DSI-2**; otherwise the largest remaining output. | The remap mockup is a two-column editor that needs the top-panel width. `thor-remap-menu` today follows Omarchy's focused-monitor picker; Phase 4 uses `screens.pick_app_output()`. |
+| `thor-controls` / remap | **The screen it was launched from**, if that screen's logical width is ≥ 768; otherwise **DSI-2**; otherwise the largest remaining output. | Two-column editor needs the top-panel width. `screens.pick_app_output()`. Wizard `thor-remap-menu` remains as a fallback. |
 | On-screen keyboard | DSI-1 (existing `thor-osk`) | Unchanged. |
 | Bottom control panel | DSI-1 exclusive (existing `thor-panel`) | Unchanged. |
 
@@ -152,8 +159,13 @@ stretch of the other screen, and not a hardcoded 768×432 canvas):
 - `docs/controls/legend-external-1920x1080.png` — DP-1 1920×1080 @ 1
 - `docs/controls/legend-top-scale2.png` — DSI-2 at thorch's alt scale 2 (960×540 → 1920×1080)
 - `docs/controls/legend-bottom-scale2.png` — DSI-1 at scale 2 (620×540 → 1240×1080)
+- `docs/controls/remap-top.png` — `thor-controls` DSI-2 768×432 @ 2.5 → 1920×1080
+- `docs/controls/remap-bottom.png` — `thor-controls` DSI-1 496×432 @ 2.5 → 1240×1080
+- `docs/controls/remap-external-1920x1080.png` — DP-1 1920×1080 @ 1
+- `docs/controls/remap-top-scale2.png` — DSI-2 at thorch's alt scale 2 (960×540 → 1920×1080)
+- `docs/controls/remap-bottom-scale2.png` — DSI-1 at scale 2 (620×540 → 1240×1080)
 
-Regenerate: `PYTHONPATH=packages/omarchy-thor/src/usr/lib/omarchy-thor python3 packages/omarchy-thor/src/usr/bin/thor-guide --screenshot docs/controls`
+Regenerate: `PYTHONPATH=packages/omarchy-thor/src/usr/lib/omarchy-thor python3 packages/omarchy-thor/src/usr/bin/thor-guide --screenshot docs/controls` and `…/thor-controls --screenshot docs/controls`.
 
 `--check-overflow` is the same paint path and fails the package tests if any
 box leaves its canvas or L1 tiles drop below 48 dp, at every geometry above.

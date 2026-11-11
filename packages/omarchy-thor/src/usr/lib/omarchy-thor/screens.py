@@ -49,6 +49,15 @@ VERIFY_LAYOUTS = (
      "dpi": BOTTOM["dpi"]},
 )
 
+# thor-controls: same runtime boxes. Design is 768×432; paint scales to fill.
+REMAP_VERIFY = (
+    {"logical": (768, 432), "scale": 2.5, "name": "remap-top", "dpi": TOP["dpi"]},
+    {"logical": (496, 432), "scale": 2.5, "name": "remap-bottom", "dpi": BOTTOM["dpi"]},
+    {"logical": (1920, 1080), "scale": 1.0, "name": "remap-external-1920x1080", "dpi": 96.0},
+    {"logical": (960, 540), "scale": 2.0, "name": "remap-top-scale2", "dpi": TOP["dpi"]},
+    {"logical": (620, 540), "scale": 2.0, "name": "remap-bottom-scale2", "dpi": BOTTOM["dpi"]},
+)
+
 
 def logical_size_from_monitor(
     mon: dict[str, Any], fallback: tuple[int, int] | None = None
