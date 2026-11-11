@@ -26,6 +26,7 @@ guide() {
     "Y            Escape"
     "Select       Omarchy menu"
     "AYN key      desktop <-> gamepad"
+    "X            OSK if locked (untested)"
     "Back         F1"
   )
   local -a layer=(

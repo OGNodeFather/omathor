@@ -65,6 +65,14 @@ grep -q '^mapping: \[\]' "$GAME" && ok "gamepad mapping empty (pass-through)" ||
 grep -q 'keyboard: KeyF24' "$P/ayn_mcu.yaml" && ok "AYN key -> KeyF24" || bad "AYN key F24"
 grep -q 'o.bind("F24"' "$SYNC" && grep -q 'thor-pad-mode toggle' "$SYNC" \
   && ok "Hyprland F24 bind in omarchy-thor-sync" || bad "F24 bind"
+grep -q 'o.bind("XF86Launch9"' "$SYNC" \
+  && grep -q 'omarchy-hyprland-session-locked && thor-osk show' "$SYNC" \
+  && grep -q 'locked = true' "$SYNC" \
+  && ok "Hyprland XF86Launch9 lock-screen OSK bindl in omarchy-thor-sync" \
+  || bad "XF86Launch9 lock-screen OSK bind"
+grep -q 'omarchy-system-lid-close' "$SYNC" \
+  && ok "lid-close still omarchy-system-lid-close" \
+  || bad "lid-close bind changed"
 grep -q 'LIBINPUT_IGNORE_DEVICE' "$UDEV" && ok "raw pad ignored by libinput" || bad "udev ignore"
 grep -q 'thor-l1' "$L1" && grep -q 'Gamepad mode (thor-gamepad.yaml) never sends F19' "$L1" \
   && ok "L1 layer is desktop-only (no F19 in gamepad)" || bad "L1 layer comment/scope"

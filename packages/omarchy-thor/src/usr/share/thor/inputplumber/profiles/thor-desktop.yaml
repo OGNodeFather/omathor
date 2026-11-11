@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
 # AYN Thor desktop (mouse) mode for InputPlumber 0.83.
 # Y = Esc. L1 = KeyF19 and X = KeyF18 (fixes-20): holding L1 is the shortcut layer,
-# Hyprland submap "thor-l1" (/usr/share/omarchy-thor/hypr/thor-l1.lua); X is a shortcut
-# only with L1 (alone it is XF86Launch9, which nothing binds). Button mappings pass
+# Hyprland submap "thor-l1" (/usr/share/omarchy-thor/hypr/thor-l1.lua); X with L1
+# toggles the OSK. Alone it is XF86Launch9, which omarchy-thor-sync binds (bindl)
+# to show thor-osk only while the session is locked. Button mappings pass
 # press and release through (IP 0.83 event/value.rs:237), so L1 is a real held key.
 # fixes-22: L3 = KeyF15, R3 = KeyF16, Home (Guide) = KeyF17 (XF86Launch6/7/8), used only
 # by the L1 layer (L3/R3 = workspaces; Home = fullscreen as of panel v1). Unmapped inputs

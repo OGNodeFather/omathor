@@ -44,7 +44,7 @@ local LAYER = {
   { "D-pad right", "next window",     "Right", { hl.dsp.window.cycle_next(), hl.dsp.window.bring_to_top() } },
   { "A",      "app launcher",      "mouse:272", "omarchy-shell omarchy.dock apps" },        -- utilities.lua:2 SUPER+ALT+SPACE
   { "B",      "close window",      "mouse:273", hl.dsp.window.close() },                    -- tiling.lua:1 SUPER+W
-  { "X",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- X = KEY_F18 in thor-desktop.yaml
+  { "X",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- X = KEY_F18 in thor-desktop.yaml; without L1, XF86Launch9 shows the OSK only while locked (omarchy-thor-sync bindl)
   { "Y",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- was fullscreen; panel v1 (L1+Home takes fullscreen)
   { "Start",  "Omarchy menu",      "Return", "omarchy-menu toggle root" },                  -- utilities.lua:1 SUPER+SPACE
   { "Select", "toggle floating",   "SUPER + SPACE", hl.dsp.window.float({ action = "toggle" }) }, -- tiling.lua:7 SUPER+T; Select = Super+Space

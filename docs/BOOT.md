@@ -301,7 +301,15 @@ On the device, after a full-featured USB-C-to-DP (or USB-C) cable into a monitor
   `gpio-keys-lid`, because gpio_keys.c falls back to `pdev->name` when there is no `label`, so Omarchy's
   `switch:*:Lid Switch` binds never fire. `omarchy-thor-sync` adds `switch:on:gpio-keys-lid` ->
   `omarchy-system-lid-close` and `switch:off:gpio-keys-lid` -> `omarchy-hyprland-monitor-clamshell` to its
-  managed block in `~/.config/hypr/bindings.lua`. The boot logs record `hyprctl devices`.
+  managed block in `~/.config/hypr/bindings.lua`. The boot logs record `hyprctl devices`. Closing the lid
+  still locks when no external monitor is connected (unchanged).
+* **Power key (long press, untested on Thor)**: `/etc/systemd/logind.conf.d/31-thor-power.conf` sets
+  `HandlePowerKeyLongPress=poweroff` and `PowerKeyIgnoreInhibited=yes`. Holding Power about 5 s
+  (logind's long-press duration) should cleanly power off even at the lock screen. Short press is
+  unchanged: Omarchy's `HandlePowerKey=ignore` plus Hyprland `XF86PowerOff` -> system menu.
+  See [logind.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html).
+  Untested: whether the pm8550 pwrkey reaches logind as `KEY_POWER`, and whether the PMIC's own
+  hardware long-press reset fires first.
 * **Sticks**: `kernel/dts-patches/0001-...-set-gamepad-axis-range.patch` (Thorch dts-patches/0007) sets
   `&gamepad { axis-range = <1024>; }`, because the rsinput default range of 1408 gives only about 73% deflection.
   `scripts/build-kernel.sh` applies kernel/dts-patches after the ROCKNIX dts rsync.
@@ -459,7 +467,7 @@ button, let go of L1; without L1 every button does what the table above says.
 | Y                 | Esc                            | X            | on-screen keyboard (thor-osk toggle)    |
 | Select            | Omarchy menu (Super+Space)     | Y            | bottom control panel (thor-panel toggle)|
 | L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
-| X                 | nothing on its own             | Select       | toggle floating                         |
+| X                 | OSK at lock screen (experimental, untested) | Select       | toggle floating                         |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
 | Back              | F1                             | Back         | screenshot (as Print)                   |
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
@@ -488,6 +496,18 @@ button, let go of L1; without L1 every button does what the table above says.
   screen (`--non-exclusive`); typing on the bottom screen it reserves its space so the window shrinks
   above it. Colours come from the current Omarchy theme
   (`~/.local/state/omarchy/current/theme/colors.toml`), read each time it opens.
+* **Lock-screen OSK (experimental, untested on Thor):** desktop-mode **X** (`XF86Launch9`,
+  `thor-desktop.yaml` KEY_F18) is a Hyprland bindl (`{ locked = true }`) that runs
+  `omarchy-hyprland-session-locked && thor-osk show`. Unlocked, X without L1 stays a no-op
+  (L1+X still toggles). `thor.lua` adds `hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })`
+  so wvkbd should render above the session lock and accept touch
+  ([Hyprland layer rules](https://wiki.hypr.land/configuring/core/rules/layer-rules/)).
+  Mixed reports: [Hyprland #6195](https://github.com/hyprwm/Hyprland/issues/6195) (wvkbd +
+  abovelock works) vs later reports that the layer still drew under the lock after the
+  `abovelock` → `above_lock` rename. No extra tap-to-summon target: X is the summon.
+  Works only in controller desktop mode (gamepad mode does not send F18). Existing
+  users with an unmodified `thor.lua` pick up the layer rule on `omarchy-thor-sync`;
+  if you edited `thor.lua`, add the `hl.layer_rule` line by hand.
 * L1 + Vol Up / Vol Down = brightness on the focused screen (fixes-24). Hardware Vol+ is
   `gpio-keys` `KEY_VOLUMEUP`, Vol− is `pon_resin` `KEY_VOLUMEDOWN` (`qcs8550-ayn-common.dtsi`);
   they are not claimed by InputPlumber, so Hyprland sees `XF86AudioRaiseVolume` /

@@ -53,14 +53,28 @@ scripts fetch them and check their hashes.
 orientation, InputPlumber virtual gamepad, the UFS sysfs path, fan rpm/RGB/backlight,
 Wi-Fi (ath12k), Bluetooth, audio (UCM already shipped from ROCKNIX #2675; hardware
 unverified), DP alt mode (`thor-dp-diag` reports link state only; video/audio
-unproven), suspend (`s2idle`), and the
-on-screen keyboard on the bottom screen.
+unproven), suspend (`s2idle`), the on-screen keyboard on the bottom screen, holding
+Power ~5 s to shut down at the lock screen, and showing that keyboard with **X** while
+locked.
 
 Included: the **omarchy-thor** package (Setup > AYN Thor menu in Omarchy, `thor-ctl`, fan,
 RGB, brightness, bottom control panel v1, GPcal, selftest, `mkuki`) and **thor-extra-firmware**,
 both built from `packages/omarchy-thor/`. Controller default is **desktop mode**
 (right stick = mouse); the AYN key toggles **gamepad mode**, which is an
 InputPlumber remap only (not Steam Deck game mode, not EmulationStation).
+
+### Controls / lock screen (experimental, untested on Thor)
+
+The lock is Omarchy's Quickshell session lock (no OSK of its own). Two SD-image
+userspace knobs, both **untested on hardware**:
+
+* **Hold Power ~5 s** = clean `poweroff` via logind (`HandlePowerKeyLongPress=poweroff`
+  in `/etc/systemd/logind.conf.d/31-thor-power.conf`). Short press still opens Omarchy's
+  system menu (`HandlePowerKey=ignore`). Lid-close still locks; idle lock, autologin,
+  and the placeholder-password guard are unchanged.
+* **X** (desktop mode, `XF86Launch9`) shows `thor-osk` **only while locked**. wvkbd is
+  told to draw above the lock (`above_lock = 2`); some Hyprland reports still have it
+  under the lock. Details: `docs/BOOT.md` (Sleep/lid/power and Controller).
 
 ## Layout
 

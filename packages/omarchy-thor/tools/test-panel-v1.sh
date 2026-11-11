@@ -760,6 +760,11 @@ if grep -n 'focusState()->monitor' "$SRC/usr/src/omarchy-thor/thor-touch-cursor/
   :
 fi
 grep -q 'transform = 0' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" && ok "thor.lua touch transform = 0" || bad "thor.lua still transform = 1"
+grep -q 'hl.layer_rule' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
+  && grep -q 'namespace = "^wvkbd$"' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
+  && grep -q 'above_lock = 2' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
+  && ok "thor.lua wvkbd layer_rule above_lock = 2" \
+  || bad "thor.lua missing wvkbd above_lock layer rule"
 if grep -q 'transform = 1' "$SRC/usr/share/omarchy-thor/hypr/thor.lua"; then
   bad "thor.lua still sets touch transform = 1"
 else
