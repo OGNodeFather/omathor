@@ -3,7 +3,7 @@
 --
 -- How it works
 --  * thor-desktop.yaml maps L1 -> KEY_F19 (keysym F19, xkeyboard-config 2.48 symbols/inet:104,
---    bound by nothing in Omarchy) and X -> KEY_F18 (keysym XF86Launch9, symbols/inet:202).
+--    bound by nothing in Omarchy) and Y (left / West) -> KEY_F18 (keysym XF86Launch9).
 --    InputPlumber passes press AND release through (0.83 event/value.rs:237), so L1 is a
 --    real held key. Gamepad mode (thor-gamepad.yaml) never sends F19, so it is untouched.
 --  * Holding F19 enters the submap "thor-l1"; releasing it leaves. Inside the submap
@@ -42,10 +42,10 @@ local LAYER = {
   -- workspace = the current screen (desktop/state/WindowQuery.cpp:278-281, 310-314)
   { "D-pad left",  "previous window", "Left",  { hl.dsp.window.cycle_next({ next = false }), hl.dsp.window.bring_to_top() } },
   { "D-pad right", "next window",     "Right", { hl.dsp.window.cycle_next(), hl.dsp.window.bring_to_top() } },
-  { "A",      "app launcher",      "mouse:272", "omarchy-shell omarchy.dock apps" },        -- utilities.lua:2 SUPER+ALT+SPACE
-  { "B",      "close window",      "mouse:273", hl.dsp.window.close() },                    -- tiling.lua:1 SUPER+W
-  { "X",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- X = KEY_F18 in thor-desktop.yaml
-  { "Y",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- was fullscreen; panel v1 (L1+Home takes fullscreen)
+  { "B",      "app launcher",      "mouse:272", "omarchy-shell omarchy.dock apps" },        -- B = bottom / South; utilities.lua:2 SUPER+ALT+SPACE
+  { "A",      "close window",      "mouse:273", hl.dsp.window.close() },                    -- A = right / East; tiling.lua:1 SUPER+W (Phase 1 swaps this with float)
+  { "Y",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- Y = left / West / KEY_F18; without L1, XF86Launch9 shows the OSK only while locked
+  { "X",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- X = top / North / Esc; panel v1 (L1+Home takes fullscreen)
   { "Start",  "Omarchy menu",      "Return", "omarchy-menu toggle root" },                  -- utilities.lua:1 SUPER+SPACE
   { "Select", "toggle floating",   "SUPER + SPACE", hl.dsp.window.float({ action = "toggle" }) }, -- tiling.lua:7 SUPER+T; Select = Super+Space
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN

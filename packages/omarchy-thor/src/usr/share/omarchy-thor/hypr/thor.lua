@@ -123,3 +123,13 @@ hl.window_rule = function(spec, ...)
   end
   return thor_window_rule(spec, ...)
 end
+
+-- Experimental / untested on Thor: keep wvkbd (thor-osk) above the session lock
+-- so a lock-screen OSK can be touched. Hyprland 0.56 Lua layer rules
+-- (https://wiki.hypr.land/configuring/core/rules/layer-rules/): above_lock
+-- "If non-zero, renders the layer above the lock screen. 2 = interactive on
+-- lock screen". Namespace is the one thor-osk waits for (`hyprctl layers`,
+-- "wvkbd"). Mixed reports: Hyprland #6195 (wvkbd + abovelock works) vs later
+-- reports that the layer still drew under the lock after the rule rename.
+hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })
+

@@ -177,7 +177,7 @@ input_defaults_selftest() {
     grep -q 'name: RightStick' "$DESK" && ok "desktop profile maps right stick as pointer" \
       || bad "desktop profile missing RightStick pointer"
     grep -q 'button: South' "$DESK" && grep -q 'button: Left' "$DESK" \
-      && ok "desktop profile maps A/South to left click" \
+      && ok "desktop profile maps B/South (bottom) to left click" \
       || bad "desktop profile missing A = left click"
     if grep -v '^[[:space:]]*#' "$DESK" | grep -q 'KeyF24'; then
       bad "desktop profile remaps AYN key (must stay F24 in ayn_mcu.yaml)"
@@ -238,6 +238,11 @@ input_defaults_selftest() {
     grep -q 'o.bind("F24"' "$SYNC" && grep -q 'thor-pad-mode toggle' "$SYNC" \
       && ok "omarchy-thor-sync binds AYN key F24 -> thor-pad-mode toggle" \
       || bad "omarchy-thor-sync missing F24 / thor-pad-mode bind"
+    grep -q 'o.bind("XF86Launch9"' "$SYNC" \
+      && grep -q 'omarchy-hyprland-session-locked && thor-osk show' "$SYNC" \
+      && grep -q 'locked = true' "$SYNC" \
+      && ok "omarchy-thor-sync binds XF86Launch9 -> OSK while locked" \
+      || bad "omarchy-thor-sync missing locked XF86Launch9 OSK bind"
   else
     bad "omarchy-thor-sync missing"
   fi
@@ -406,6 +411,14 @@ hr "On-screen keyboard (wvkbd + thor-osk)"
 have wvkbd-mobintl && ok "wvkbd-mobintl installed ($(pacman -Q wvkbd 2>/dev/null || echo 'not from pacman'))" || bad "wvkbd-mobintl not installed (touch-only typing unavailable)"
 have thor-osk && ok "thor-osk present (toggle: thor-osk, SUPER+SHIFT+K, top-bar keyboard icon, app launcher)" || bad "thor-osk missing"
 [[ -f /usr/share/applications/thor-osk.desktop ]] && ok "launcher entry thor-osk.desktop" || bad "thor-osk.desktop missing"
+if [[ -f /etc/systemd/logind.conf.d/31-thor-power.conf ]]; then
+  grep -q '^HandlePowerKeyLongPress=poweroff' /etc/systemd/logind.conf.d/31-thor-power.conf \
+    && grep -q '^PowerKeyIgnoreInhibited=yes' /etc/systemd/logind.conf.d/31-thor-power.conf \
+    && ok "logind 31-thor-power.conf: 5 s power-hold = poweroff" \
+    || bad "31-thor-power.conf present but missing HandlePowerKeyLongPress/PowerKeyIgnoreInhibited"
+else
+  info "31-thor-power.conf not installed (package omarchy-thor)"
+fi
 
 audio_selftest
 
