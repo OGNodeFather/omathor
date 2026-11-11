@@ -17,7 +17,8 @@
   `usr/bin/thor-dp-diag` (read-only; does not claim the link works);
   offline: `tools/test-dp-diag.sh`. Input defaults (desktop vs gamepad
   InputPlumber remap): `tools/test-input-defaults.sh`. Lock-screen power-hold
-  and OSK (syntax/packaging only): `tools/test-lock-screen.sh`.
+  and OSK (syntax/packaging only): `tools/test-lock-screen.sh`. Wi-Fi reconnect
+  (NM retries / iwd mask / bootlog): `tools/test-wifi-reconnect.sh`.
 * **thor-extra-firmware**: ROCKNIX extra-firmware @88b363e6 `SM8550/` (proprietary
   Qualcomm/AYN blobs, fetched by `scripts/fetch-inputs.sh`, never committed); files that
   linux-firmware also ships go to `/usr/lib/firmware/updates/` instead of overwriting.
