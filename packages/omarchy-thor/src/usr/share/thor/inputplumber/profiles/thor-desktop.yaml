@@ -186,3 +186,11 @@ mapping:
         button: Guide
     target_events:
       - keyboard: KeyF17
+  # Back is BTN_BACK → QuickAccess in ayn_mcu.yaml. Desktop emits XF86Back
+  # (browser / files). Gamepad mode leaves QuickAccess unmapped (nothing).
+  - name: Back = XF86Back (browser / files)
+    source_event:
+      gamepad:
+        button: QuickAccess
+    target_events:
+      - keyboard: KeyBack

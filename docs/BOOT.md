@@ -487,7 +487,7 @@ button, let go of L1; without L1 every button does what the table above says.
 | L1                | (hold) shortcut layer          | Start        | power / system menu (was Omarchy menu)  |
 | Y (left)          | on-screen keyboard (also locked) | Select     | close window (was toggle floating)      |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
-| Back              | F1 (Phase 2: Back)             | Back         | screenshot (as Print)                   |
+| Back              | XF86Back (browser / files)     | Back         | screenshot (as Print)                   |
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
 | Home              | controller guide toggle        | R3           | next workspace on this screen           |
 |                   |                                | Home         | fullscreen                              |
@@ -498,8 +498,10 @@ button, let go of L1; without L1 every button does what the table above says.
   stick arrow keys, L1 + R2 = L1 + B, L1 + L2 = L1 + A and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
   that needs a button that is not already a click. Per-screen UI sizes and where
   each overlay opens: `docs/CONTROLS.md`.
-* L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
-  already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
+* L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK →
+  QuickAccess in `ayn_mcu.yaml`; the desktop profile maps that to KeyBack (XF86Back)
+  so Back alone is browser/files. Gamepad mode leaves QuickAccess unmapped (nothing).
+  The button with the play icon is Start.
 * L1 + L3 / R3 = workspaces (fixes-22). Omarchy gives each screen its own workspaces 1-10
   (default/hypr/monitor-workspaces.lua). L1 + L3 / R3 = Omarchy's Super+Shift+Tab / Super+Tab
   (`m-1` / `m+1`, bindings/tiling.lua:36-37): previous / next workspace that exists on this screen,

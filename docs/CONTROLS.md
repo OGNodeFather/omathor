@@ -101,7 +101,7 @@ Desktop, no modifier (Nintendo letters):
 | X | Escape |
 | **Y** | **on-screen keyboard** (locked and unlocked; one bindl) |
 | **Home** | **controller guide toggle** |
-| Back | F1 (still; Phase 2 turns this into Back) |
+| **Back** | **XF86Back** (browser / files). Gamepad mode: nothing. |
 | AYN | desktop ⇄ gamepad |
 | Power | short = system menu; hold 5 s = poweroff |
 | Vol ± | volume |

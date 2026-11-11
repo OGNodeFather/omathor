@@ -64,6 +64,11 @@ grep -q 'keyboard: KeyF19' "$DESK" && ok "desktop L1 -> F19" || bad "desktop L1"
 grep -q 'name: RightStick' "$DESK" && ok "desktop right stick pointer" || bad "desktop pointer"
 grep -q '^mapping: \[\]' "$GAME" && ok "gamepad mapping empty (pass-through)" || bad "gamepad not empty"
 grep -q 'keyboard: KeyF24' "$P/ayn_mcu.yaml" && ok "AYN key -> KeyF24" || bad "AYN key F24"
+grep -q 'button: QuickAccess' "$P/ayn_mcu.yaml" && ok "Back BTN_BACK -> QuickAccess" || bad "Back cap map"
+grep -q 'keyboard: KeyF1' "$P/ayn_mcu.yaml" && bad "Back still KeyF1 in cap map" || ok "Back is not KeyF1"
+grep -q 'button: QuickAccess' "$DESK" && grep -q 'keyboard: KeyBack' "$DESK" \
+  && ok "desktop Back -> KeyBack" || bad "desktop Back"
+grep -q 'XF86Back' "$L1" && ok "L1+Back screenshot on XF86Back" || bad "L1+Back keysym"
 grep -q 'o.bind("F24"' "$SYNC" && grep -q 'thor-pad-mode toggle' "$SYNC" \
   && ok "Hyprland F24 bind in omarchy-thor-sync" || bad "F24 bind"
 grep -q 'o.bind("XF86Launch9"' "$SYNC" \

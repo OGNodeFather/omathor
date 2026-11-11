@@ -50,11 +50,11 @@ local LAYER = {
   { "Start",  "power menu",        "Return", "omarchy-menu toggle system" },                -- was Omarchy menu (dup of Select); SUPER+ESCAPE
   { "Select", "close window",      "SUPER + SPACE", hl.dsp.window.close() },                -- was toggle floating; Select is a deliberate reach
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
-  -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK on the MCU pad
-  -- (rsinput.c keymap, last entry), which ayn_mcu.yaml already turns into KeyF1 in every
-  -- profile, so only this layer bind is needed; F1 outside the layer is unchanged.
+  -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK →
+  -- QuickAccess in ayn_mcu.yaml, then KeyBack (XF86Back) in the desktop profile.
+  -- L1+Back still screenshots; Back alone is browser/files. Gamepad drops it.
   -- (The button with the play icon is Start.)
-  { "Back",   "screenshot",        "F1", "omarchy-capture-screenshot" },
+  { "Back",   "screenshot",        "XF86Back", "omarchy-capture-screenshot" },
   -- fixes-22: workspaces on the focused monitor, Omarchy's SUPER+SHIFT+TAB / SUPER+TAB
   -- (bindings/tiling.lua:36-37: hl.dsp.focus({ workspace = "m-1" / "m+1" })). thor-desktop.yaml
   -- sends L3 = KEY_F15 (XF86Launch6), R3 = KEY_F16 (XF86Launch7), Home (BTN_MODE, Guide) =

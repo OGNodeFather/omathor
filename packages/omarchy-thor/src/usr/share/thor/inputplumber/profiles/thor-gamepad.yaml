@@ -2,6 +2,8 @@
 # AYN Thor gamepad mode: everything passes through to the DS5 target. The AYN key
 # stays the desktop/gamepad toggle: ayn_mcu.yaml emits it as KeyF24 (keyboard target)
 # in every profile, and Hyprland binds F24 -> thor-pad-mode toggle.
+# Back is QuickAccess in the capability map and is not mapped here, so the DS5
+# target drops it (nothing in games). Desktop mode maps the same button to KeyBack.
 version: 1
 kind: DeviceProfile
 name: Thor Gamepad
