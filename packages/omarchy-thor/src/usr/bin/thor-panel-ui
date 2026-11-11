@@ -1586,11 +1586,16 @@ def build_ui(app, vis: VisibilityIpc | None = None) -> None:
         _dsp_focus_monitor(DESKTOP_OUTPUT)
         _dsp_workspace(delta)
 
+    def on_guide(_b) -> None:
+        subprocess.Popen(["thor-guide", "toggle"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     for label, cb in (
         ("Close", on_close),
         ("Maximize", on_max),
         ("WS prev", lambda _b: on_ws("m-1")),
         ("WS next", lambda _b: on_ws("m+1")),
+        ("Guide", on_guide),
     ):
         b = Gtk.Button(label=label)
         b.connect("clicked", cb)

@@ -17,15 +17,16 @@
 --    (hl.timer, LuaBindingsToplevel.cpp:460-528) also leaves the submap once F19 is no
 --    longer down (hl.is_key_down, LuaBindingsToplevel.cpp:418-457), e.g. if InputPlumber
 --    restarts mid-hold, and thor-pad-mode resets the submap on every mode switch.
---  * The same timer shows the legend in a floating terminal (thor-button-guide --l1) when L1 is held
---    ~1 s without another button; L1 release closes that window (fixes-24b).
+--  * The same timer shows the L1 overlay (thor-guide show-l1) when L1 is held
+--    ~1 s without another button; L1 release hides it. The overlay is a
+--    layer-shell surface with keyboard mode none — it does not focus DSI-1.
 --
--- In desktop mode A and R2 both send mouse Left, B and L2 both send Right, R1 sends Middle
+-- In desktop mode B and R2 both send mouse Left, A and L2 both send Right, R1 sends Middle
 -- (thor-desktop.yaml), and the left stick sends arrow keys like the D-pad, so
--- L1+R2 = L1+A, L1+L2 = L1+B and L1+left stick = L1+D-pad.
+-- L1+R2 = L1+B, L1+L2 = L1+A and L1+left stick = L1+D-pad.
 --
--- To add a shortcut: add one row to LAYER below ({ button, legend text, key, action }).
--- The floating L1 legend (thor-button-guide --l1-show) and the bind stay in sync with LAYER.
+-- To add a shortcut: add one row to LAYER below ({ button, legend text, key, action })
+-- and the matching row in /usr/lib/omarchy-thor/controls_table.py (test-controller-guide.sh).
 
 local SUBMAP = "thor-l1"
 
@@ -43,11 +44,11 @@ local LAYER = {
   { "D-pad left",  "previous window", "Left",  { hl.dsp.window.cycle_next({ next = false }), hl.dsp.window.bring_to_top() } },
   { "D-pad right", "next window",     "Right", { hl.dsp.window.cycle_next(), hl.dsp.window.bring_to_top() } },
   { "B",      "app launcher",      "mouse:272", "omarchy-shell omarchy.dock apps" },        -- B = bottom / South; utilities.lua:2 SUPER+ALT+SPACE
-  { "A",      "close window",      "mouse:273", hl.dsp.window.close() },                    -- A = right / East; tiling.lua:1 SUPER+W (Phase 1 swaps this with float)
-  { "Y",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- Y = left / West / KEY_F18; without L1, XF86Launch9 shows the OSK only while locked
+  { "A",      "toggle floating",   "mouse:273", hl.dsp.window.float({ action = "toggle" }) }, -- A = right / East / L2; was close (easy accidental L1+L2)
+  { "Y",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- Y = left / West / KEY_F18; Y without L1 also toggles the OSK
   { "X",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- X = top / North / Esc; panel v1 (L1+Home takes fullscreen)
-  { "Start",  "Omarchy menu",      "Return", "omarchy-menu toggle root" },                  -- utilities.lua:1 SUPER+SPACE
-  { "Select", "toggle floating",   "SUPER + SPACE", hl.dsp.window.float({ action = "toggle" }) }, -- tiling.lua:7 SUPER+T; Select = Super+Space
+  { "Start",  "power menu",        "Return", "omarchy-menu toggle system" },                -- was Omarchy menu (dup of Select); SUPER+ESCAPE
+  { "Select", "close window",      "SUPER + SPACE", hl.dsp.window.close() },                -- was toggle floating; Select is a deliberate reach
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
   -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK on the MCU pad
   -- (rsinput.c keymap, last entry), which ayn_mcu.yaml already turns into KeyF1 in every
@@ -57,7 +58,7 @@ local LAYER = {
   -- fixes-22: workspaces on the focused monitor, Omarchy's SUPER+SHIFT+TAB / SUPER+TAB
   -- (bindings/tiling.lua:36-37: hl.dsp.focus({ workspace = "m-1" / "m+1" })). thor-desktop.yaml
   -- sends L3 = KEY_F15 (XF86Launch6), R3 = KEY_F16 (XF86Launch7), Home (BTN_MODE, Guide) =
-  -- KEY_F17 (XF86Launch8), xkeyboard-config 2.48 symbols/inet:199-201; nothing binds them.
+  -- KEY_F17 (XF86Launch8). Home without L1 toggles the controller guide; L1+Home stays fullscreen.
   { "L3",     "previous workspace", "XF86Launch6", hl.dsp.focus({ workspace = "m-1" }) },
   { "R3",     "next workspace",     "XF86Launch7", hl.dsp.focus({ workspace = "m+1" }) },
   { "Home",   "fullscreen", "XF86Launch8", hl.dsp.window.fullscreen({ mode = "fullscreen" }) }, -- was window-to-next-workspace (F17); panel v1

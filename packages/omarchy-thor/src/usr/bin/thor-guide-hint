@@ -1,0 +1,25 @@
+#!/bin/bash
+# thor-guide-hint — first few logins: "Press Home for the controller guide".
+# Count lives in ~/.local/state/omarchy-thor/guide-hint-count (max 3).
+# Opt out: GUIDE_HINT=no in ~/.config/omarchy-thor/sync.conf.
+set -euo pipefail
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/sync.conf
+if [[ -r $conf ]] && grep -qiE '^[[:space:]]*GUIDE_HINT[[:space:]]*=[[:space:]]*(no|false|0)' "$conf"; then
+  exit 0
+fi
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-thor
+mkdir -p "$state"
+f=$state/guide-hint-count
+n=0
+[[ -r $f ]] && n=$(tr -dc '0-9' <"$f" | head -c 4)
+n=${n:-0}
+(( n >= 3 )) && exit 0
+n=$((n + 1))
+printf '%s\n' "$n" >"$f"
+body="Press Home for the controller guide. Hold L1 for window shortcuts on the bottom screen."
+if command -v omarchy-notification-send >/dev/null 2>&1; then
+  omarchy-notification-send "AYN Thor" "$body" -g input-gaming >/dev/null 2>&1 || true
+elif command -v notify-send >/dev/null 2>&1; then
+  notify-send "AYN Thor" "$body" || true
+fi
+exit 0

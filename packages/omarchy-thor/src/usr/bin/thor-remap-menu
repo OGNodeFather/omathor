@@ -29,7 +29,7 @@ BUTTON_LABELS=(
 )
 button_id() {
   case $1 in
-    A) echo South;; B) echo East;; X) echo West;; Y) echo North;;
+    A) echo East;; B) echo South;; X) echo North;; Y) echo West;;
     R1) echo RightBumper;; R2) echo RightTrigger;; L2) echo LeftTrigger;;
     Start) echo Start;; Select) echo Select;;
     "D-pad Up") echo DPadUp;; "D-pad Down") echo DPadDown;;

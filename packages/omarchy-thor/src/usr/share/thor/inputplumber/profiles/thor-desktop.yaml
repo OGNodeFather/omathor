@@ -4,12 +4,12 @@
 # labelled Nintendo-style to match the Thor's printing: A = right (East),
 # B = bottom (South), X = top (North), Y = left (West).
 # L1 = KeyF19: holding L1 is the shortcut layer, Hyprland submap "thor-l1".
-# Y (West / KEY_F18 / XF86Launch9) with L1 toggles the OSK. Alone, omarchy-thor-sync
-# binds it (bindl) to show thor-osk only while the session is locked. Button mappings pass
-# press and release through (IP 0.83 event/value.rs:237), so L1 is a real held key.
-# fixes-22: L3 = KeyF15, R3 = KeyF16, Home (Guide) = KeyF17 (XF86Launch6/7/8), used only
-# by the L1 layer (L3/R3 = workspaces; Home = fullscreen as of panel v1). Unmapped inputs
-# (paddles) still pass through to the DS5 target.
+# Y (West / KEY_F18 / XF86Launch9) toggles the OSK, with or without L1, locked or not
+# (one Hyprland bindl). Button mappings pass press and release through
+# (IP 0.83 event/value.rs:237), so L1 is a real held key.
+# L3 = KeyF15, R3 = KeyF16, Home (Guide) = KeyF17 (XF86Launch6/7/8). Home alone toggles
+# the controller guide; L1+Home is fullscreen. Unmapped inputs (paddles) still pass
+# through to the DS5 target.
 # The AYN key is not mapped here: ayn_mcu.yaml emits it as KeyF24 in every profile,
 # and Hyprland binds F24 -> thor-pad-mode toggle.
 # No top-level target_devices on purpose: loading this
@@ -17,7 +17,7 @@
 version: 1
 kind: DeviceProfile
 name: Thor Desktop
-description: Right stick = pointer, R2/A = left click, L2/B = right click, R1 = middle (hold + right stick = scroll), hold L1 = shortcuts (Setup > AYN Thor > Controller > Button guide)
+description: Right stick = pointer, B/R2 = left click, A/L2 = right click, R1 = middle (hold + right stick = scroll), Y = OSK, Home = guide, hold L1 = shortcuts
 mapping:
   # --- Pointer (0.83: fixed 0.20 deadzone, linear speed; accel comes from libinput) ---
   - name: Pointer

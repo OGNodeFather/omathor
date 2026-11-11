@@ -239,10 +239,13 @@ input_defaults_selftest() {
       && ok "omarchy-thor-sync binds AYN key F24 -> thor-pad-mode toggle" \
       || bad "omarchy-thor-sync missing F24 / thor-pad-mode bind"
     grep -q 'o.bind("XF86Launch9"' "$SYNC" \
-      && grep -q 'omarchy-hyprland-session-locked && thor-osk show' "$SYNC" \
+      && grep -q 'thor-osk toggle' "$SYNC" \
       && grep -q 'locked = true' "$SYNC" \
-      && ok "omarchy-thor-sync binds XF86Launch9 -> OSK while locked" \
-      || bad "omarchy-thor-sync missing locked XF86Launch9 OSK bind"
+      && ok "omarchy-thor-sync binds XF86Launch9 -> OSK toggle (locked+unlocked)" \
+      || bad "omarchy-thor-sync missing XF86Launch9 OSK bind"
+    grep -q 'o.bind("XF86Launch8"' "$SYNC" && grep -q 'thor-guide toggle' "$SYNC" \
+      && ok "omarchy-thor-sync binds XF86Launch8 -> controller guide" \
+      || bad "omarchy-thor-sync missing XF86Launch8 guide bind"
   else
     bad "omarchy-thor-sync missing"
   fi
@@ -256,9 +259,9 @@ input_defaults_selftest() {
     grep -q 'Gamepad mode (InputPlumber remap)' "$MENU" \
       && ok "menu gamepad label says InputPlumber remap" \
       || bad "menu gamepad label is not InputPlumber remap"
-    grep -q 'Button guide (desktop + L1)' "$MENU" \
-      && ok "menu button guide mentions desktop + L1" \
-      || bad "menu button guide label stale"
+    grep -q 'Controller guide' "$MENU" \
+      && ok "menu has Controller guide" \
+      || bad "menu Controller guide label stale"
   else
     bad "menu.jsonc missing"
   fi
@@ -563,7 +566,14 @@ if have thor-panel; then
 fi
 grep -q 'thor-panel toggle' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null && ok "L1+Y = thor-panel toggle" || bad "L1+Y is not the panel toggle"
 grep -q 'Home".*fullscreen' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null && ok "L1+Home = fullscreen (XF86Launch8)" || bad "L1+Home is not fullscreen"
-grep -q 'bottom control panel' /usr/bin/thor-button-guide 2>/dev/null && ok "button guide lists L1+Y = bottom control panel" || bad "button guide missing panel bind"
+if have thor-guide; then
+  thor-guide --l1-show 2>/dev/null | grep -qi 'control panel' \
+    && ok "button guide lists L1+X = control panel" || bad "button guide missing panel bind"
+elif grep -q 'bottom control panel' /usr/share/omarchy-thor/hypr/thor-l1.lua 2>/dev/null; then
+  ok "L1 layer lists bottom control panel"
+else
+  bad "button guide missing panel bind"
+fi
 grep -q 'setup.thor.panel' /usr/share/omarchy-thor/menu.jsonc 2>/dev/null && ok "menu has Setup > AYN Thor > Bottom control panel" || bad "menu missing setup.thor.panel"
 [[ -f /usr/share/omarchy-thor/hypr/thor-panel.lua ]] && ok "thor-panel.lua fallback window rules shipped" || bad "thor-panel.lua missing"
 grep -q 'omarchy-launch-wifi' /usr/bin/thor-panel-ui 2>/dev/null && ok "panel Wi-Fi tile uses omarchy-launch-wifi" || bad "panel missing omarchy-launch-wifi"
