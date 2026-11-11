@@ -72,8 +72,8 @@ add("setup.thor.controller.help", "info", "How desktop vs gamepad works",
     action=f"{FT} 'thor-pad-mode help'")
 add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (right stick = mouse)", when=DM, checked="thor-pad-mode is desktop", action="thor-pad-mode desktop")
 add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (InputPlumber remap)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
-# fixes-20: desktop-mode button map incl. the L1 layer (closes on any button or tap)
-add("setup.thor.controller.guide", "info", "Button guide (desktop + L1)", when=W + " && omarchy-cmd-present thor-button-guide", action="thor-button-guide")
+# Overlay guide: Home, this row, the top-level Controller guide entry, panel Guide.
+add("setup.thor.controller.guide", "info", "Controller guide", when=W + " && omarchy-cmd-present thor-guide", action="thor-guide toggle")
 # fixes-24b: interactive button remapper (edits ~/.config/.../thor-desktop.yaml)
 add("setup.thor.controller.remap-buttons", "swap", "Remap buttons…", when=DM + " && omarchy-cmd-present thor-remap-menu",
     action="thor-remap-menu")
@@ -107,6 +107,10 @@ add("setup.thor.diagnostics.dp", "mon", "DP / Type-C diag",
     when=W + " && omarchy-cmd-present thor-dp-diag",
     action=f"{FT} thor-dp-diag")
 add("setup.thor.diagnostics.report", "doc", "Debug report (to /boot)", action=f"{FT} 'thor-ctl debug-report'")
+# Top-level (Select → Controller guide), not four levels under Setup.
+add("controller-guide", "pad", "Controller guide",
+    when=W + " && omarchy-cmd-present thor-guide",
+    action="thor-guide toggle")
 # Shortcut from Trigger > Hardware
 add("trigger.hardware.thor", "thor", "AYN Thor", target="setup.thor")
 

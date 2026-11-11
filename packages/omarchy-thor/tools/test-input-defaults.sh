@@ -23,7 +23,8 @@ bad() { echo "  [FAIL] $*"; fail=1; }
 
 echo "=== syntax / inventory ==="
 for f in "$PAD" "$GUIDE" "$SELF" "$SYNC" "$GUARD" "$SRC/usr/bin/thor-ctl" \
-         "$SRC/usr/bin/thor-remap-menu" "$SRC/usr/bin/thor-l1-legend"; do
+         "$SRC/usr/bin/thor-remap-menu" "$SRC/usr/bin/thor-l1-legend" \
+         "$SRC/usr/bin/thor-guide-hint"; do
   bash -n "$f" && ok "bash -n ${f#"$SRC/"}" || bad "bash -n ${f#"$SRC/"}"
 done
 [[ -f $DESK && -f $GAME ]] && ok "package profiles desktop+gamepad" || bad "package profiles"
@@ -66,10 +67,14 @@ grep -q 'keyboard: KeyF24' "$P/ayn_mcu.yaml" && ok "AYN key -> KeyF24" || bad "A
 grep -q 'o.bind("F24"' "$SYNC" && grep -q 'thor-pad-mode toggle' "$SYNC" \
   && ok "Hyprland F24 bind in omarchy-thor-sync" || bad "F24 bind"
 grep -q 'o.bind("XF86Launch9"' "$SYNC" \
-  && grep -q 'omarchy-hyprland-session-locked && thor-osk show' "$SYNC" \
+  && grep -q 'thor-osk toggle' "$SYNC" \
   && grep -q 'locked = true' "$SYNC" \
-  && ok "Hyprland XF86Launch9 lock-screen OSK bindl in omarchy-thor-sync" \
-  || bad "XF86Launch9 lock-screen OSK bind"
+  && ok "Hyprland XF86Launch9 OSK toggle bindl in omarchy-thor-sync" \
+  || bad "XF86Launch9 OSK bind"
+grep -q 'o.bind("XF86Launch8"' "$SYNC" \
+  && grep -q 'thor-guide toggle' "$SYNC" \
+  && ok "Hyprland XF86Launch8 controller guide bindl" \
+  || bad "XF86Launch8 guide bind"
 grep -q 'omarchy-system-lid-close' "$SYNC" \
   && ok "lid-close still omarchy-system-lid-close" \
   || bad "lid-close bind changed"
@@ -98,9 +103,9 @@ fi
   || bad "help-custom"
 "$GUIDE" --text | grep -q 'InputPlumber remap only' && ok "button guide: IP remap only" \
   || bad "button guide wording"
-"$GUIDE" --text | grep -q 'bottom control panel' && ok "button guide still lists panel" \
+"$GUIDE" --text | grep -qi 'control panel' && ok "button guide still lists panel" \
   || bad "button guide lost panel"
-"$GUIDE" --l1-show | grep -q 'fullscreen' && ok "L1 legend still lists Home fullscreen" \
+"$GUIDE" --l1-show | grep -qi 'fullscreen' && ok "L1 legend still lists Home fullscreen" \
   || bad "L1 legend"
 
 echo "=== no invented frontends ==="

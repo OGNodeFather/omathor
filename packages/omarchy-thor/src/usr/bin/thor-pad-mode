@@ -39,10 +39,11 @@ AYN Thor controller modes (InputPlumber remap only)
 
 Desktop — default every boot
   Right stick = mouse pointer
-  A / R2 = left click · B / L2 = right click · R1 = middle
+  B / R2 = left click · A / L2 = right click · R1 = middle
   D-pad / left stick = arrow keys
-  Start = Enter · Select = Omarchy menu · Y = Escape
-  Hold L1 = shortcuts (Setup > AYN Thor > Controller > Button guide)
+  Start = Enter · Select = Omarchy menu · X = Escape
+  Y = on-screen keyboard (also at the lock screen)
+  Home = controller guide · Hold L1 = window shortcuts (bottom screen)
 
 Gamepad — InputPlumber pass-through
   Buttons and sticks go to games as the DualSense-style pad

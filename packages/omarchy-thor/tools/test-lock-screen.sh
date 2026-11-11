@@ -77,6 +77,8 @@ fi
 echo "=== Hyprland Lua (syntax + lock OSK rule) ==="
 grep -q 'hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })' "$LUA" \
   && ok "thor.lua wvkbd above_lock = 2" || bad "thor.lua layer_rule"
+grep -q 'hl.layer_rule({ match = { namespace = "^thor-guide$" }, above_lock = 2 })' "$LUA" \
+  && ok "thor.lua thor-guide above_lock = 2" || bad "thor.lua missing thor-guide layer_rule"
 # Compile-only: hl.* is provided by Hyprland at runtime.
 if command -v luac >/dev/null 2>&1; then
   luac -p "$LUA" && ok "luac -p thor.lua" || bad "luac -p thor.lua"
@@ -105,10 +107,10 @@ echo "=== binds / commands (repo copies) ==="
 bash -n "$SYNC" && ok "bash -n omarchy-thor-sync" || bad "bash -n omarchy-thor-sync"
 bash -n "$OSK" && ok "bash -n thor-osk" || bad "bash -n thor-osk"
 grep -q 'o.bind("XF86Launch9"' "$SYNC" \
-  && grep -q 'omarchy-hyprland-session-locked && thor-osk show' "$SYNC" \
+  && grep -q 'thor-osk toggle' "$SYNC" \
   && grep -q '{ locked = true }' "$SYNC" \
-  && ok "locked XF86Launch9 -> omarchy-hyprland-session-locked && thor-osk show" \
-  || bad "lock-screen OSK bind"
+  && ok "XF86Launch9 -> thor-osk toggle bindl (locked and unlocked)" \
+  || bad "OSK bind"
 grep -q 'o.bind("switch:on:gpio-keys-lid", nil, "omarchy-system-lid-close"' "$SYNC" \
   && ok "lid-close bind unchanged" || bad "lid-close bind changed"
 grep -q 'show|start|on)' "$OSK" && ok "thor-osk implements show" || bad "thor-osk has no show"

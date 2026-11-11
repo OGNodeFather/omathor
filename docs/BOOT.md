@@ -480,23 +480,24 @@ button, let go of L1; without L1 every button does what the table above says.
 | B / R2            | left click                     | D-pad down   | send window to the bottom screen (DSI-1)|
 | A / L2            | right click                    | D-pad left   | previous window on this screen          |
 | R1                | middle click (+ R.stick scroll)| D-pad right  | next window on this screen              |
-| D-pad / L.stick   | arrow keys                     | B            | app launcher (Omarchy Apps)             |
-| Start (play icon) | Enter                          | A            | close window                            |
+| D-pad / L.stick   | arrow keys                     | B / R2       | app launcher (Omarchy Apps)             |
+| Start (play icon) | Enter                          | A / L2       | toggle floating (was close)             |
 | X (top)           | Esc                            | Y (left)     | on-screen keyboard (thor-osk toggle)    |
 | Select            | Omarchy menu (Super+Space)     | X (top)      | bottom control panel (thor-panel toggle)|
-| L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
-| Y (left)          | OSK at lock screen (experimental, untested) | Select       | toggle floating                         |
+| L1                | (hold) shortcut layer          | Start        | power / system menu (was Omarchy menu)  |
+| Y (left)          | on-screen keyboard (also locked) | Select     | close window (was toggle floating)      |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
-| Back              | F1                             | Back         | screenshot (as Print)                   |
+| Back              | F1 (Phase 2: Back)             | Back         | screenshot (as Print)                   |
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
-| Home              | nothing on its own             | R3           | next workspace on this screen           |
-|                   |                                | Home         | fullscreen (was: window to next workspace) |
+| Home              | controller guide toggle        | R3           | next workspace on this screen           |
+|                   |                                | Home         | fullscreen                              |
 | Vol Up / Vol Down | volume (Omarchy)               | Vol Up/Down  | brightness up/down (focused screen)     |
 
 * Face-button letters are Nintendo-style (A right, B bottom, X top, Y left), matching
   the Thor's printing. Because B/R2 both send left click, A/L2 right click and the left
   stick arrow keys, L1 + R2 = L1 + B, L1 + L2 = L1 + A and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
-  that needs a button that is not already a click.
+  that needs a button that is not already a click. Per-screen UI sizes and where
+  each overlay opens: `docs/CONTROLS.md`.
 * L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
   already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
 * L1 + L3 / R3 = workspaces (fixes-22). Omarchy gives each screen its own workspaces 1-10
@@ -505,26 +506,27 @@ button, let go of L1; without L1 every button does what the table above says.
   wrapping; with a single workspace they do nothing. L1 + Home is fullscreen (panel v1; it used
   to move the focused window to the next workspace slot). Super+Shift+N is unchanged.
   `thor-desktop.yaml` maps L3 -> KeyF15, R3 -> KeyF16, Home (BTN_MODE, Guide) -> KeyF17
-  (keysyms XF86Launch6/7/8, symbols/inet:199-201; no Omarchy bind uses them); without L1
-  nothing reacts to them. Gamepad mode is unchanged (it never sends F19, so L1+Y is
-  desktop-mode only; the Setup > AYN Thor panel toggle works in both modes).
-* On-screen keyboard (L1 + X, Super+Shift+K, the bar icon; fixes-23): `thor-osk` opens wvkbd on the
+  (keysyms XF86Launch6/7/8, symbols/inet:199-201). Home without L1 toggles the
+  controller guide; L1+Home stays fullscreen. Gamepad mode is unchanged (it never
+  sends F19, so L1+Y is desktop-mode only; the Setup > AYN Thor panel toggle works
+  in both modes).
+* On-screen keyboard (Y, L1+Y, Super+Shift+K, the bar icon; fixes-23): `thor-osk` opens wvkbd on the
   bottom screen, 192 px high in every case, 44% of the 432 px panel (4 rows of 48 px; was 380 px,
   nearly the whole bottom screen, when typing on the top screen, 216 on the bottom;
   `THOR_OSK_HEIGHT` overrides, clamped to 120-216). Typing into a top-screen window it floats over the bottom
   screen (`--non-exclusive`); typing on the bottom screen it reserves its space so the window shrinks
   above it. Colours come from the current Omarchy theme
   (`~/.local/state/omarchy/current/theme/colors.toml`), read each time it opens.
-* **Lock-screen OSK (experimental, untested on Thor):** desktop-mode **Y** (left face
-  button, printed Y, InputPlumber West, `XF86Launch9` / KEY_F18) is a Hyprland bindl
-  (`{ locked = true }`) that runs `omarchy-hyprland-session-locked && thor-osk show`.
-  Unlocked, Y without L1 stays a no-op (L1+Y still toggles the OSK). Face-button
+* **Y = OSK, locked and unlocked (experimental, untested on Thor):** desktop-mode **Y**
+  (left face, printed Y, InputPlumber West, `XF86Launch9` / KEY_F18) is one Hyprland
+  bindl (`thor-osk toggle`, `{ locked = true }`). The same bind fires at the lock
+  screen and on the desktop; L1+Y still toggles the OSK. Face-button
   letters are Nintendo-style: A right, B bottom, X top, Y left. `thor.lua` adds `hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })`
   so wvkbd should render above the session lock and accept touch
   ([Hyprland layer rules](https://wiki.hypr.land/configuring/core/rules/layer-rules/)).
   Mixed reports: [Hyprland #6195](https://github.com/hyprwm/Hyprland/issues/6195) (wvkbd +
   abovelock works) vs later reports that the layer still drew under the lock after the
-  `abovelock` → `above_lock` rename. No extra tap-to-summon target: X is the summon.
+  `abovelock` → `above_lock` rename.
   Works only in controller desktop mode (gamepad mode does not send F18). Existing
   users with an unmodified `thor.lua` pick up the layer rule on `omarchy-thor-sync`;
   if you edited `thor.lua`, add the `hl.layer_rule` line by hand.
@@ -541,8 +543,11 @@ button, let go of L1; without L1 every button does what the table above says.
   the focused monitor. `transform = 0` overwrites the KWin udev 90° matrix (Hyprland does
   not also apply the output transform). Stick mouse still works. Edge workspace swipe
   gestures stay off.
-* Hold L1 ~1 s opens a floating **Thor L1 shortcuts** terminal on the bottom screen
-  (opaque; dismiss on L1 release) — not a notification (fixes-24b).
+* Hold L1 ~1 s opens the **L1 tile overlay** on the bottom screen (layer-shell,
+  keyboard mode none, does not focus DSI-1). Home toggles the full guide on the top
+  screen plus the same L1 page on the bottom. Tap anywhere to dismiss. See
+  `docs/CONTROLS.md` for sizes (top 1920×1080 @ 6", bottom 1240×1080 @ ~3.92",
+  scale 2.5) and external-display placement.
 * Remap buttons (fixes-24b): Setup > AYN Thor > Controller > **Remap buttons…** runs
   `thor-remap-menu` (omarchy-menu-select wizard). It edits
   `~/.config/omarchy-thor/inputplumber/thor-desktop.yaml` and reloads with `thor-pad-mode`.
@@ -558,9 +563,11 @@ button, let go of L1; without L1 every button does what the table above says.
   shortcut that just fired (transparent, KeybindManager.cpp:867-868; Omarchy's o.bind_hold pattern);
   a 1 s watchdog leaves the layer once F19 is no longer held; `thor-pad-mode` resets the submap on
   every mode switch. If anything still looks odd: press and release L1 once.
-* Legend: Setup > AYN Thor > Controller > Button guide opens this map in a small floating terminal
-  that closes on any button, key, click or tap (`thor-button-guide`). Holding L1 ~1 s without another
-  button also shows the L1 list as a notification, hidden again on release.
+* Legend: **Home**, Select → **Controller guide**, Setup > AYN Thor > Controller >
+  Controller guide, or the bottom-panel **Guide** button opens `thor-guide` (themed
+  overlay, same table as `thor-guide --text`). First three logins toast
+  "Press Home for the controller guide". `thor-button-guide` remains as a text/SSH
+  wrapper.
 * Check on the device: `sudo thor-selftest` (fixes-20 lines); `hyprctl submap` while holding L1
   should print `thor-l1`.
 
@@ -579,7 +586,7 @@ mode is an InputPlumber profile switch only):
 | Boot default = desktop | `…/usr/lib/thor/inputplumber-guard` |
 | AYN key bind | `omarchy-thor-sync` → `o.bind("F24", …, "thor-pad-mode toggle")` |
 | L1 layer (desktop only) | `…/hypr/thor-l1.lua` |
-| Button guide | `…/usr/bin/thor-button-guide` |
+| Button guide | `…/usr/bin/thor-guide` (overlay) / `thor-button-guide` (text wrapper) |
 | Remap wizard | `…/usr/bin/thor-remap-menu` |
 | Raw-pad udev | `…/usr/lib/udev/rules.d/61-thor-gamepad-joystick.rules` |
 | Stick range (unchanged) | `kernel/dts-patches/0001-…-set-gamepad-axis-range.patch` |
@@ -626,7 +633,7 @@ transform, then divide; unrotated 432×496 overflows the shortcut row onto DSI-2
 
 Layout (OSK hidden), top → bottom:
 
-1. Shortcut row (always visible): Close · Maximize · workspace prev · workspace next.
+1. Shortcut row (always visible): Close · Maximize · workspace prev · workspace next · **Guide**.
    Same Hyprland 0.56 Lua dispatchers as the L1 layer (`hl.dsp.window.close()`,
    `hl.dsp.window.fullscreen({ mode = "maximized" })`, `hl.dsp.focus({ workspace = "m-1" / "m+1" })`).
    No send-window-to-other-screen button.

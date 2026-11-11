@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""AYN Thor controller guide overlay (omarchy-thor).
+
+A gtk4-layer-shell overlay that never takes keyboard focus. Two layouts, each
+sized for the physical panel it lives on (not a scaled copy of the other):
+
+  thor-guide toggle|show|hide     full guide on DSI-2 + L1 tiles on DSI-1
+  thor-guide show-l1|hide-l1      L1 tiles only (hold-L1, no focus change)
+  thor-guide --text|--l1-show     plain-text fallback (SSH / tests)
+  thor-guide --screenshot DIR     1920×1080 and 1240×1080 PNGs at scale 2.5
+  thor-guide --check-overflow     exit 1 if any ink leaves its canvas
+
+Home (XF86Launch8) binds to `thor-guide toggle`. L1 hold ~1 s calls
+`thor-l1-legend show` → `thor-guide show-l1`. Tap anywhere to dismiss.
+"""
+from __future__ import annotations
+
+import os
+import signal
+import sys
+from pathlib import Path
+
+LIB_CANDIDATES = (
+    Path("/usr/lib/omarchy-thor"),
+    Path(__file__).resolve().parent.parent / "lib/omarchy-thor",
+)
+for _lib in LIB_CANDIDATES:
+    if (_lib / "guide_draw.py").is_file():
+        sys.path.insert(0, str(_lib))
+        break
+
+from controls_table import BOTTOM, TOP, l1_text, text_guide  # noqa: E402
+from guide_draw import load_theme, overflow_report, paint, render_png  # noqa: E402
+from screens import logical_for, pick_guide_outputs  # noqa: E402
+
+APP_ID = "org.omarchy.thor-guide"
+NS = "thor-guide"
+
+
+def _runtime() -> Path:
+    d = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"thor-guide-{os.getuid()}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _pidfile() -> Path:
+    return _runtime() / "pid"
+
+
+def _modefile() -> Path:
+    return _runtime() / "mode"
+
+
+def _write_mode(mode: str) -> None:
+    _modefile().write_text(mode + "\n", encoding="utf-8")
+
+
+def _read_mode() -> str:
+    try:
+        return _modefile().read_text(encoding="utf-8").strip() or "hidden"
+    except OSError:
+        return "hidden"
+
+
+def _running_pid() -> int | None:
+    try:
+        pid = int(_pidfile().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return None
+    return pid
+
+
+def _send(pid: int, sig: int) -> None:
+    try:
+        os.kill(pid, sig)
+    except OSError:
+        pass
+
+
+def _spawn_self(args: list[str]) -> None:
+    os.execv(sys.executable, [sys.executable, __file__, *args])
+
+
+# SIGUSR1 = hide-l1 (or hide if mode=l1)
+# SIGUSR2 = show-l1
+# SIGTERM / SIGINT = hide all
+# The running instance also maps SIGRTMIN+0 as hide-all if available.
+
+
+def cmd_text() -> int:
+    cols = 80
+    try:
+        cols = os.get_terminal_size().columns
+    except OSError:
+        pass
+    sys.stdout.write(text_guide(cols))
+    return 0
+
+
+def cmd_l1_show() -> int:
+    sys.stdout.write(l1_text())
+    return 0
+
+
+def cmd_screenshot(dest: str) -> int:
+    d = Path(dest)
+    d.mkdir(parents=True, exist_ok=True)
+    theme = load_theme()
+    top = render_png("full", d / "legend-top.png", theme)
+    bot = render_png("l1", d / "legend-bottom.png", theme)
+    print(f"top {top['png_w']}x{top['png_h']} -> {top['path']}")
+    print(f"bottom {bot['png_w']}x{bot['png_h']} -> {bot['path']}")
+    bad = overflow_report("full", theme) + overflow_report("l1", theme)
+    if bad:
+        print("overflow:", file=sys.stderr)
+        for b in bad:
+            print(f"  {b}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_check_overflow() -> int:
+    theme = load_theme()
+    bad = overflow_report("full", theme) + overflow_report("l1", theme)
+    if bad:
+        for b in bad:
+            print(f"OVERFLOW {b}")
+        return 1
+    tw, th = TOP["px"]
+    bw, bh = BOTTOM["px"]
+    print(f"ok top {tw}x{th} @ scale {TOP['logical'][0]}x{TOP['logical'][1]} logical")
+    print(f"ok bottom {bw}x{bh} @ scale {BOTTOM['logical'][0]}x{BOTTOM['logical'][1]} logical")
+    return 0
+
+
+def _find_gdk_monitor(connector: str, logical: tuple[int, int]):
+    from gi.repository import Gdk
+
+    display = Gdk.Display.get_default()
+    if display is None:
+        return None
+    mons = display.get_monitors()
+    named = []
+    sized = []
+    for i in range(mons.get_n_items()):
+        m = mons.get_item(i)
+        conn = (m.get_connector() if hasattr(m, "get_connector") else "") or ""
+        desc = ((m.get_description() or "") if hasattr(m, "get_description") else "") or ""
+        if conn == connector or desc.strip() == connector:
+            named.append(m)
+            continue
+        try:
+            g = m.get_geometry()
+        except Exception:
+            continue
+        if {int(g.width), int(g.height)} == {logical[0], logical[1]}:
+            sized.append(m)
+    if named:
+        return named[0]
+    if sized:
+        return sized[0]
+    return None
+
+
+def run_overlay(want: str) -> int:
+    """want is 'both' or 'l1'. GTK overlay; keyboard mode none."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    layer = None
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as layer
+    except (ValueError, ImportError):
+        layer = None
+
+    theme = load_theme()
+    state = {"mode": want}  # both | l1 | hidden
+
+    app = Gtk.Application(application_id=APP_ID)
+    windows: dict[str, Gtk.Window] = {}
+
+    def dismiss(*_a) -> None:
+        state["mode"] = "hidden"
+        _write_mode("hidden")
+        for w in list(windows.values()):
+            w.close()
+        app.quit()
+
+    def build_window(kind: str, output: str) -> Gtk.Window:
+        logical = logical_for(output)
+        if kind == "full":
+            logical = (max(logical[0], 1), max(logical[1], 1))
+            # Keep the top layout at the top-panel design size; if this output
+            # is a different size (external / missing DSI-2), the draw scales.
+        win = Gtk.ApplicationWindow(application=app, title="Thor controller guide")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(*logical)
+        win.set_size_request(*logical)
+
+        area = Gtk.DrawingArea()
+        area.set_hexpand(True)
+        area.set_vexpand(True)
+        area.set_content_width(logical[0])
+        area.set_content_height(logical[1])
+        area.set_draw_func(
+            lambda _a, cr, w, h, k=kind: _draw_scaled(cr, w, h, k)
+        )
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_: dismiss())
+        area.add_controller(click)
+        win.set_child(area)
+
+        if layer is not None:
+            layer.init_for_window(win)
+            layer.set_namespace(win, NS)
+            layer.set_layer(win, layer.Layer.OVERLAY)
+            layer.set_anchor(win, layer.Edge.LEFT, True)
+            layer.set_anchor(win, layer.Edge.RIGHT, True)
+            layer.set_anchor(win, layer.Edge.TOP, True)
+            layer.set_anchor(win, layer.Edge.BOTTOM, True)
+            layer.set_exclusive_zone(win, -1)
+            layer.set_keyboard_mode(win, layer.KeyboardMode.NONE)
+            mon = _find_gdk_monitor(output, logical)
+            if mon is not None:
+                layer.set_monitor(win, mon)
+        else:
+            mon = _find_gdk_monitor(output, logical)
+            if mon is not None:
+                win.fullscreen_on_monitor(mon)
+        win.connect("close-request", lambda *_: dismiss() or True)
+        return win
+
+    def _draw_scaled(cr, w, h, kind):
+        if w <= 0 or h <= 0:
+            return
+        dw, dh = BOTTOM["logical"] if kind == "l1" else TOP["logical"]
+        # Native panels: scale is 1. Missing a panel / clamshell: fit the
+        # per-screen layout into the remaining output so nothing clips.
+        cr.save()
+        cr.scale(w / dw, h / dh)
+        paint(cr, kind, theme)
+        cr.restore()
+
+    def show_both() -> None:
+        top, bot = pick_guide_outputs()
+        if "full" not in windows:
+            windows["full"] = build_window("full", top)
+        if "l1" not in windows:
+            windows["l1"] = build_window("l1", bot)
+        windows["full"].present()
+        windows["l1"].present()
+        state["mode"] = "both"
+        _write_mode("both")
+
+    def show_l1_only() -> None:
+        _top, bot = pick_guide_outputs()
+        if "l1" not in windows:
+            windows["l1"] = build_window("l1", bot)
+        windows["l1"].present()
+        if "full" in windows:
+            windows["full"].hide()
+        state["mode"] = "l1"
+        _write_mode("l1")
+
+    def hide_l1_only() -> None:
+        # Home-opened both: L1 release must not steal the guide.
+        if state["mode"] == "both":
+            return
+        dismiss()
+
+    def on_activate(_app) -> None:
+        _pidfile().write_text(str(os.getpid()), encoding="utf-8")
+        if want == "l1":
+            show_l1_only()
+        else:
+            show_both()
+
+    def on_usr1(_signum, _frame) -> None:
+        GLib.idle_add(hide_l1_only)
+
+    def on_usr2(_signum, _frame) -> None:
+        GLib.idle_add(show_l1_only)
+
+    def on_term(_signum, _frame) -> None:
+        GLib.idle_add(dismiss)
+
+    signal.signal(signal.SIGUSR1, on_usr1)
+    signal.signal(signal.SIGUSR2, on_usr2)
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+
+    app.connect("activate", on_activate)
+    try:
+        return app.run([])
+    finally:
+        try:
+            _pidfile().unlink(missing_ok=True)
+        except OSError:
+            pass
+        _write_mode("hidden")
+
+
+def dispatch(argv: list[str]) -> int:
+    args = argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        sys.stderr.write(
+            "usage: thor-guide toggle|show|hide|show-l1|hide-l1|"
+            "--text|--l1-show|--screenshot DIR|--check-overflow\n"
+        )
+        return 0 if args and args[0] in ("-h", "--help") else 2
+    cmd = args[0]
+    if cmd == "--text":
+        return cmd_text()
+    if cmd == "--l1-show":
+        return cmd_l1_show()
+    if cmd == "--screenshot":
+        dest = args[1] if len(args) > 1 else str(_runtime() / "shots")
+        return cmd_screenshot(dest)
+    if cmd == "--check-overflow":
+        return cmd_check_overflow()
+    if cmd == "--daemon-both":
+        return run_overlay("both")
+    if cmd == "--daemon-l1":
+        return run_overlay("l1")
+
+    pid = _running_pid()
+    mode = _read_mode()
+    if cmd in ("toggle", "show"):
+        if pid and mode in ("both", "l1"):
+            if cmd == "toggle":
+                _send(pid, signal.SIGTERM)
+                return 0
+            return 0
+        _spawn_self(["--daemon-both"])
+    if cmd == "hide":
+        if pid:
+            _send(pid, signal.SIGTERM)
+        return 0
+    if cmd == "show-l1":
+        if pid and mode == "both":
+            return 0  # already showing L1 as part of the full guide
+        if pid and mode == "l1":
+            return 0
+        if pid:
+            _send(pid, signal.SIGUSR2)
+            return 0
+        _spawn_self(["--daemon-l1"])
+    if cmd == "hide-l1":
+        if pid:
+            _send(pid, signal.SIGUSR1)
+        return 0
+    sys.stderr.write(f"thor-guide: unknown command {cmd}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(dispatch(sys.argv))

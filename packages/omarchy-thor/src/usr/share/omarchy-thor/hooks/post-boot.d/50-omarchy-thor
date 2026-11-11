@@ -5,3 +5,6 @@
 if [[ -x /usr/bin/omarchy-thor-sync ]]; then
   /usr/bin/omarchy-thor-sync --quiet
 fi
+if [[ -x /usr/bin/thor-guide-hint ]]; then
+  /usr/bin/thor-guide-hint || true
+fi

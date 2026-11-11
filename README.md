@@ -72,10 +72,13 @@ userspace knobs, both **untested on hardware**:
   in `/etc/systemd/logind.conf.d/31-thor-power.conf`). Short press still opens Omarchy's
   system menu (`HandlePowerKey=ignore`). Lid-close still locks; idle lock, autologin,
   and the placeholder-password guard are unchanged.
-* **Y** (left face button, printed Y, InputPlumber West, `XF86Launch9`) shows `thor-osk`
-  **only while locked**. Face-button letters are Nintendo-style (A right, B bottom, X
-  top, Y left). wvkbd is told to draw above the lock (`above_lock = 2`); some Hyprland
-  reports still have it under the lock. Details: `docs/BOOT.md`.
+* **Y** (left face button, printed Y, InputPlumber West, `XF86Launch9`) toggles
+  `thor-osk` **locked and unlocked** (one bindl). Face-button letters are
+  Nintendo-style (A right, B bottom, X top, Y left). wvkbd is told to draw above
+  the lock (`above_lock = 2`); some Hyprland reports still have it under the lock.
+  **Home** toggles the controller guide (full page on the 6" top screen, L1 tiles
+  on the 3.92" bottom screen). Sizes, tap targets, and which screen each UI uses:
+  `docs/CONTROLS.md`. Details: `docs/BOOT.md`.
 
 Wi-Fi uses NetworkManager (`autoconnect-retries-default=0` so a late ath12k
 `wlp1s0` still reconnects; leftover `iwd` is masked). Untested on Thor.
@@ -110,6 +113,7 @@ overlay/             files copied into the rootfs (thor-fan, thor-rgb, thor-osk,
 kernel/              README (config changes; no own patches) + full resolved .config
 packages/            omarchy-thor/ PKGBUILD + src (our package) and README (AUR pins)
 docs/
+  CONTROLS.md        per-screen UI sizes, tap targets, where each overlay opens
   BOOT.md            how image c boots (stock UEFI mode, U-Boot, UKI), safety, open risks
   BUILD-NOTES.md     detailed notes for images a/b (layout, first boot, what is in it)
   FLASHING.md        flash with Etcher on macOS + boot steps

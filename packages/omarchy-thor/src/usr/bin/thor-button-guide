@@ -1,111 +1,20 @@
 #!/bin/bash
-# thor-button-guide — the AYN Thor controller's desktop-mode button map (fixes-20/24b).
-#   thor-button-guide            open full guide in a small floating terminal
-#   thor-button-guide --show     print full guide here; wait for any key/click/tap
-#   thor-button-guide --text     print full guide and exit
-#   thor-button-guide --l1       open L1-layer legend in a floating terminal (used by
-#                                thor-l1.lua when L1 is held ~1 s; dismiss on L1 release)
-#   thor-button-guide --l1-show  print the L1-layer legend (short lines, one column)
-# The window is an org.omarchy.terminal, which Omarchy floats (default/hypr/apps/system.lua)
-# and omarchy-thor's thor.lua caps to one screen. Opaque terminal background (not a
-# notification) so it stays readable on the wallpaper at scale 2.5.
-# Keep in sync with /usr/share/omarchy-thor/hypr/thor-l1.lua and docs/BOOT.md.
+# thor-button-guide — compatibility wrapper around thor-guide.
+# The overlay (gtk4-layer-shell, no keyboard focus) is the real UI; this
+# keeps the old flags for SSH, tests, and anything still calling the name.
+# Text comes from /usr/lib/omarchy-thor/controls_table.py (same table as the overlay).
 set -u
-
-guide() {
-  local w=${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}
-  local -a normal=(
-    "DESKTOP (default; AYN key = gamepad)"
-    "Right stick  pointer"
-    "B / R2       left click"
-    "A / L2       right click"
-    "R1           middle click"
-    "R1 + R.stick scroll"
-    "D-pad/L.stick arrow keys"
-    "Start (play) Enter"
-    "X            Escape"
-    "Select       Omarchy menu"
-    "AYN key      desktop <-> gamepad"
-    "Y (left)     OSK if locked (untested)"
-    "Back         F1"
-  )
-  local -a layer=(
-    "HOLD L1 +"
-    "D-pad up/dn  window to top/bottom"
-    "D-pad l / r  prev / next window"
-    "B            app launcher"
-    "A            close window"
-    "Y            on-screen keyboard"
-    "X            bottom control panel"
-    "Start        Omarchy menu"
-    "Select       toggle floating"
-    "R1           terminal"
-    "Back         screenshot"
-    "L3 / R3      prev / next workspace"
-    "Home         fullscreen"
-    "Vol Up/Down  brightness up/down"
-  )
-  local i n=${#normal[@]}
-  (( ${#layer[@]} > n )) && n=${#layer[@]}
-  if (( w >= 76 )); then
-    for ((i = 0; i < n; i++)); do printf ' %-34s %s\n' "${normal[i]-}" "${layer[i]-}"; done
-  else
-    printf ' %s\n' "${normal[@]}" "" "${layer[@]}"
-  fi
-  echo
-  echo " Hold L1 ~1 s for L1 list (floating).  Any button closes this guide."
-  echo " Gamepad mode = InputPlumber remap only (not Steam Deck / ES)."
-}
-
-# Short one-column L1 legend: fits bottom panel (~496 logical px wide @ scale 2.5).
-l1_guide() {
-  printf '%s\n' \
-    "Thor L1 shortcuts" \
-    "-----------------" \
-    "D-pad up     window -> top" \
-    "D-pad down   window -> bottom" \
-    "D-pad left   previous window" \
-    "D-pad right  next window" \
-    "B            app launcher" \
-    "A            close window" \
-    "Y            on-screen keyboard" \
-    "X            bottom control panel" \
-    "Start        Omarchy menu" \
-    "Select       toggle floating" \
-    "R1           terminal" \
-    "Back         screenshot" \
-    "L3 / R3      prev / next workspace" \
-    "Home         fullscreen" \
-    "Vol Up/Down  brightness +/-" \
-    "" \
-    "Release L1 to close."
-}
-
+HERE=$(cd "$(dirname "$0")" && pwd)
+GUIDE=$HERE/thor-guide
+[[ -x $GUIDE ]] || GUIDE=thor-guide
 case ${1:-} in
-  --text) guide; exit 0 ;;
-  --l1-show) l1_guide; exit 0 ;;
-  --show)
-    printf '\e[?1049h\e[H\e[2J\e[?25l'
-    trap 'printf "\e[?1000l\e[?25h\e[?1049l"' EXIT
-    guide
-    printf '\e[?1000h'
-    IFS= read -rsn1 _ </dev/tty
+  --text) exec "$GUIDE" --text ;;
+  --l1-show) exec "$GUIDE" --l1-show ;;
+  --show|"") exec "$GUIDE" toggle ;;
+  --l1) exec "$GUIDE" show-l1 ;;
+  --screenshot|--check-overflow) exec "$GUIDE" "$@" ;;
+  -h|--help)
+    echo "usage: thor-button-guide [--show|--text|--l1|--l1-show]" >&2
     exit 0 ;;
-  --l1)
-    # Floating legend for the L1 hold timer. Title must match thor-l1.lua LEGEND_TITLE
-    # so release can hyprctl closewindow. Prefer bottom screen (DSI-1).
-    exec setsid uwsm-app -- xdg-terminal-exec --app-id=org.omarchy.terminal \
-      --title="Thor L1 shortcuts" -e bash -c '
-        printf "\e[?25l\e[H\e[2J"
-        # Opaque high-contrast: force dark bg / light fg if the terminal honors OSC
-        printf "\e]11;#1a1b26\e\\\\\e]10;#c0caf5\e\\\\"
-        thor-button-guide --l1-show
-        # Stay open until killed (L1 release) or any key/click
-        printf "\e[?1000h"
-        IFS= read -rsn1 _ </dev/tty || true
-      ' ;;
-  "")
-    exec setsid uwsm-app -- xdg-terminal-exec --app-id=org.omarchy.terminal \
-      --title="Thor button guide" -e thor-button-guide --show ;;
   *) echo "usage: thor-button-guide [--show|--text|--l1|--l1-show]" >&2; exit 2 ;;
 esac
