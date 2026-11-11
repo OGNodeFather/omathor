@@ -113,9 +113,9 @@ grep -q 'o.bind("switch:on:gpio-keys-lid", nil, "omarchy-system-lid-close"' "$SY
   && ok "lid-close bind unchanged" || bad "lid-close bind changed"
 grep -q 'show|start|on)' "$OSK" && ok "thor-osk implements show" || bad "thor-osk has no show"
 grep -q 'namespace? == "wvkbd"' "$OSK" && ok "thor-osk waits for namespace wvkbd" || bad "thor-osk namespace"
-# Desktop-mode X is KEY_F18 / XF86Launch9
+# Desktop-mode Y (left / West) is KEY_F18 / XF86Launch9
 grep -q 'keyboard: KeyF18' "$SRC/usr/share/thor/inputplumber/profiles/thor-desktop.yaml" \
-  && ok "thor-desktop.yaml X -> KeyF18" || bad "desktop X mapping"
+  && ok "thor-desktop.yaml Y (West) -> KeyF18" || bad "desktop Y mapping"
 
 echo "=== do-not-touch (idle / autologin / placeholder-guard) ==="
 if grep -nE 'idle\.lock|lock-on-lid|require-login' "$SYNC" "$GUARD" 2>/dev/null | grep -q .; then

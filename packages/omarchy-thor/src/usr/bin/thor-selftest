@@ -177,7 +177,7 @@ input_defaults_selftest() {
     grep -q 'name: RightStick' "$DESK" && ok "desktop profile maps right stick as pointer" \
       || bad "desktop profile missing RightStick pointer"
     grep -q 'button: South' "$DESK" && grep -q 'button: Left' "$DESK" \
-      && ok "desktop profile maps A/South to left click" \
+      && ok "desktop profile maps B/South (bottom) to left click" \
       || bad "desktop profile missing A = left click"
     if grep -v '^[[:space:]]*#' "$DESK" | grep -q 'KeyF24'; then
       bad "desktop profile remaps AYN key (must stay F24 in ayn_mcu.yaml)"

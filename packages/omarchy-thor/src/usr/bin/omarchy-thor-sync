@@ -340,11 +340,12 @@ o.bind("switch:off:gpio-keys-lid", nil, "omarchy-hyprland-monitor-clamshell", { 
 -- matches any other no-keysym key with the same modifiers.
 -- submap_universal: also works while L1 holds the shortcut layer (KeybindManager.cpp:652).
 o.bind("F24", "Controller: desktop/gamepad mode", "thor-pad-mode toggle", { locked = true, submap_universal = true })
--- X (KEY_F18 -> XF86Launch9 in thor-desktop.yaml) is unbound outside the L1 layer.
+-- Y (left face / West / KEY_F18 -> XF86Launch9) is unbound outside the L1 layer.
 -- { locked = true } is Hyprland bindl: the bind fires while an input inhibitor
 -- (the session lock) is active. omarchy-hyprland-session-locked (Omarchy 4.5) is
--- the only-when-locked gate, so unlocked X stays a no-op and L1+X still toggles
--- the OSK. Experimental / untested on Thor.
+-- the only-when-locked gate, so unlocked Y stays a no-op and L1+Y still toggles
+-- the OSK. Experimental / untested on Thor. Nintendo labels: A right, B bottom,
+-- X top, Y left.
 o.bind("XF86Launch9", "OSK at lock screen", "omarchy-hyprland-session-locked && thor-osk show", { locked = true })
 -- Desktop mode: hold L1 (F19 via thor-desktop.yaml) = shortcut layer, submap "thor-l1".
 -- Shipped by the package, so updates apply without a re-sync; skipped if it is missing.

@@ -72,9 +72,10 @@ userspace knobs, both **untested on hardware**:
   in `/etc/systemd/logind.conf.d/31-thor-power.conf`). Short press still opens Omarchy's
   system menu (`HandlePowerKey=ignore`). Lid-close still locks; idle lock, autologin,
   and the placeholder-password guard are unchanged.
-* **X** (desktop mode, `XF86Launch9`) shows `thor-osk` **only while locked**. wvkbd is
-  told to draw above the lock (`above_lock = 2`); some Hyprland reports still have it
-  under the lock. Details: `docs/BOOT.md` (Sleep/lid/power and Controller).
+* **Y** (left face button, printed Y, InputPlumber West, `XF86Launch9`) shows `thor-osk`
+  **only while locked**. Face-button letters are Nintendo-style (A right, B bottom, X
+  top, Y left). wvkbd is told to draw above the lock (`above_lock = 2`); some Hyprland
+  reports still have it under the lock. Details: `docs/BOOT.md`.
 
 ## Layout
 

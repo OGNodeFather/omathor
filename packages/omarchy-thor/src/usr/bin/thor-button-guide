@@ -17,26 +17,26 @@ guide() {
   local -a normal=(
     "DESKTOP (default; AYN key = gamepad)"
     "Right stick  pointer"
-    "A / R2       left click"
-    "B / L2       right click"
+    "B / R2       left click"
+    "A / L2       right click"
     "R1           middle click"
     "R1 + R.stick scroll"
     "D-pad/L.stick arrow keys"
     "Start (play) Enter"
-    "Y            Escape"
+    "X            Escape"
     "Select       Omarchy menu"
     "AYN key      desktop <-> gamepad"
-    "X            OSK if locked (untested)"
+    "Y (left)     OSK if locked (untested)"
     "Back         F1"
   )
   local -a layer=(
     "HOLD L1 +"
     "D-pad up/dn  window to top/bottom"
     "D-pad l / r  prev / next window"
-    "A            app launcher"
-    "B            close window"
-    "X            on-screen keyboard"
-    "Y            bottom control panel"
+    "B            app launcher"
+    "A            close window"
+    "Y            on-screen keyboard"
+    "X            bottom control panel"
     "Start        Omarchy menu"
     "Select       toggle floating"
     "R1           terminal"
@@ -66,10 +66,10 @@ l1_guide() {
     "D-pad down   window -> bottom" \
     "D-pad left   previous window" \
     "D-pad right  next window" \
-    "A            app launcher" \
-    "B            close window" \
-    "X            on-screen keyboard" \
-    "Y            bottom control panel" \
+    "B            app launcher" \
+    "A            close window" \
+    "Y            on-screen keyboard" \
+    "X            bottom control panel" \
     "Start        Omarchy menu" \
     "Select       toggle floating" \
     "R1           terminal" \

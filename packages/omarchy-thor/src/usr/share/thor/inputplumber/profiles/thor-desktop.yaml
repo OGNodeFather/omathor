@@ -1,9 +1,11 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
 # AYN Thor desktop (mouse) mode for InputPlumber 0.83.
-# Y = Esc. L1 = KeyF19 and X = KeyF18 (fixes-20): holding L1 is the shortcut layer,
-# Hyprland submap "thor-l1" (/usr/share/omarchy-thor/hypr/thor-l1.lua); X with L1
-# toggles the OSK. Alone it is XF86Launch9, which omarchy-thor-sync binds (bindl)
-# to show thor-osk only while the session is locked. Button mappings pass
+# Face buttons are mapped by position (InputPlumber South/East/North/West) and
+# labelled Nintendo-style to match the Thor's printing: A = right (East),
+# B = bottom (South), X = top (North), Y = left (West).
+# L1 = KeyF19: holding L1 is the shortcut layer, Hyprland submap "thor-l1".
+# Y (West / KEY_F18 / XF86Launch9) with L1 toggles the OSK. Alone, omarchy-thor-sync
+# binds it (bindl) to show thor-osk only while the session is locked. Button mappings pass
 # press and release through (IP 0.83 event/value.rs:237), so L1 is a real held key.
 # fixes-22: L3 = KeyF15, R3 = KeyF16, Home (Guide) = KeyF17 (XF86Launch6/7/8), used only
 # by the L1 layer (L3/R3 = workspaces; Home = fullscreen as of panel v1). Unmapped inputs
@@ -37,7 +39,7 @@ mapping:
     target_events:
       - mouse:
           button: Left
-  - name: A left click
+  - name: B (bottom / South) left click
     source_event:
       gamepad:
         button: South
@@ -53,7 +55,7 @@ mapping:
     target_events:
       - mouse:
           button: Right
-  - name: B right click
+  - name: A (right / East) right click
     source_event:
       gamepad:
         button: East
@@ -158,7 +160,7 @@ mapping:
         button: LeftBumper
     target_events:
       - keyboard: KeyF19
-  - name: X = F18 (L1 + X = on-screen keyboard)
+  - name: Y (left / West) = F18 (L1 + Y = on-screen keyboard)
     source_event:
       gamepad:
         button: West

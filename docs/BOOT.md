@@ -459,15 +459,15 @@ button, let go of L1; without L1 every button does what the table above says.
 | Desktop mode      | Action                         | Hold L1 +    | Action                                  |
 |-------------------|--------------------------------|--------------|-----------------------------------------|
 | Right stick       | pointer                        | D-pad up     | send window to the top screen (DSI-2)   |
-| A / R2            | left click                     | D-pad down   | send window to the bottom screen (DSI-1)|
-| B / L2            | right click                    | D-pad left   | previous window on this screen          |
+| B / R2            | left click                     | D-pad down   | send window to the bottom screen (DSI-1)|
+| A / L2            | right click                    | D-pad left   | previous window on this screen          |
 | R1                | middle click (+ R.stick scroll)| D-pad right  | next window on this screen              |
-| D-pad / L.stick   | arrow keys                     | A            | app launcher (Omarchy Apps)             |
-| Start (play icon) | Enter                          | B            | close window                            |
-| Y                 | Esc                            | X            | on-screen keyboard (thor-osk toggle)    |
-| Select            | Omarchy menu (Super+Space)     | Y            | bottom control panel (thor-panel toggle)|
+| D-pad / L.stick   | arrow keys                     | B            | app launcher (Omarchy Apps)             |
+| Start (play icon) | Enter                          | A            | close window                            |
+| X (top)           | Esc                            | Y (left)     | on-screen keyboard (thor-osk toggle)    |
+| Select            | Omarchy menu (Super+Space)     | X (top)      | bottom control panel (thor-panel toggle)|
 | L1                | (hold) shortcut layer          | Start        | Omarchy menu                            |
-| X                 | OSK at lock screen (experimental, untested) | Select       | toggle floating                         |
+| Y (left)          | OSK at lock screen (experimental, untested) | Select       | toggle floating                         |
 | AYN key           | desktop <-> gamepad            | R1           | terminal (as Super+Return)              |
 | Back              | F1                             | Back         | screenshot (as Print)                   |
 | L3 / R3 (clicks)  | nothing on its own             | L3           | previous workspace on this screen       |
@@ -475,8 +475,9 @@ button, let go of L1; without L1 every button does what the table above says.
 |                   |                                | Home         | fullscreen (was: window to next workspace) |
 | Vol Up / Vol Down | volume (Omarchy)               | Vol Up/Down  | brightness up/down (focused screen)     |
 
-* Because A/R2 both send left click, B/L2 right click and the left stick arrow keys,
-  L1 + R2 = L1 + A, L1 + L2 = L1 + B and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
+* Face-button letters are Nintendo-style (A right, B bottom, X top, Y left), matching
+  the Thor's printing. Because B/R2 both send left click, A/L2 right click and the left
+  stick arrow keys, L1 + R2 = L1 + B, L1 + L2 = L1 + A and L1 + left stick = L1 + D-pad. No L1 drag-to-move/resize:
   that needs a button that is not already a click.
 * L1 + Back = screenshot (fixes-21; Omarchy's Print action). Back is BTN_BACK, which `ayn_mcu.yaml`
   already sends as F1 in every profile; without L1 it is still F1. The button with the play icon is Start.
@@ -496,10 +497,11 @@ button, let go of L1; without L1 every button does what the table above says.
   screen (`--non-exclusive`); typing on the bottom screen it reserves its space so the window shrinks
   above it. Colours come from the current Omarchy theme
   (`~/.local/state/omarchy/current/theme/colors.toml`), read each time it opens.
-* **Lock-screen OSK (experimental, untested on Thor):** desktop-mode **X** (`XF86Launch9`,
-  `thor-desktop.yaml` KEY_F18) is a Hyprland bindl (`{ locked = true }`) that runs
-  `omarchy-hyprland-session-locked && thor-osk show`. Unlocked, X without L1 stays a no-op
-  (L1+X still toggles). `thor.lua` adds `hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })`
+* **Lock-screen OSK (experimental, untested on Thor):** desktop-mode **Y** (left face
+  button, printed Y, InputPlumber West, `XF86Launch9` / KEY_F18) is a Hyprland bindl
+  (`{ locked = true }`) that runs `omarchy-hyprland-session-locked && thor-osk show`.
+  Unlocked, Y without L1 stays a no-op (L1+Y still toggles the OSK). Face-button
+  letters are Nintendo-style: A right, B bottom, X top, Y left. `thor.lua` adds `hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })`
   so wvkbd should render above the session lock and accept touch
   ([Hyprland layer rules](https://wiki.hypr.land/configuring/core/rules/layer-rules/)).
   Mixed reports: [Hyprland #6195](https://github.com/hyprwm/Hyprland/issues/6195) (wvkbd +
