@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=31
+pkgrel=32
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -15,7 +15,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('3edbbe0a00ff1b9a3f4725907e2b75d0a665383e9dc271da0de74a9344b9f682'  # omarchy-thor-src
+sha256sums=('59f9eae4375fa6f91ca96ebbd72fa53990b4b1a47a60912426517a8edf705f5c'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 

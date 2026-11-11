@@ -89,7 +89,7 @@ DESKTOP_CARDS = [
             {"glyph": [{"k": "home"}], "title": "This guide", "hint": "tap again to close", "new": True},
             {"glyph": [{"k": "hold"}, {"k": "bumper", "t": "L1"}],
              "title": "Window shortcuts", "hint": "list on bottom screen"},
-            {"glyph": [{"k": "ayn"}], "title": "Desktop / gamepad", "hint": ""},
+            {"glyph": [{"k": "ayn"}], "title": "Desktop ⇄ gamepad", "hint": ""},
             {"glyph": [{"k": "vol"}], "title": "Volume", "hint": "L1 + VOL = brightness"},
             {"glyph": [{"k": "power"}], "title": "Power menu", "hint": "hold 5 s = clean shut down"},
             {"glyph": [{"k": "bumper", "t": "L1"}, {"k": "start"}],

@@ -32,7 +32,7 @@ TOP_HEADER_H = 32
 TOP_FOOTER_H = 44
 TOP_GAP = 8
 TOP_CARD_PAD = 10
-TOP_ROW_GLYPH_W = 94
+TOP_ROW_GLYPH_W = 90
 
 BOT_PAD = 8
 BOT_HEADER_H = 30
@@ -40,8 +40,48 @@ BOT_GAP = 5
 BOT_TILE_PAD_X = 10
 BOT_GLYPH_W = 92
 
-SANS = ["Inter", "Noto Sans", "DejaVu Sans", "sans-serif"]
-MONO = ["JetBrains Mono", "CaskaydiaCove Nerd Font", "DejaVu Sans Mono", "monospace"]
+# Omarchy ships JetBrainsMono Nerd Font; this host has "JetBrains Mono".
+# Labels, headers and body copy use it so ⇄ and the mockup's mono look match.
+MONO = (
+    "JetBrains Mono",
+    "JetBrainsMono Nerd Font",
+    "JetBrainsMono NF",
+    "CaskaydiaCove Nerd Font",
+    "DejaVu Sans Mono",
+    "monospace",
+)
+_UI_FAMILY = None
+SWAP = "⇄"  # U+21C4 — JetBrains Mono has no glyph; we stroke it ourselves.
+
+
+class _Ext:
+    __slots__ = ("x_bearing", "y_bearing", "width", "height", "x_advance", "y_advance")
+
+    def __init__(self, width: float, x_advance: float | None = None) -> None:
+        self.x_bearing = 0.0
+        self.y_bearing = 0.0
+        self.width = width
+        self.height = 0.0
+        self.x_advance = width if x_advance is None else x_advance
+        self.y_advance = 0.0
+
+
+def _ui_family() -> str:
+    global _UI_FAMILY
+    if _UI_FAMILY:
+        return _UI_FAMILY
+    dummy = cairo.ImageSurface(cairo.FORMAT_A8, 8, 8)
+    cr = cairo.Context(dummy)
+    cr.set_font_size(24)
+    picked = MONO[-1]
+    for name in MONO:
+        cr.select_font_face(name, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        # Real mono W at 24px is ~14; missing families collapse to a tiny fallback.
+        if cr.text_extents("W").width >= 12:
+            picked = name
+            break
+    _UI_FAMILY = picked
+    return picked
 
 
 class Overflow(list):
@@ -68,38 +108,118 @@ def _rr(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> 
     cr.close_path()
 
 
-def _font(cr: cairo.Context, size: float, weight: str = "normal", mono: bool = False) -> None:
-    family = MONO[0] if mono else SANS[0]
+def _font(cr: cairo.Context, size: float, weight: str = "normal", mono: bool = True) -> None:
     sl = cairo.FONT_SLANT_NORMAL
     wt = cairo.FONT_WEIGHT_BOLD if weight in ("bold", "semibold") else cairo.FONT_WEIGHT_NORMAL
-    cr.select_font_face(family, sl, wt)
+    cr.select_font_face(_ui_family(), sl, wt)
     cr.set_font_size(size)
 
 
+def _tracked(cr: cairo.Context, x: float, y: float, s: str, color: str,
+             size: float, tracking: float = 1.2, weight: str = "bold") -> float:
+    """Uppercase section labels: accent, letter-spaced, JetBrains Mono."""
+    _font(cr, size, weight, True)
+    _set(cr, color)
+    cx = x
+    for ch in s:
+        cr.move_to(cx, y)
+        cr.show_text(ch)
+        adv = cr.text_extents(ch).x_advance
+        if adv <= 0:
+            adv = size * 0.55
+        cx += adv + tracking
+    cr.new_path()
+    return cx - x
+
+
+def _swap_width(size: float) -> float:
+    return size * 0.84
+
+
+def _draw_swap(cr: cairo.Context, x: float, baseline: float, size: float, color: str) -> float:
+    """Stroke a ⇄ so the label matches the mockup on fonts that lack U+21C4."""
+    _set(cr, color)
+    cr.set_line_width(max(1.15, size * 0.09))
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    w = _swap_width(size)
+    h = size * 0.20
+    y1 = baseline - size * 0.42
+    y2 = baseline - size * 0.08
+    cr.new_path()
+    cr.move_to(x, y1)
+    cr.line_to(x + w, y1)
+    cr.move_to(x + w - h, y1 - h)
+    cr.line_to(x + w, y1)
+    cr.line_to(x + w - h, y1 + h)
+    cr.stroke()
+    cr.new_path()
+    cr.move_to(x + w, y2)
+    cr.line_to(x, y2)
+    cr.move_to(x + h, y2 - h)
+    cr.line_to(x, y2)
+    cr.line_to(x + h, y2 + h)
+    cr.stroke()
+    return w
+
+
+def _measure(cr: cairo.Context, s: str, size: float, weight: str = "normal") -> float:
+    _font(cr, size, weight, True)
+    if SWAP not in s:
+        return cr.text_extents(s).x_advance
+    total = 0.0
+    parts = s.split(SWAP)
+    for i, part in enumerate(parts):
+        if part:
+            total += cr.text_extents(part).x_advance
+        if i < len(parts) - 1:
+            total += _swap_width(size) + size * 0.14
+    return total
+
+
 def _text(cr: cairo.Context, x: float, y: float, s: str, color: str, size: float,
-          weight: str = "normal", mono: bool = False, anchor: str = "left") -> cairo.TextExtents:
-    _font(cr, size, weight, mono)
-    ext = cr.text_extents(s)
+          weight: str = "normal", mono: bool = True, anchor: str = "left") -> cairo.TextExtents:
+    _font(cr, size, weight, True)
+    if SWAP not in s:
+        ext = cr.text_extents(s)
+        tx = x
+        if anchor == "center":
+            tx = x - ext.width / 2 - ext.x_bearing
+        elif anchor == "right":
+            tx = x - ext.width - ext.x_bearing
+        _set(cr, color)
+        cr.move_to(tx, y)
+        cr.show_text(s)
+        cr.new_path()  # do not leave a current point for the next arc to connect to
+        return ext
+    total = _measure(cr, s, size, weight)
     tx = x
     if anchor == "center":
-        tx = x - ext.width / 2 - ext.x_bearing
+        tx = x - total / 2
     elif anchor == "right":
-        tx = x - ext.width - ext.x_bearing
-    _set(cr, color)
-    cr.move_to(tx, y)
-    cr.show_text(s)
-    return ext
+        tx = x - total
+    parts = s.split(SWAP)
+    for i, part in enumerate(parts):
+        if part:
+            _set(cr, color)
+            cr.move_to(tx, y)
+            cr.show_text(part)
+            tx += cr.text_extents(part).x_advance
+            cr.new_path()
+        if i < len(parts) - 1:
+            tx += _draw_swap(cr, tx, y, size, color) + size * 0.14
+    return _Ext(total)
 
 
 def _fit_text(cr: cairo.Context, s: str, size: float, max_w: float, weight: str = "normal",
-              mono: bool = False) -> str:
-    _font(cr, size, weight, mono)
-    if cr.text_extents(s).width <= max_w:
+              mono: bool = True) -> str:
+    _font(cr, size, weight, True)
+    if _measure(cr, s, size, weight) <= max_w:
         return s
     ell = "…"
     for n in range(len(s), 0, -1):
         t = s[:n].rstrip() + ell
-        if cr.text_extents(t).width <= max_w:
+        if _measure(cr, t, size, weight) <= max_w:
             return t
     return ell
 
@@ -179,29 +299,47 @@ def _pill(cr, x, y, label: str, theme: dict, h: float = 16, fs: float = 8.0) -> 
 
 
 def _hold_tag(cr, x, y, theme: dict) -> float:
-    _text(cr, x, y + 3.2, "HOLD", theme["yellow"], 7.5, "bold")
-    return 26
+    ext = _text(cr, x, y + 3.2, "HOLD", theme["yellow"], 7.5, "bold")
+    return ext.x_advance + 3
 
 
 def _stick(cr, x, y, which: str, theme: dict) -> float:
-    _circle(cr, x + 8, y, 7.2, fill=None, stroke=theme["border"], lw=1.3)
-    _text(cr, x + 8, y + 3.4, which, theme["fg"], 8, "bold", anchor="center")
-    return 18
+    """Analog stick: ring with N/E/S/W tick marks, letter beside (not inside)."""
+    r = 6.6
+    cx, cy = x + r + 2.2, y
+    _circle(cr, cx, cy, r, fill=None, stroke=theme["border"], lw=1.4)
+    cr.set_line_width(1.35)
+    cr.set_line_cap(cairo.LINE_CAP_SQUARE)
+    _set(cr, theme["border"])
+    for deg in (0, 90, 180, 270):
+        a = math.radians(deg)
+        cr.new_path()
+        cr.move_to(cx + math.cos(a) * (r - 0.3), cy + math.sin(a) * (r - 0.3))
+        cr.line_to(cx + math.cos(a) * (r + 2.1), cy + math.sin(a) * (r + 2.1))
+        cr.stroke()
+    lx = cx + r + 3.6
+    ext = _text(cr, lx, y + 3.5, which, theme["fg"], 10, "bold")
+    return (lx - x) + ext.width
 
 
 def _stickclick(cr, x, y, which: str, theme: dict) -> float:
-    _circle(cr, x + 7, y, 6.4, fill=theme["accent"], stroke=None)
-    _font(cr, 7.5, "bold")
-    _text(cr, x + 18, y + 3.2, which, theme["fg"], 9.5, "bold")
-    return 18 + cr.text_extents(which).width + 2
+    """Pressed stick (L3/R3): outline ring with a filled centre dot, letter beside."""
+    r = 6.3
+    cx, cy = x + r + 2.0, y
+    _circle(cr, cx, cy, r, fill=None, stroke=theme["border"], lw=1.5)
+    _circle(cr, cx, cy, r * 0.52, fill=theme["accent"], stroke=None)
+    lx = cx + r + 3.4
+    ext = _text(cr, lx, y + 3.3, which, theme["fg"], 9.5, "bold")
+    return (lx - x) + ext.width
 
 
 def _dpad(cr, x, y, arms: str, theme: dict) -> float:
-    # Plus-shaped d-pad; `arms` is "all"/"ud"/"lr"/"up"/"down"/"left"/"right".
-    arm = 4.4
-    thick = 4.2
-    cx, cy = x + 9, y
-    on = set()
+    """Four rounded-square arms in a plus. Highlighted arms are accent; others dim."""
+    s = 5.7
+    g = 0.7
+    cx = x + s + g + s / 2
+    cy = y
+    on: set[str] = set()
     if arms in ("all", "ud", "up"):
         on.add("n")
     if arms in ("all", "ud", "down"):
@@ -214,31 +352,21 @@ def _dpad(cr, x, y, arms: str, theme: dict) -> float:
         on = {"n", "s"}
     if arms == "lr":
         on = {"w", "e"}
+    ar, ag, ab = _hex(theme["accent"])
 
-    def arm_col(tag):
-        return theme["accent"] if tag in on else theme["border"]
+    def sq(ox, oy, lit):
+        _rr(cr, ox, oy, s, s, 1.15)
+        if lit:
+            _set(cr, theme["accent"])
+        else:
+            cr.set_source_rgba(ar, ag, ab, 0.40)
+        cr.fill()
 
-    cr.set_line_width(thick)
-    cr.set_line_cap(cairo.LINE_CAP_SQUARE)
-    cr.set_line_join(cairo.LINE_JOIN_MITER)
-    _set(cr, arm_col("n"))
-    cr.move_to(cx, cy)
-    cr.line_to(cx, cy - arm - 1)
-    cr.stroke()
-    _set(cr, arm_col("s"))
-    cr.move_to(cx, cy)
-    cr.line_to(cx, cy + arm + 1)
-    cr.stroke()
-    _set(cr, arm_col("w"))
-    cr.move_to(cx, cy)
-    cr.line_to(cx - arm - 1, cy)
-    cr.stroke()
-    _set(cr, arm_col("e"))
-    cr.move_to(cx, cy)
-    cr.line_to(cx + arm + 1, cy)
-    cr.stroke()
-    _circle(cr, cx, cy, 1.6, fill=theme["card"])
-    return 18
+    sq(cx - s / 2, cy - s - g, "n" in on)
+    sq(cx - s / 2, cy + g, "s" in on)
+    sq(cx - s - g, cy - s / 2, "w" in on)
+    sq(cx + g, cy - s / 2, "e" in on)
+    return s * 3 + g * 2
 
 
 def _start(cr, x, y, theme: dict) -> float:
@@ -294,14 +422,18 @@ def _home(cr, x, y, theme: dict) -> float:
 
 def _power(cr, x, y, theme: dict) -> float:
     # IEC power: circle with a gap at 12 o'clock and a vertical stem.
-    cx, cy, r = x + 8, y + 1.2, 5.6
+    # new_sub_path is required — cairo.arc() otherwise draws a line from the
+    # current point (the last "hold" glyph) into the arc start.
+    cx, cy, r = x + 8, y + 0.4, 5.4
     _set(cr, theme["fg"])
     cr.set_line_width(1.7)
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.arc(cx, cy, r, math.radians(305), math.radians(235))
+    cr.new_sub_path()
+    cr.arc(cx, cy, r, math.radians(310), math.radians(230))
     cr.stroke()
-    cr.move_to(cx, cy - r - 1.2)
-    cr.line_to(cx, cy - 0.4)
+    cr.new_path()
+    cr.move_to(cx, cy - r - 1.0)
+    cr.line_to(cx, cy - 0.8)
     cr.stroke()
     return 16
 
@@ -349,13 +481,13 @@ def paint_glyphs(cr, x, y, glyphs: list[dict], theme: dict, max_w: float) -> flo
         elif k == "dpad":
             arms = g.get("arms", "all")
             if arms == "ud":
-                used = _dpad(cr, cx, y, "up", theme)
-                cx += used + 4
-                used = _dpad(cr, cx, y, "down", theme)
+                used = _dpad(cr, cx, y, "ud", theme)
+                cx += used + 3.5
+                used = _dpad(cr, cx, y, "ud", theme)
             elif arms == "lr":
-                used = _dpad(cr, cx, y, "left", theme)
-                cx += used + 4
-                used = _dpad(cr, cx, y, "right", theme)
+                used = _dpad(cr, cx, y, "lr", theme)
+                cx += used + 3.5
+                used = _dpad(cr, cx, y, "lr", theme)
             else:
                 used = _dpad(cr, cx, y, arms, theme)
         elif k == "start":
@@ -409,6 +541,36 @@ def _new_badge(cr, x, y, theme: dict) -> float:
     cr.fill()
     _text(cr, x + w / 2, y + fs * 0.35, label, theme["green_fg"], fs, "bold", anchor="center")
     return w
+
+
+def _title_block(cr, tx: float, gy: float, title: str, hint_s: str, badge: bool,
+                 theme: dict, max_w: float, fs: float = 12.0, hint_fs: float = 8.0) -> None:
+    """Title in JetBrains Mono; NEW sits immediately after the title text."""
+    badge_gap, badge_w = 5.0, 26.0
+    extra = (badge_gap + badge_w) if badge else 0.0
+    tw = _measure(cr, title, fs, "bold")
+    words = title.split()
+    # Keep ⇄ titles on one line (splitting "Desktop" / "⇄ gamepad" looks broken).
+    wrap = tw + extra > max_w and len(words) > 1 and SWAP not in title
+    if wrap:
+        line1, line2 = words[0], " ".join(words[1:])
+        _text(cr, tx, gy - 2.5, _fit_text(cr, line1, fs, max_w, "bold"), theme["fg"], fs, "bold")
+        l2 = _fit_text(cr, line2, fs, max_w - extra, "bold")
+        e2 = _measure(cr, l2, fs, "bold")
+        _text(cr, tx, gy + 10.5, l2, theme["fg"], fs, "bold")
+        if badge:
+            _new_badge(cr, tx + e2 + badge_gap, gy + 10.5 - 3.2, theme)
+        if hint_s:
+            _text(cr, tx, gy + 21.0, hint_s, theme["muted"], hint_fs)
+        return
+    ty = gy + (-2 if hint_s else 4)
+    line1 = _fit_text(cr, title, fs, max_w - extra, "bold")
+    e1 = _measure(cr, line1, fs, "bold")
+    _text(cr, tx, ty, line1, theme["fg"], fs, "bold")
+    if badge:
+        _new_badge(cr, tx + e1 + badge_gap, ty - 3.2, theme)
+    if hint_s:
+        _text(cr, tx, ty + 11, hint_s, theme["muted"], hint_fs)
 
 
 # ---------------------------------------------------------------------------
@@ -465,9 +627,11 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     rec.add("page", 0, 0, W, H)
 
     # header
+    _font(cr, 15.5, "bold")
+    title_ext = cr.text_extents("Controller guide")
     _text(cr, TOP_PAD + 2, TOP_PAD + 18, "Controller guide", theme["fg"], 15.5, "bold")
-    # DESKTOP MODE pill
-    pill_x = 158
+    # DESKTOP MODE pill — sit just after the title, whatever the mono advance is
+    pill_x = TOP_PAD + 2 + title_ext.width + 10
     _font(cr, 8, "bold")
     lab = "DESKTOP MODE"
     tw = cr.text_extents(lab).width
@@ -528,7 +692,7 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
         cr.set_line_width(1.0)
         cr.stroke()
         rec.add(f"card-{card['id']}", x, y, card_w, cards_h)
-        _text(cr, x + TOP_CARD_PAD, y + 16, card["title"], theme["muted"], 9, "bold")
+        _tracked(cr, x + TOP_CARD_PAD, y + 16, card["title"], theme["accent"], 8.5, tracking=1.35)
         for ri, row in enumerate(card["rows"]):
             ry = y + inner_top + ri * row_h
             if ri > 0:
@@ -539,36 +703,10 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
                 cr.stroke()
             gy = ry + row_h / 2
             paint_glyphs(cr, x + TOP_CARD_PAD, gy, row["glyph"], theme, TOP_ROW_GLYPH_W)
-            tx = x + TOP_CARD_PAD + TOP_ROW_GLYPH_W + 4
-            title = row["title"]
-            hint_s = row.get("hint") or ""
-            badge = row.get("new")
-            max_title = card_w - (tx - x) - TOP_CARD_PAD - (22 if badge else 0)
-            # two-line title when a hint is present (matches mockup "On-screen keyboard")
-            _font(cr, 12.5, "bold")
-            words = title.split()
-            line1, line2 = title, ""
-            if hint_s and cr.text_extents(title).width > max_title and len(words) > 1:
-                line1, line2 = words[0], " ".join(words[1:])
-                if cr.text_extents(line1).width > max_title:
-                    line1 = _fit_text(cr, line1, 12.5, max_title, "bold")
-            else:
-                line1 = _fit_text(cr, title, 12.5, max_title, "bold")
-            if line2:
-                _text(cr, tx, gy - 2.5, line1, theme["fg"], 12.5, "bold")
-                _text(cr, tx, gy + 10.5, _fit_text(cr, line2, 12.5, max_title, "bold"),
-                      theme["fg"], 12.5, "bold")
-                if hint_s:
-                    _text(cr, tx, gy + 20.5, _fit_text(cr, hint_s, 8.5, max_title),
-                          theme["muted"], 8.5)
-            else:
-                ty = gy + ( -2 if hint_s else 4)
-                _text(cr, tx, ty, line1, theme["fg"], 12.5, "bold")
-                if hint_s:
-                    _text(cr, tx, ty + 11, _fit_text(cr, hint_s, 8.5, max_title),
-                          theme["muted"], 8.5)
-            if badge:
-                _new_badge(cr, x + card_w - TOP_CARD_PAD - 28, gy - (8 if line2 else 2), theme)
+            tx = x + TOP_CARD_PAD + TOP_ROW_GLYPH_W + 6
+            max_title = card_w - (tx - x) - TOP_CARD_PAD
+            _title_block(cr, tx, gy, row["title"], row.get("hint") or "",
+                         bool(row.get("new")), theme, max_title)
             rec.add(f"row-{card['id']}-{ri}", x + 4, ry, card_w - 8, row_h)
             rec.tap(f"row-{card['id']}-{ri}", card_w - 8, row_h)
 
@@ -583,23 +721,20 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     cr.set_line_width(1.0)
     cr.stroke()
     rec.add("footer-lock", TOP_PAD, fy, fw1, TOP_FOOTER_H - 8)
-    _text(cr, TOP_PAD + 10, fy + 22, FOOTER["lock"], theme["muted"], 8.5, "bold")
-    fx = TOP_PAD + 92
-    # Y keyboard · Start submit · hold Power 5 s = off
-    fx += paint_glyphs(cr, fx, fy + 18, [{"k": "face", "pos": "west", "letter": "Y"}], theme, 40)
-    _text(cr, fx + 2, fy + 22, "keyboard", theme["fg"], 10)
-    fx += 58
-    _text(cr, fx, fy + 22, "·", theme["muted"], 10)
-    fx += 10
-    fx += paint_glyphs(cr, fx, fy + 18, [{"k": "start"}], theme, 22)
-    _text(cr, fx + 2, fy + 22, "submit", theme["fg"], 10)
-    fx += 46
-    _text(cr, fx, fy + 22, "·", theme["muted"], 10)
-    fx += 12
-    _text(cr, fx, fy + 22, "hold", theme["yellow"], 8, "bold")
-    fx += 32
-    fx += paint_glyphs(cr, fx, fy + 18, [{"k": "power"}], theme, 18)
-    _text(cr, fx + 4, fy + 22, "5 s = off", theme["fg"], 10)
+    # [LOCK SCREEN] Y keyboard · ▶ submit · hold ⏻ 5 s = off — one flowing line
+    fx = TOP_PAD + 10
+    bl = fy + 22
+    gy = fy + 18
+    fx += _tracked(cr, fx, bl, FOOTER["lock"], theme["accent"], 8.0, tracking=1.2) + 8
+    fx += paint_glyphs(cr, fx, gy, [{"k": "face", "pos": "west", "letter": "Y"}], theme, 40) + 2
+    fx += _text(cr, fx, bl, "keyboard", theme["fg"], 10).x_advance + 8
+    fx += _text(cr, fx, bl, "·", theme["muted"], 10).x_advance + 8
+    fx += paint_glyphs(cr, fx, gy, [{"k": "start"}], theme, 22) + 2
+    fx += _text(cr, fx, bl, "submit", theme["fg"], 10).x_advance + 8
+    fx += _text(cr, fx, bl, "·", theme["muted"], 10).x_advance + 8
+    fx += _text(cr, fx, bl, "hold", theme["yellow"], 8, "bold").x_advance + 6
+    fx += paint_glyphs(cr, fx, gy, [{"k": "power"}], theme, 18) + 4
+    _text(cr, fx, bl, "5 s = off", theme["fg"], 10)
 
     x2 = TOP_PAD + fw1 + TOP_GAP
     _rr(cr, x2, fy, fw2, TOP_FOOTER_H - 8, 10)
@@ -609,11 +744,19 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     cr.set_line_width(1.0)
     cr.stroke()
     rec.add("footer-gamepad", x2, fy, fw2, TOP_FOOTER_H - 8)
-    _text(cr, x2 + 10, fy + 16, FOOTER["gamepad"], theme["muted"], 8.5, "bold")
-    _text(cr, x2 + 108, fy + 16, "everything goes to the game  ·", theme["fg"], 10)
-    aw = paint_glyphs(cr, x2 + 292, fy + 12, [{"k": "ayn"}], theme, 40)
-    _text(cr, x2 + 10, fy + 30, "back to desktop", theme["fg"], 10)
-    rec.add("ayn-footer", x2 + 292, fy + 4, aw + 4, 20)
+    # GAMEPAD MODE everything goes to the game · [AYN]
+    # back to desktop
+    pad = 10
+    cx = x2 + pad
+    fy1, fy2 = fy + 16, fy + 30
+    cx += _tracked(cr, cx, fy1, FOOTER["gamepad"], theme["accent"], 8.0, tracking=1.2) + 8
+    body = "everything goes to the game"
+    be = _text(cr, cx, fy1, body, theme["fg"], 10)
+    cx += be.x_advance + 8
+    cx += _text(cr, cx, fy1, "·", theme["muted"], 10).x_advance + 8
+    aw = paint_glyphs(cr, cx, fy + 12, [{"k": "ayn"}], theme, 40)
+    rec.add("ayn-footer", cx, fy + 4, aw + 4, 20)
+    _text(cr, x2 + pad, fy2, "back to desktop", theme["fg"], 10)
 
     return {"kind": "full", "logical": (W, H), "px": TOP["px"], "recorder": rec}
 
@@ -661,16 +804,9 @@ def paint_l1(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dic
         gy = y + tile_h / 2
         paint_glyphs(cr, x + BOT_TILE_PAD_X, gy, tile["glyph"], theme, BOT_GLYPH_W)
         tx = x + BOT_TILE_PAD_X + BOT_GLYPH_W
-        max_w = tile_w - BOT_GLYPH_W - BOT_TILE_PAD_X * 2 - (26 if tile.get("new") else 0)
-        title = _fit_text(cr, tile["title"], 12.5, max_w, "bold")
-        hint = tile.get("hint") or ""
-        if hint:
-            _text(cr, tx, gy - 2, title, theme["fg"], 12.5, "bold")
-            _text(cr, tx, gy + 11, _fit_text(cr, hint, 8.5, max_w), theme["muted"], 8.5)
-        else:
-            _text(cr, tx, gy + 4, title, theme["fg"], 12.5, "bold")
-        if tile.get("new"):
-            _new_badge(cr, x + tile_w - 32, y + 10, theme)
+        max_w = tile_w - BOT_GLYPH_W - BOT_TILE_PAD_X * 2
+        _title_block(cr, tx, gy, tile["title"], tile.get("hint") or "",
+                     bool(tile.get("new")), theme, max_w)
 
     return {
         "kind": "l1",
