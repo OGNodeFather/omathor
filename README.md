@@ -77,6 +77,9 @@ userspace knobs, both **untested on hardware**:
   top, Y left). wvkbd is told to draw above the lock (`above_lock = 2`); some Hyprland
   reports still have it under the lock. Details: `docs/BOOT.md`.
 
+Wi-Fi uses NetworkManager (`autoconnect-retries-default=0` so a late ath12k
+`wlp1s0` still reconnects; leftover `iwd` is masked). Untested on Thor.
+
 ## Layout
 
 ```

@@ -64,6 +64,10 @@ $CH bash -c 'getent shadow omarchy | cut -d: -f2 > /var/lib/thor/placeholder.sha
 # Services
 $CH systemctl enable NetworkManager bluetooth sddm ufw thor-fancontrol thor-hw-defaults thor-rgb thor-rgb-battery thor-rgb-poweroff thor-debug-report thor-gpcal-apply inputplumber thor-inputplumber-guard thor-growroot thor-firewall-firstboot thor-placeholder-guard
 $CH systemctl disable sshd systemd-networkd systemd-networkd.socket systemd-networkd-wait-online 2>/dev/null || true
+# Omarchy 4.5 uses NetworkManager (wpa_supplicant backend). iwd is a leftover
+# ALARM package; mask it so it can never fight NM for the radio.
+$CH systemctl disable iwd.service 2>/dev/null || true
+$CH systemctl mask iwd.service
 
 # Initramfs for our kernel. zz-thor.conf lists the thorlog hook, but that hook
 # ships in omarchy-thor, which finalize-rootfs-5.sh installs later. Put the

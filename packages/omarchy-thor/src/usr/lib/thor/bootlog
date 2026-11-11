@@ -63,7 +63,11 @@ dump() {
     echo "--- rfkill list"; timeout 5 rfkill list 2>&1
     echo "--- nmcli radio"; timeout 5 nmcli radio 2>&1
     echo "--- nmcli dev"; timeout 5 nmcli dev 2>&1
-    echo "--- journalctl -b -u NetworkManager (last 50)"; journalctl -b -u NetworkManager --no-pager 2>&1 | tail -n 50
+    echo "--- nmcli con (saved profiles, no secrets)"; timeout 5 nmcli -f NAME,UUID,TYPE,AUTOCONNECT,AUTOCONNECT-RETRIES,FILENAME con show 2>&1
+    echo "--- ls -l /etc/NetworkManager/system-connections"; ls -l /etc/NetworkManager/system-connections 2>&1
+    echo "--- systemctl is-enabled NetworkManager iwd wpa_supplicant"; systemctl is-enabled NetworkManager iwd wpa_supplicant 2>&1
+    echo "--- NetworkManager.state"; cat /var/lib/NetworkManager/NetworkManager.state 2>&1
+    echo "--- journalctl -b -u NetworkManager (last 150)"; journalctl -b -u NetworkManager --no-pager 2>&1 | tail -n 150
   } > "$d/wifi.txt" 2>&1
   sync -f "$d" 2>/dev/null || sync
 }

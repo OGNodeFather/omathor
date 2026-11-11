@@ -288,6 +288,24 @@ On the device, after a full-featured USB-C-to-DP (or USB-C) cable into a monitor
 4. Only then try DisplayPort UCM playback (see Audio above). If video is still
    unproven, skip audio with that reason.
 
+## Wi-Fi reconnect (late ath12k)
+
+Omarchy 4.5 uses NetworkManager (wpa_supplicant), not iwd. Credentials live in
+`/etc/NetworkManager/system-connections/` (fsynced). `wlp1s0` often appears 25–35 s
+after kernel start; NM's default `autoconnect-retries-default` is 4, then a 5 min
+block — that can look like the network was "forgotten".
+
+* `/etc/NetworkManager/conf.d/30-thor-wifi.conf` sets `autoconnect-retries-default=0`.
+  NM source (`nm-manager.c` `_autoconnect_retries_initial`) treats 0 as
+  `NM_AUTOCONNECT_RETRIES_FOREVER` after substituting this default for connections
+  whose `connection.autoconnect-retries` is `-1` ([NetworkManager.conf](https://www.networkmanager.dev/docs/api/latest/NetworkManager.conf.html)).
+* `iwd.service` is disabled and masked (image finalize + package drop-in → `/dev/null`).
+* `thor-bootlog` `wifi.txt` lists saved profile names (no PSK), NM/iwd enablement,
+  `NetworkManager.state`, and 150 NM journal lines.
+
+Untested on Thor: whether retries were the actual failure mode; rfkill/`WirelessEnabled`
+staying off.
+
 ## Sleep, lid and sticks (fixes-7)
 
 * **Sleep is off**, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so
