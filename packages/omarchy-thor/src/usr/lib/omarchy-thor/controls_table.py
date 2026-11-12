@@ -132,9 +132,9 @@ L1_TILES = [
 ]
 
 # Header tile on the Home-guide companion (not a LAYER bind). Tap, or D-pad
-# then A while the guide is open. Bare L1+A still floats.
+# then A while the guide is open. Bare L1+A still floats. No left-side glyphs;
+# title + hint fill the tile.
 REMAP_TILE = {
-    "glyph": [{"k": "touch"}, {"k": "face", "pos": "east", "letter": "A"}],
     "title": "Remap buttons",
     "hint": "Tap or press A",
     "new": True,

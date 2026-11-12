@@ -257,6 +257,7 @@ sys_card = next(c for c in DESKTOP_CARDS if c["id"] == "system")
 ws = next(r for r in sys_card["rows"] if r["title"] == "Window shortcuts")
 assert ws["hint"] == "see bottom screen", ws
 assert REMAP_TILE["hint"] == "Tap or press A", REMAP_TILE
+assert not REMAP_TILE.get("glyph"), REMAP_TILE
 power = next(t for t in L1_TILES if t["title"] == "Power menu")
 assert not power.get("new"), power
 assert REMAP_TILE.get("new")
@@ -266,7 +267,7 @@ for card in DESKTOP_CARDS:
         for g in row["glyph"]:
             if g.get("k") == "face":
                 assert g["letter"] == face[g["pos"]], (row, g)
-for tile in L1_TILES + [REMAP_TILE]:
+for tile in L1_TILES:
     for g in tile["glyph"]:
         if g.get("k") == "face":
             assert g["letter"] == face[g["pos"]], (tile, g)
@@ -339,6 +340,9 @@ text = Path(guide_draw.__file__).read_text(encoding="utf-8")
 assert "L1 LAYER" in text and "Home closes" in text
 assert "release L1 to close" not in text
 assert "↓ bottom: L1 layer + Remap" in text
+assert "REMAP_TILE[\"glyph\"]" not in text
+assert "paint_glyphs(cr, rx + 10, gy, REMAP_TILE" not in text
+assert "rx + 92" not in text
 print("         full has home-hint; l1 has remap tile; hold-L1 header gone")
 PY
 

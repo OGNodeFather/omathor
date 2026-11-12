@@ -858,10 +858,10 @@ def paint_l1(
     cr.set_line_width(1.8 if focused else 1.0)
     cr.stroke()
     gy = ry + rh / 2
-    paint_glyphs(cr, rx + 10, gy, REMAP_TILE["glyph"], theme, 90)
+    pad_x = 16.0
     _title_block(
-        cr, rx + 92, gy, REMAP_TILE["title"], REMAP_TILE["hint"],
-        bool(REMAP_TILE.get("new")), theme, rw - 102, fs=12.0, hint_fs=8.5,
+        cr, rx + pad_x, gy, REMAP_TILE["title"], REMAP_TILE["hint"],
+        bool(REMAP_TILE.get("new")), theme, rw - pad_x * 2, fs=12.0, hint_fs=8.5,
     )
     canvas.add("remap", rx, ry, rw, rh)
     canvas.tap("remap", rw, rh)
