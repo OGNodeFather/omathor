@@ -50,7 +50,7 @@ L1_STOCK = [
     {"glyph": [{"k": "face", "pos": "west", "letter": "Y"}], "title": "Keyboard", "hint": ""},
     {"glyph": [{"k": "face", "pos": "north", "letter": "X"}], "title": "Control panel", "hint": "bottom screen"},
     {"glyph": [{"k": "bumper", "t": "R1"}], "title": "Terminal", "hint": ""},
-    {"glyph": [{"k": "start"}], "title": "Power menu", "hint": "L1 + Start", "new": True},
+    {"glyph": [{"k": "start"}], "title": "Power menu", "hint": "L1 + Start"},
     {"glyph": [{"k": "stickclick", "which": "L3"}, {"k": "stickclick", "which": "R3"}],
      "title": "Workspace", "hint": "prev / next"},
     {"glyph": [{"k": "home"}], "title": "Fullscreen", "hint": ""},
@@ -242,7 +242,7 @@ def paint_legend_bottom(cr, theme: dict, rec: Recorder | None = None) -> dict:
     )
     tx = rx + 92
     _title_block(
-        cr, tx, gy, "Remap buttons", "tap or A", True, theme, rw - 102,
+        cr, tx, gy, "Remap buttons", "tap, or D-pad + A", True, theme, rw - 102,
         fs=12.0, hint_fs=8.5,
     )
     canvas.add("remap", rx, ry, rw, rh)

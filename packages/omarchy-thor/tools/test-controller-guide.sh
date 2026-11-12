@@ -73,7 +73,7 @@ print("         unrotated 1080x1920 @2.5 t=3 -> 768x432 (not 432x768)")
 PY
 
 echo "=== placement policy ==="
-python3 - <<'PY' && ok "guide prefers DSI-2/DSI-1; remap prefers focused if wide" || bad "placement"
+python3 - <<'PY' && ok "guide prefers DSI-2/DSI-1; remap follows focused including DSI-1" || bad "placement"
 from screens import pick_guide_outputs, pick_app_output, MIN_APP_LOGICAL_W
 both = [
     {"name": "DSI-2", "logical_w": 768, "logical_h": 432, "focused": True, "disabled": False},
@@ -87,11 +87,12 @@ both[0]["focused"] = False
 both[2]["focused"] = True
 top, bot = pick_guide_outputs(both)
 assert (top, bot) == ("DSI-2", "DSI-1"), (top, bot)
-# Remap launched from DP-1 (wide) stays there; from DSI-1 (narrow) goes to DSI-2.
+# Remap follows the focused/launch screen, including narrow DSI-1 (own layout).
 assert pick_app_output(both, focused="DP-1") == "DP-1"
-assert pick_app_output(both, focused="DSI-1") == "DSI-2"
+assert pick_app_output(both, focused="DSI-1") == "DSI-1"
 assert pick_app_output(both, focused="DSI-2") == "DSI-2"
-assert MIN_APP_LOGICAL_W == 768
+assert pick_app_output(both, focused="DSI-1", forced="DSI-2") == "DSI-2"
+assert MIN_APP_LOGICAL_W == 0
 # Lid closed, only DP-1: both UIs move there.
 ext = [{"name": "DP-1", "logical_w": 1920, "logical_h": 1080, "focused": True, "disabled": False}]
 top, bot = pick_guide_outputs(ext)
@@ -131,7 +132,19 @@ else
 fi
 if grep -q '"Select", "close window"' "$L1"; then ok "L1+Select = close window"; else bad "L1+Select not close"; fi
 if grep -q '"A",      "toggle floating"' "$L1"; then ok "L1+A / L1+L2 = toggle floating"; else bad "L1+A not float"; fi
-if grep -q '"Start",  "remap buttons"' "$L1"; then ok "L1+Start = remap buttons"; else bad "L1+Start not remap"; fi
+if grep -q '"Start",  "power menu"' "$L1"; then ok "L1+Start = power menu"; else bad "L1+Start not power"; fi
+grep -q 'l1-focus remap' "$L1" && grep -q 'l1-open-remap' "$L1" \
+  && ok "legend D-pad focuses Remap; A opens remap only when focused" \
+  || bad "missing legend-local Remap toggle"
+grep -q 'thor-controls", "--output"' "$BIN/thor-guide" \
+  && ok "l1-open-remap / tap spawn thor-controls --output" || bad "remap spawn missing --output"
+python3 - <<'PY' && ok "Remap tile hint is tap or D-pad + A; Power is not NEW" || bad "legend tile copy"
+from controls_table import L1_TILES, REMAP_TILE
+assert "D-pad" in REMAP_TILE["hint"] and "tap" in REMAP_TILE["hint"]
+power = next(t for t in L1_TILES if t["title"] == "Power menu")
+assert not power.get("new"), power
+assert REMAP_TILE.get("new")
+PY
 python3 - "$L1" <<'PY' && ok "every L1_BINDS key+action appears in thor-l1.lua LAYER" || bad "LAYER vs table drift"
 from pathlib import Path
 import sys

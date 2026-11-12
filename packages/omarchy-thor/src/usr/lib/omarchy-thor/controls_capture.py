@@ -54,6 +54,7 @@ BTN_TO_IP = {
 
 CANCEL_BTNS = {"South"}  # B
 RESERVED = {"LeftBumper"}  # L1 never captured as a remap target
+KEY_F24 = 194  # AYN key — reserved, same as capability-map F24
 
 
 def _bus(*args: str, timeout: float = 3.0) -> str:
@@ -69,14 +70,15 @@ def _bus(*args: str, timeout: float = 3.0) -> str:
 
 def find_composite() -> str | None:
     tree = _bus("--list", "tree", SVC)
+    last = None
     for tok in tree.split():
         if "/CompositeDevice" in tok:
             name = _bus("get-property", SVC, tok, IFACE, "Name")
             if DEV_NAME in name:
                 return tok
-            if "s \"" in name:  # any named composite as fallback
+            if "s \"" in name or name.startswith("s "):
                 last = tok
-    return None
+    return last
 
 
 def set_intercept(path: str, mode: int) -> bool:
@@ -216,6 +218,8 @@ def capture_evdev(
                     _s, _us, typ, code, value = _EVENT.unpack_from(data, off)
                     if typ != EV_KEY or value != 1:
                         continue
+                    if code == KEY_F24:
+                        continue  # AYN reserved
                     btn = BTN_TO_IP.get(code)
                     if not btn:
                         continue
@@ -259,3 +263,85 @@ def nav_intercept_stop() -> None:
     path = find_composite()
     if path:
         set_intercept(path, 0)
+
+
+def watch_buttons(
+    on_press: Callable[[str], None],
+    should_stop: Callable[[], bool],
+    timeout_s: float = 86400.0,
+    intercept_mode: int = 3,
+) -> None:
+    """Call on_press(button_id) for each pad press until should_stop().
+
+    Prefers InputPlumber intercept (GamepadOnly) so A/B do not click the
+    desktop. Falls back to evdev. Always restores intercept mode 0.
+    """
+    path = find_composite()
+    used = bool(path) and set_intercept(path, intercept_mode)
+    deadline = time.monotonic() + timeout_s
+    proc = None
+    fds: list[int] = []
+    try:
+        if used:
+            proc = subprocess.Popen(
+                ["busctl", "--system", "monitor", "--match",
+                 f"type='signal',interface='{DBUS_IFACE}',member='InputEvent'"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            )
+            assert proc.stdout is not None
+            buf = ""
+            while time.monotonic() < deadline and not should_stop():
+                remain = max(0.05, deadline - time.monotonic())
+                r, _, _ = select.select([proc.stdout], [], [], min(0.2, remain))
+                if not r:
+                    continue
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                buf += line
+                btn = None
+                for tok in buf.replace("\"", " ").split():
+                    b = _parse_ip_button(tok)
+                    if b:
+                        btn = b
+                        break
+                buf = ""
+                if btn and btn not in RESERVED:
+                    on_press(btn)
+            return
+        for p in _iter_evdev():
+            try:
+                fds.append(os.open(p, os.O_RDONLY | os.O_NONBLOCK))
+            except OSError:
+                continue
+        while time.monotonic() < deadline and not should_stop():
+            if not fds:
+                time.sleep(0.2)
+                continue
+            remain = max(0.05, deadline - time.monotonic())
+            r, _, _ = select.select(fds, [], [], min(0.2, remain))
+            for fd in r:
+                try:
+                    data = os.read(fd, _EVENT.size * 8)
+                except OSError:
+                    continue
+                for off in range(0, len(data) - _EVENT.size + 1, _EVENT.size):
+                    _s, _us, typ, code, value = _EVENT.unpack_from(data, off)
+                    if typ != EV_KEY or value != 1 or code == KEY_F24:
+                        continue
+                    btn = BTN_TO_IP.get(code)
+                    if btn and btn not in RESERVED:
+                        on_press(btn)
+    finally:
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if used and path:
+            set_intercept(path, 0)

@@ -55,7 +55,7 @@ for e in out["mapping"]:
 print("         West -> Esc; L1 still F19")
 PY
 
-echo "=== reserved L1 ==="
+echo "=== reserved L1 / AYN / L1+Start ==="
 python3 - "$tmp" <<'PY' && ok "LeftBumper cannot be overridden" || bad "L1 reserved"
 from pathlib import Path
 import sys
@@ -66,6 +66,34 @@ except ValueError:
     pass
 else:
     raise SystemExit("L1 was not protected")
+PY
+python3 - "$tmp" <<'PY' && ok "L1+Start cannot be remapped" || bad "Start reserved"
+from pathlib import Path
+import sys
+from controls_model import set_action
+try:
+    set_action("l1", "Start", "float", json_path=Path(sys.argv[1]) / "controls.json")
+except ValueError:
+    pass
+else:
+    raise SystemExit("L1+Start was not protected")
+PY
+python3 - "$tmp" <<'PY' && ok "Try/Undo restores only the edited button" || bad "one-button undo"
+from pathlib import Path
+import sys
+from controls_model import (
+    current_action, restore_button, set_action, snapshot_button,
+)
+p = Path(sys.argv[1]) / "undo.json"
+set_action("desktop", "West", "osk", json_path=p)
+set_action("desktop", "East", "key_esc", json_path=p)
+snap = snapshot_button("desktop", "West", json_path=p)
+set_action("desktop", "West", "key_enter", json_path=p)
+assert current_action("desktop", "West", json_path=p) == "key_enter"
+restore_button("desktop", "West", snap, json_path=p)
+assert current_action("desktop", "West", json_path=p) == "osk"
+assert current_action("desktop", "East", json_path=p) == "key_esc"
+print("         West restored; East untouched")
 PY
 
 echo "=== parse error does not crash apply ==="

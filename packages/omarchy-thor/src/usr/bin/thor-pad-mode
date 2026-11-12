@@ -22,8 +22,8 @@ UDIR=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/inputplumber
 JSON=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-thor/controls.json
 profile() { # $1 = desktop|gamepad -> path
   local name=thor-$1.yaml
-  if [[ $1 == desktop && -n ${HOME:-} ]]; then
-    local gen=$UDIR/thor-desktop.generated.yaml
+  if [[ -n ${HOME:-} ]]; then
+    local gen=$UDIR/thor-$1.generated.yaml
     if [[ -r $JSON ]] && command -v thor-controls-apply >/dev/null; then
       if thor-controls-apply apply >/dev/null 2>&1 && [[ -r $gen ]]; then
         echo "$gen"; return

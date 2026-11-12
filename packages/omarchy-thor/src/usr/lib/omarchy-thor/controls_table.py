@@ -93,7 +93,7 @@ DESKTOP_CARDS = [
             {"glyph": [{"k": "vol"}], "title": "Volume", "hint": "L1 + VOL = brightness"},
             {"glyph": [{"k": "power"}], "title": "Power menu", "hint": "hold 5 s = clean shut down"},
             {"glyph": [{"k": "bumper", "t": "L1"}, {"k": "start"}],
-             "title": "Remap buttons", "hint": "L1 + Start opens thor-controls", "new": True},
+             "title": "Power menu", "hint": "without the power key"},
         ],
     },
 ]
@@ -120,7 +120,7 @@ L1_TILES = [
     {"glyph": [{"k": "face", "pos": "west", "letter": "Y"}], "title": "Keyboard", "hint": ""},
     {"glyph": [{"k": "face", "pos": "north", "letter": "X"}], "title": "Control panel", "hint": "bottom screen"},
     {"glyph": [{"k": "bumper", "t": "R1"}], "title": "Terminal", "hint": ""},
-    {"glyph": [{"k": "start"}], "title": "Remap buttons", "hint": "L1 + Start", "new": True},
+    {"glyph": [{"k": "start"}], "title": "Power menu", "hint": "L1 + Start"},
     {"glyph": [{"k": "stickclick", "which": "L3"}, {"k": "stickclick", "which": "R3"}],
      "title": "Workspace", "hint": "prev / next"},
     {"glyph": [{"k": "home"}], "title": "Fullscreen", "hint": ""},
@@ -130,6 +130,14 @@ L1_TILES = [
      "title": "Float window", "hint": "", "new": True},
     {"glyph": [{"k": "ayn"}], "title": "Gamepad mode", "hint": "works without L1 too"},
 ]
+
+# Header tile on the L1 legend (not a LAYER bind). Touch, or D-pad then A.
+REMAP_TILE = {
+    "glyph": [{"k": "touch"}, {"k": "face", "pos": "east", "letter": "A"}],
+    "title": "Remap buttons",
+    "hint": "tap, or D-pad + A",
+    "new": True,
+}
 
 # Hyprland keysyms that thor-l1.lua LAYER must use (same order as L1_TILES
 # is NOT required; this is the bind inventory tests grep).
@@ -143,7 +151,7 @@ L1_BINDS = [
     ("XF86Launch9", "on-screen keyboard"),  # Y / West
     ("Escape", "bottom control panel"),     # X / North
     ("mouse:274", "terminal"),              # R1
-    ("Return", "remap buttons"),            # Start — was power menu (Power key still opens it)
+    ("Return", "power menu"),               # Start; Power key / Super+Escape also open it
     ("XF86Launch6", "previous workspace"),
     ("XF86Launch7", "next workspace"),
     ("XF86Launch8", "fullscreen"),          # L1+Home; Home alone = this guide
@@ -180,7 +188,7 @@ def text_guide(columns: int = 80) -> str:
         "Back         browser / files (XF86Back)",
         "Power        menu; hold 5 s = shut down",
     ]
-    right = ["HOLD L1 +"]
+    right = ["HOLD L1 +", f"{REMAP_TILE['title']} ({REMAP_TILE['hint']})  NEW"]
     for t in L1_TILES:
         extra = "  NEW" if t.get("new") else ""
         hint = f" ({t['hint']})" if t.get("hint") else ""
@@ -205,6 +213,8 @@ def text_guide(columns: int = 80) -> str:
 
 def l1_text() -> str:
     lines = ["Thor L1 shortcuts", "-----------------"]
+    extra = "  NEW" if REMAP_TILE.get("new") else ""
+    lines.append(f"{REMAP_TILE['title']} — {REMAP_TILE['hint']}{extra}")
     for t in L1_TILES:
         extra = "  NEW" if t.get("new") else ""
         hint = f" — {t['hint']}" if t.get("hint") else ""

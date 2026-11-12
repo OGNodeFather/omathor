@@ -18,9 +18,8 @@ follows the kwin JSON and keeps 2.5. Layouts must fit either.
 Placement (do not just dump every overlay on the focused output):
   Full controller guide  → DSI-2 (top). Never DP-1 while a Thor panel is up.
   L1 shortcut tiles      → DSI-1 (bottom). Same fallback as the guide if DSI-1 is gone.
-  thor-controls / remap  → the screen it was launched from if that screen's logical
-                           width is ≥768 (the top panel, or a typical external);
-                           otherwise DSI-2; otherwise the largest remaining output.
+  thor-controls / remap  → `--output` if given, else the focused/launch screen
+                           (DSI-1 uses the narrow layout; DSI-2 / DP-1 the wide one).
   Lid closed + DP-1      → both UIs move to the external (clamshell).
   Only one Thor panel    → that panel hosts both (stacked, not clipped).
 """
@@ -33,7 +32,7 @@ from typing import Any
 
 from controls_table import BOTTOM, SCALE, TOP
 
-MIN_APP_LOGICAL_W = 768  # remap / thor-controls needs the top-panel width
+MIN_APP_LOGICAL_W = 0  # remap has a dedicated narrow layout for DSI-1 (496×432)
 
 # Headless renders / overflow checks: true runtime boxes plus the scale-2 alt.
 VERIFY_LAYOUTS = (
@@ -204,23 +203,27 @@ def pick_guide_outputs(mons: list[dict[str, Any]] | None = None) -> tuple[str, s
     return top, bot
 
 
-def pick_app_output(mons: list[dict[str, Any]] | None = None, focused: str | None = None) -> str:
+def pick_app_output(
+    mons: list[dict[str, Any]] | None = None,
+    focused: str | None = None,
+    forced: str | None = None,
+) -> str:
     """Screen for thor-controls / the remap app.
 
-    Launch-from screen if it is wide enough (top panel or a monitor), else the
-    top Thor panel, else the largest remaining output.
+    `--output` wins. Otherwise the launch/focused screen (narrow DSI-1 uses the
+    bottom layout). Else DSI-2, else the largest remaining output.
     """
     mons = list_hypr_monitors() if mons is None else mons
     by_name = {m["name"]: m for m in mons}
+    if forced and (not mons or forced in by_name):
+        return forced
     if focused is None:
         focused = next((m["name"] for m in mons if m.get("focused")), None)
-    if focused and focused in by_name and by_name[focused]["logical_w"] >= MIN_APP_LOGICAL_W:
+    if focused and focused in by_name:
         return focused
     names = _names(mons)
     if "DSI-2" in names:
         return "DSI-2"
-    if focused and focused in by_name:
-        return focused
     return _largest(mons) or os.environ.get("THOR_APP_OUTPUT", TOP["name"])
 
 

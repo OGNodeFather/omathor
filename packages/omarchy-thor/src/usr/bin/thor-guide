@@ -63,6 +63,28 @@ def _modefile() -> Path:
     return _runtime() / "mode"
 
 
+def _focusfile() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "thor-l1-focus"
+
+
+def write_l1_focus(name: str) -> None:
+    p = _focusfile()
+    if name:
+        p.write_text(name.strip() + "\n", encoding="utf-8")
+    else:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def read_l1_focus() -> str:
+    try:
+        return _focusfile().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _write_mode(mode: str) -> None:
     _modefile().write_text(mode + "\n", encoding="utf-8")
 
@@ -186,7 +208,7 @@ def run_overlay(want: str) -> int:
         layer = None
 
     theme = load_theme()
-    state = {"mode": want}  # both | l1 | hidden
+    state = {"mode": want, "l1_focus": ""}  # both | l1 | hidden
 
     app = Gtk.Application(application_id=APP_ID)
     windows: dict[str, Gtk.Window] = {}
@@ -194,9 +216,18 @@ def run_overlay(want: str) -> int:
     def dismiss(*_a) -> None:
         state["mode"] = "hidden"
         _write_mode("hidden")
+        write_l1_focus("")
         for w in list(windows.values()):
             w.close()
         app.quit()
+
+    def open_remap(output: str) -> None:
+        subprocess.Popen(
+            ["thor-controls", "--output", output],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        dismiss()
 
     def build_window(kind: str, output: str) -> Gtk.Window:
         hypr = hypr_output(output)
@@ -234,7 +265,8 @@ def run_overlay(want: str) -> int:
             cr.save()
             cr.rectangle(0, 0, cw, ch)
             cr.clip()
-            rec_holder[0] = paint(cr, k, theme, size=(cw, ch)).get("recorder")
+            rec_holder[0] = paint(cr, k, theme, size=(cw, ch),
+                focus=state.get("l1_focus") if k == "l1" else None).get("recorder")
             cr.restore()
 
         def hit_at(x, y, rec):
@@ -257,11 +289,7 @@ def run_overlay(want: str) -> int:
             lx, ly = x * sw / aw, y * sh / ah
             name = hit_at(lx, ly, rec)
             if name == "remap":
-                dismiss()
-                subprocess.Popen(
-                    ["thor-controls"], start_new_session=True,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
+                open_remap(intended["output"])
                 return
             dismiss()
 
@@ -317,6 +345,15 @@ def run_overlay(want: str) -> int:
         else:
             bind_monitor()
         win.connect("close-request", lambda *_: dismiss() or True)
+        if kind == "l1":
+            def poll_focus() -> bool:
+                got = read_l1_focus()
+                if got != state.get("l1_focus"):
+                    state["l1_focus"] = got
+                    area.queue_draw()
+                return state["mode"] != "hidden"
+
+            GLib.timeout_add(50, poll_focus)
         return win
 
     def show_both() -> None:
@@ -331,6 +368,8 @@ def run_overlay(want: str) -> int:
         _write_mode("both")
 
     def show_l1_only() -> None:
+        write_l1_focus("")
+        state["l1_focus"] = ""
         _top, bot = pick_guide_outputs()
         if "l1" not in windows:
             windows["l1"] = build_window("l1", bot)
@@ -383,6 +422,7 @@ def dispatch(argv: list[str]) -> int:
     if not args or args[0] in ("-h", "--help"):
         sys.stderr.write(
             "usage: thor-guide toggle|show|hide|show-l1|hide-l1|"
+            "l1-focus NAME|l1-open-remap|"
             "--text|--l1-show|--screenshot DIR|--check-overflow\n"
         )
         return 0 if args and args[0] in ("-h", "--help") else 2
@@ -400,6 +440,22 @@ def dispatch(argv: list[str]) -> int:
         return run_overlay("both")
     if cmd == "--daemon-l1":
         return run_overlay("l1")
+    if cmd == "l1-focus":
+        name = args[1] if len(args) > 1 else "remap"
+        write_l1_focus(name)
+        return 0
+    if cmd == "l1-open-remap":
+        _top, bot = pick_guide_outputs()
+        subprocess.Popen(
+            ["thor-controls", "--output", bot],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        pid = _running_pid()
+        if pid:
+            _send(pid, signal.SIGTERM)
+        write_l1_focus("")
+        return 0
 
     pid = _running_pid()
     mode = _read_mode()
