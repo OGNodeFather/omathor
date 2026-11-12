@@ -74,8 +74,12 @@ add("setup.thor.controller.mode-desktop", "mouse", "Desktop mode (right stick = 
 add("setup.thor.controller.mode-gamepad", "gamepad", "Gamepad mode (InputPlumber remap)", when=DM, checked="thor-pad-mode is gamepad", action="thor-pad-mode gamepad")
 # Overlay guide: Home, this row, the top-level Controller guide entry, panel Guide.
 add("setup.thor.controller.guide", "info", "Controller guide", when=W + " && omarchy-cmd-present thor-guide", action="thor-guide toggle")
-# fixes-24b: interactive button remapper (edits ~/.config/.../thor-desktop.yaml)
-add("setup.thor.controller.remap-buttons", "swap", "Remap buttons…", when=DM + " && omarchy-cmd-present thor-remap-menu",
+# GTK4 remap app; wizard remains as a fallback (thor-remap-menu).
+add("setup.thor.controller.remap-buttons", "swap", "Remap buttons…",
+    when=DM + " && omarchy-cmd-present thor-controls",
+    action="thor-controls")
+add("setup.thor.controller.remap-wizard", "swap", "Remap buttons (wizard)…",
+    when=DM + " && omarchy-cmd-present thor-remap-menu",
     action="thor-remap-menu")
 add("setup.thor.controller.inputplumber-on", "toggle", "InputPlumber on (remapping)", checked=is_("inputplumber", "on"), action="thor-menu ctl inputplumber on")
 add("setup.thor.controller.inputplumber-off", "toggleoff", "InputPlumber off (raw gamepad)", checked=is_("inputplumber", "off"), action="thor-menu ctl inputplumber off")

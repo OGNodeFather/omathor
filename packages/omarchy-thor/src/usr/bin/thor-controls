@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""AYN Thor remap app (thor-controls). GTK4 + gtk4-layer-shell.
+
+Sized at runtime from hyprctl / GdkMonitor (odd transform swap, then scale).
+Opens on the launch screen if that output is ≥768 logical px wide, else DSI-2.
+Writes ~/.config/omarchy-thor/controls.json (overrides only).
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+LIB_CANDIDATES = (
+    Path("/usr/lib/omarchy-thor"),
+    Path(__file__).resolve().parent.parent / "lib/omarchy-thor",
+)
+for _lib in LIB_CANDIDATES:
+    if (_lib / "controls_draw.py").is_file():
+        sys.path.insert(0, str(_lib))
+        break
+
+from controls_draw import (  # noqa: E402
+    ACTIONS,
+    DEFAULT_ACTION,
+    DEFAULT_SELECTED,
+    overflow_report,
+    paint_app,
+    render_all,
+    render_png,
+)
+from controls_model import generate, reset, set_desktop_action  # noqa: E402
+from guide_draw import load_theme  # noqa: E402
+from screens import (  # noqa: E402
+    REMAP_VERIFY,
+    find_gdk_monitor,
+    gdk_monitor_logical,
+    hypr_output,
+    logical_for,
+    pick_app_output,
+    resolve_surface_size,
+)
+
+APP_ID = "org.omarchy.thor-controls"
+NS = "thor-controls"
+
+
+def run_overlay() -> int:
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import GLib, Gtk
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as layer
+    except (ValueError, ImportError):
+        layer = None
+
+    theme = load_theme()
+    state = {"selected": DEFAULT_SELECTED, "action": DEFAULT_ACTION}
+
+    def apply_current() -> None:
+        try:
+            set_desktop_action(state["selected"], state["action"])
+            generate()
+        except Exception as e:
+            sys.stderr.write(f"thor-controls: {e}\n")
+
+    app = Gtk.Application(application_id=APP_ID)
+
+    def dismiss(*_a) -> None:
+        app.quit()
+
+    def hit_at(x, y, rec):
+        skip = {"page", "detail"}
+        for name, bx, by, bw, bh in reversed(rec.boxes):
+            if name in skip:
+                continue
+            if bx <= x <= bx + bw and by <= y <= by + bh:
+                return name
+        return None
+
+    def on_click(_g, _n, x, y, rec_holder, intended):
+        rec = rec_holder[0]
+        if rec is None:
+            return
+        area = rec_holder[1]
+        aw, ah = area.get_width(), area.get_height()
+        if aw <= 0 or ah <= 0:
+            return
+        sw, sh = intended["size"]
+        lx, ly = x * sw / aw, y * sh / ah
+        name = hit_at(lx, ly, rec)
+        if not name:
+            return
+        if name == "close":
+            dismiss()
+        elif name.startswith("row-"):
+            state["selected"] = name[4:]
+            area.queue_draw()
+        elif name.startswith("action-"):
+            aid = name[7:]
+            if aid in ("key_combo", "omarchy", "scroll", "command"):
+                return  # Phase 4 follow-up: pickers
+            state["action"] = aid
+            apply_current()
+            area.queue_draw()
+        elif name == "reset-one":
+            try:
+                set_desktop_action(state["selected"], "stock")
+                generate()
+            except Exception as e:
+                sys.stderr.write(f"thor-controls: {e}\n")
+            area.queue_draw()
+        elif name == "reset-all":
+            reset()
+            area.queue_draw()
+        elif name == "save":
+            apply_current()
+            subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+            dismiss()
+        elif name == "try":
+            apply_current()
+            subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+
+            def revert():
+                reset()
+                subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+                return False
+            GLib.timeout_add_seconds(15, revert)
+
+    def build() -> Gtk.Window:
+        output = pick_app_output()
+        hypr = hypr_output(output)
+        logical = logical_for(output)
+        logical = (max(int(logical[0]), 1), max(int(logical[1]), 1))
+        origin = (hypr["x"], hypr["y"]) if hypr else None
+        intended = {"size": logical, "output": output}
+
+        win = Gtk.ApplicationWindow(application=app, title="Thor controls")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        area = Gtk.DrawingArea()
+        area.set_hexpand(True)
+        area.set_vexpand(True)
+        rec_holder: list = [None, area]
+
+        def apply_size(sz: tuple[int, int]) -> None:
+            intended["size"] = (max(int(sz[0]), 1), max(int(sz[1]), 1))
+            win.set_default_size(*intended["size"])
+            win.set_size_request(*intended["size"])
+            area.set_content_width(intended["size"][0])
+            area.set_content_height(intended["size"][1])
+
+        def draw(_a, cr, w, h):
+            sw, sh = intended["size"]
+            cw = w if w >= 64 else sw
+            ch = h if h >= 64 else sh
+            cw, ch = min(int(cw), sw), min(int(ch), sh)
+            if cw <= 0 or ch <= 0:
+                return
+            cr.save()
+            cr.rectangle(0, 0, cw, ch)
+            cr.clip()
+            rec_holder[0] = paint_app(
+                cr, theme, selected=state["selected"], action=state["action"],
+                size=(cw, ch),
+            )["recorder"]
+            cr.restore()
+
+        apply_size(logical)
+        area.set_draw_func(draw)
+        click = Gtk.GestureClick()
+        click.connect(
+            "released",
+            lambda g, n, x, y: on_click(g, n, x, y, rec_holder, intended),
+        )
+        area.add_controller(click)
+        win.set_child(area)
+
+        def bind_monitor() -> bool:
+            mon = find_gdk_monitor(output, intended["size"], origin)
+            if mon is None:
+                return False
+            gdk_sz = gdk_monitor_logical(mon)
+            apply_size(resolve_surface_size(logical, gdk_sz))
+            if layer is not None:
+                layer.set_monitor(win, mon)
+                layer.set_anchor(win, layer.Edge.BOTTOM, True)
+            else:
+                win.fullscreen_on_monitor(mon)
+            return True
+
+        if layer is not None:
+            layer.init_for_window(win)
+            layer.set_namespace(win, NS)
+            layer.set_layer(win, layer.Layer.OVERLAY)
+            layer.set_anchor(win, layer.Edge.LEFT, True)
+            layer.set_anchor(win, layer.Edge.RIGHT, True)
+            layer.set_anchor(win, layer.Edge.TOP, True)
+            layer.set_anchor(win, layer.Edge.BOTTOM, False)
+            layer.set_exclusive_zone(win, -1)
+            layer.set_keyboard_mode(win, layer.KeyboardMode.ON_DEMAND)
+            for edge in (
+                layer.Edge.LEFT, layer.Edge.RIGHT, layer.Edge.TOP, layer.Edge.BOTTOM,
+            ):
+                layer.set_margin(win, edge, 0)
+            if not bind_monitor():
+                tries = {"n": 0}
+
+                def retry() -> bool:
+                    tries["n"] += 1
+                    if bind_monitor() or tries["n"] >= 8:
+                        return False
+                    return True
+
+                GLib.timeout_add(80, retry)
+        else:
+            bind_monitor()
+        win.connect("close-request", lambda *_: dismiss() or True)
+        return win
+
+    def on_activate(_app):
+        build().present()
+
+    app.connect("activate", on_activate)
+    return app.run([])
+
+
+def cmd_check_overflow() -> int:
+    theme = load_theme()
+    bad: list[str] = []
+    for spec in REMAP_VERIFY:
+        hits = overflow_report(
+            theme, logical=spec["logical"], scale=spec["scale"], dpi=spec["dpi"],
+        )
+        if hits:
+            bad.extend(f"{spec['name']}: {h}" for h in hits)
+        else:
+            lw, lh = spec["logical"]
+            print(f"ok {spec['name']} {lw}x{lh} logical @ scale {spec['scale']}")
+    if bad:
+        for b in bad:
+            print(f"OVERFLOW {b}")
+        return 1
+    return 0
+
+
+def cmd_screenshot(dest: str) -> int:
+    d = Path(dest)
+    if d.suffix.lower() == ".png":
+        info = render_png(d)
+        print(f"remap {info['png_w']}x{info['png_h']} -> {info['path']}")
+        return 0
+    d.mkdir(parents=True, exist_ok=True)
+    bad: list[str] = []
+    for info, spec in zip(render_all(d), REMAP_VERIFY):
+        print(
+            f"{spec['name']} {info['png_w']}x{info['png_h']} "
+            f"logical {spec['logical'][0]}x{spec['logical'][1]} "
+            f"@ {spec['scale']} -> {info['path']}"
+        )
+        bad.extend(overflow_report(
+            logical=spec["logical"], scale=spec["scale"], dpi=spec["dpi"],
+        ))
+    if bad:
+        print("overflow:", file=sys.stderr)
+        for b in bad:
+            print(f"  {b}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    args = argv[1:]
+    cmd = args[0] if args else "show"
+    if cmd in ("-h", "--help"):
+        sys.stderr.write(
+            "usage: thor-controls [show|--screenshot DIR|--check-overflow|--reset]\n"
+        )
+        return 0
+    if cmd == "--reset":
+        reset()
+        print("reset")
+        return 0
+    if cmd == "--check-overflow":
+        return cmd_check_overflow()
+    if cmd == "--screenshot":
+        dest = args[1] if len(args) > 1 else "docs/controls"
+        return cmd_screenshot(dest)
+    if cmd in ("show", "--show"):
+        return run_overlay()
+    sys.stderr.write(f"unknown command {cmd}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
