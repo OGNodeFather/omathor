@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Apply ~/.config/omarchy-thor/controls.json on top of stock thor-desktop.yaml.
+
+Writes thor-desktop.generated.yaml. On any parse error, exits 1 and leaves
+the previous generated file alone so thor-pad-mode can fall back to stock.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_lib = Path(__file__).resolve().parent.parent / "lib" / "omarchy-thor"
+if _lib.is_dir():
+    sys.path.insert(0, str(_lib))
+else:
+    sys.path.insert(0, "/usr/lib/omarchy-thor")
+
+from controls_model import generate, reset  # noqa: E402
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0] if argv else "apply"
+    try:
+        if cmd in ("-h", "--help"):
+            print("usage: thor-controls-apply [apply|reset]")
+            return 0
+        if cmd == "reset":
+            reset()
+            print("reset controls.json")
+            return 0
+        path = generate()
+        print(path)
+        return 0
+    except Exception as e:
+        print(f"thor-controls-apply: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
