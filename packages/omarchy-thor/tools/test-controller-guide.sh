@@ -149,6 +149,7 @@ PY
 echo "=== text guide is generated from the same table ==="
 out=$("$BIN/thor-guide" --text)
 printf '%s\n' "$out" | grep -q 'on-screen keyboard' && ok "--text lists OSK" || bad "--text OSK"
+printf '%s\n' "$out" | grep -q 'browser / files' && ok "--text lists Back as browser/files" || bad "--text Back"
 printf '%s\n' "$out" | grep -q 'InputPlumber remap only' && ok "--text IP remap wording" || bad "--text IP"
 printf '%s\n' "$out" | grep -q 'AYN key' && ok "--text AYN key" || bad "--text AYN"
 printf '%s\n' "$out" | grep -qi 'control panel' && ok "--text control panel" || bad "--text panel"

@@ -85,14 +85,20 @@ mapping:
       gamepad:
         button: Select
 
-  - name: F1 Key
+  - name: Back Button
     source_events:
       - evdev:
           event_type: KEY
           event_code: BTN_BACK
           value_type: button
     target_event:
-      keyboard: KeyF1
+      # Not KeyF1: that leaked F1/help into every profile, including gamepad.
+      # QuickAccess is a gamepad capability the DualSense target does not emit, so
+      # gamepad mode drops Back. Desktop profile maps it to KeyBack (XF86Back).
+      # Unverified on InputPlumber 0.83 hardware — if the cap map fails to load,
+      # revert this mapping to keyboard KeyF14 (XF86Launch5).
+      gamepad:
+        button: QuickAccess
 
   - name: Home Key
     source_events:

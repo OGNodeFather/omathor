@@ -78,7 +78,7 @@ DESKTOP_CARDS = [
             {"glyph": [{"k": "face", "pos": "north", "letter": "X"}], "title": "Escape", "hint": ""},
             {"glyph": [{"k": "face", "pos": "west", "letter": "Y"}],
              "title": "On-screen keyboard", "hint": "also at the lock screen", "new": True},
-            {"glyph": [{"k": "back"}], "title": "Back", "hint": "F1 (help)", "new": False},
+            {"glyph": [{"k": "back"}], "title": "Back", "hint": "browser / files", "new": True},
             {"glyph": [{"k": "select"}], "title": "Omarchy menu", "hint": ""},
         ],
     },
@@ -147,7 +147,7 @@ L1_BINDS = [
     ("XF86Launch6", "previous workspace"),
     ("XF86Launch7", "next workspace"),
     ("XF86Launch8", "fullscreen"),          # L1+Home; Home alone = this guide
-    ("F1", "screenshot"),
+    ("XF86Back", "screenshot"),
     ("XF86AudioRaiseVolume", "brightness up"),
     ("XF86AudioLowerVolume", "brightness down"),
     ("mouse:273", "toggle floating"),       # A / East / L2
@@ -177,7 +177,7 @@ def text_guide(columns: int = 80) -> str:
         "Select       Omarchy menu",
         "Home         this guide",
         "AYN key      desktop <-> gamepad",
-        "Back         F1 (help)",
+        "Back         browser / files (XF86Back)",
         "Power        menu; hold 5 s = shut down",
     ]
     right = ["HOLD L1 +"]
