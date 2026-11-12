@@ -47,7 +47,7 @@ local LAYER = {
   { "A",      "toggle floating",   "mouse:273", hl.dsp.window.float({ action = "toggle" }) }, -- A = right / East / L2; was close (easy accidental L1+L2)
   { "Y",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- Y = left / West / KEY_F18; Y without L1 also toggles the OSK
   { "X",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- X = top / North / Esc; panel v1 (L1+Home takes fullscreen)
-  { "Start",  "power menu",        "Return", "omarchy-menu toggle system" },                -- was Omarchy menu (dup of Select); SUPER+ESCAPE
+  { "Start",  "power menu",        "Return", "omarchy-menu toggle system" },                -- SUPER+ESCAPE / Power key also open it
   { "Select", "close window",      "SUPER + SPACE", hl.dsp.window.close() },                -- was toggle floating; Select is a deliberate reach
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
   -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK →
@@ -72,8 +72,30 @@ local LAYER = {
   { "Vol Down", "brightness down", "XF86AudioLowerVolume", "thor-brightness --screen focused 5%-", { repeating = true, locked = true } },
 }
 
+-- Optional user L1 overrides from thor-controls (Hold L1 tab). Start stays Power.
+do
+  local home = os.getenv("HOME") or ""
+  local ok, custom = pcall(dofile, home .. "/.config/omarchy-thor/thor-l1.generated.lua")
+  if ok and type(custom) == "table" then
+    for _, row in ipairs(LAYER) do
+      if row[1] ~= "Start" and custom[row[1]] ~= nil then
+        row[4] = custom[row[1]]
+      end
+    end
+  end
+end
+
 local held, used, shown = false, false, false
 local timer
+
+local function legend_focus()
+  local xd = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+  local f = io.open(xd .. "/thor-l1-focus", "r")
+  if not f then return "" end
+  local s = (f:read("*l") or ""):gsub("%s+$", "")
+  f:close()
+  return s
+end
 
 -- string = shell command; plain table = several dispatchers in order; anything else (a
 -- dispatcher object or a function) goes through hl.dispatch, which accepts both
@@ -125,7 +147,21 @@ o.bind("F19", nil, function() if held then leave() end end,
 hl.define_submap(SUBMAP, function()
   for _, row in ipairs(LAYER) do
     local action, opts = row[4], row[5] or {}
-    o.bind(row[3], "Controller L1 + " .. row[1] .. ": " .. row[2], function()
+    local name, key = row[1], row[3]
+    o.bind(key, "Controller L1 + " .. name .. ": " .. row[2], function()
+      -- Legend-local: D-pad focuses the Remap tile; A confirms only when it is
+      -- focused. Bare A (no D-pad) still floats. Not a new LAYER bind.
+      if shown and (name == "D-pad up" or name == "D-pad down"
+                    or name == "D-pad left" or name == "D-pad right") then
+        hl.exec_cmd("thor-guide l1-focus remap")
+        return
+      end
+      if shown and name == "A" and legend_focus() == "remap" then
+        used = true
+        hide_legend()
+        hl.exec_cmd("thor-guide l1-open-remap")
+        return
+      end
       used = true
       hide_legend()
       run(action)

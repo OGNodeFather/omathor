@@ -22,6 +22,7 @@ from controls_table import (
     DESKTOP_CARDS,
     FOOTER,
     L1_TILES,
+    REMAP_TILE,
     SCALE,
     THEME,
     TOP,
@@ -697,9 +698,7 @@ def paint_full(
     cr.stroke()
     _text(cr, ayn_x + pw2 / 2, TOP_PAD + 16, lab2, theme["muted"], 8, anchor="center")
 
-    hint = "tap anywhere · Home closes"
-    _text(cr, W - TOP_PAD - 28, TOP_PAD + 17, hint, theme["muted"], 8.5, anchor="right")
-    # close button
+    # close button (far right)
     cx, cy, crd = W - TOP_PAD - 12, TOP_PAD + 14, 9
     _circle(cr, cx, cy, crd, fill=None, stroke=theme["border"], lw=1.1)
     _set(cr, theme["fg"])
@@ -717,6 +716,21 @@ def paint_full(
     hx = max(2.0, hx)
     canvas.add("close", hx, hy, hit, min(hit, H - hy - 2))
     canvas.tap("close", hit, hit)
+
+    # Remap buttons — 48dp hit, header chip left of close (does not overlap close).
+    _font(cr, 8, "bold")
+    rlab = "Remap buttons"
+    rtw = cr.text_extents(rlab).width
+    rpw = rtw + 16
+    rph = max(16.0, TOP_TAP_48DP)
+    rx = hx - 6 - rpw
+    ry = max(2.0, TOP_PAD + 14 - rph / 2)
+    _rr(cr, rx, TOP_PAD + 5, rpw, 16, 8)
+    _set(cr, theme["accent"])
+    cr.fill()
+    _text(cr, rx + rpw / 2, TOP_PAD + 16, rlab, theme["page"], 8, "bold", anchor="center")
+    canvas.add("remap", rx, ry, rpw, rph)
+    canvas.tap("remap", rpw, rph)
 
     # three cards
     cards_y = TOP_HEADER_H + 4
@@ -822,30 +836,52 @@ def paint_l1(
     theme: dict,
     rec: Recorder | None = None,
     size: tuple[int, int] | None = None,
+    focus: str | None = None,
 ) -> dict:
     rec, canvas, W, H, out_w, out_h, sx, sy = _begin_output(
         cr, theme, rec, size, BOTTOM["logical"]
     )
 
-    # header: HOLD L1 shortcuts
-    hx = BOT_PAD + 2
-    _text(cr, hx, BOT_PAD + 18, "HOLD", theme["yellow"], 8, "bold")
-    hx += 32
-    hx += paint_glyphs(cr, hx, BOT_PAD + 14, [{"k": "bumper", "t": "L1"}], theme, 30) + 6
-    _text(cr, hx, BOT_PAD + 18, "shortcuts", theme["fg"], 15, "bold")
-    _text(cr, W - BOT_PAD, BOT_PAD + 18, "release L1 to close", theme["muted"], 8.5, anchor="right")
+    pad = 6.0
+    bar_h = max(BOTTOM_TAP_48DP, 52.0)
+    bar_x, bar_y, bar_w = pad, 5.0, W - 2 * pad
+    title_w = 168
+    _text(cr, bar_x + 6, bar_y + 18, "HOLD", theme["yellow"], 8, "bold")
+    hx = bar_x + 38
+    hx += paint_glyphs(cr, hx, bar_y + 16, [{"k": "bumper", "t": "L1"}], theme, 30) + 6
+    _text(cr, hx, bar_y + 20, "shortcuts", theme["fg"], 13, "bold")
+    _text(cr, bar_x + 6, bar_y + bar_h - 10, "release L1 to close", theme["muted"], 8)
 
-    grid_y = BOT_HEADER_H + 2
-    cols, rows = 2, 7
-    gap = BOT_GAP
-    grid_h = H - grid_y - BOT_PAD
-    tile_w = (W - 2 * BOT_PAD - gap) / cols
-    tile_h = (grid_h - (rows - 1) * gap) / rows
+    rx = bar_x + title_w
+    rw, ry, rh = bar_w - title_w, bar_y, bar_h
+    focused = focus == "remap"
+    _rr(cr, rx, ry, rw, rh, 9)
+    _set(cr, "#243044" if focused else theme["card"])
+    cr.fill_preserve()
+    _set(cr, theme["accent"] if focused else theme["border"])
+    cr.set_line_width(1.8 if focused else 1.0)
+    cr.stroke()
+    gy = ry + rh / 2
+    paint_glyphs(cr, rx + 10, gy, REMAP_TILE["glyph"], theme, 90)
+    _title_block(
+        cr, rx + 92, gy, REMAP_TILE["title"], REMAP_TILE["hint"],
+        bool(REMAP_TILE.get("new")), theme, rw - 102, fs=12.0, hint_fs=8.5,
+    )
+    canvas.add("remap", rx, ry, rw, rh)
+    canvas.tap("remap", rw, rh)
+
+    grid_y = bar_y + bar_h + 3
+    bot = 6
+    cols, rows_n = 2, 7
+    gap = 2.5
+    grid_h = H - grid_y - bot
+    tile_w = (W - 2 * pad - gap) / cols
+    tile_h = (grid_h - (rows_n - 1) * gap) / rows_n
     canvas.tap("l1-tile-min", tile_w, tile_h)
 
     for i, tile in enumerate(L1_TILES):
         c, r = i % cols, i // cols
-        x = BOT_PAD + c * (tile_w + gap)
+        x = pad + c * (tile_w + gap)
         y = grid_y + r * (tile_h + gap)
         _rr(cr, x, y, tile_w, tile_h, 9)
         _set(cr, theme["card"])
@@ -856,22 +892,20 @@ def paint_l1(
         canvas.add(f"tile-{i}-{tile['title']}", x, y, tile_w, tile_h)
         canvas.tap(f"tile-{i}", tile_w, tile_h)
         gy = y + tile_h / 2
-        paint_glyphs(cr, x + BOT_TILE_PAD_X, gy, tile["glyph"], theme, BOT_GLYPH_W)
-        tx = x + BOT_TILE_PAD_X + BOT_GLYPH_W
-        max_w = tile_w - BOT_GLYPH_W - BOT_TILE_PAD_X * 2
-        _title_block(cr, tx, gy, tile["title"], tile.get("hint") or "",
-                     bool(tile.get("new")), theme, max_w)
+        paint_glyphs(cr, x + 8, gy, tile["glyph"], theme, 88)
+        _title_block(
+            cr, x + 96, gy, tile["title"], tile.get("hint") or "",
+            bool(tile.get("new")), theme, tile_w - 108, fs=11.5, hint_fs=8.0,
+        )
 
     cr.restore()
-    tile_h_out = tile_h * sy
-    tile_w_out = tile_w * sx
     return {
         "kind": "l1",
         "logical": (out_w, out_h),
         "px": (int(round(out_w * SCALE)), int(round(out_h * SCALE))),
         "recorder": rec,
-        "tile_h": tile_h_out,
-        "tile_w": tile_w_out,
+        "tile_h": tile_h * sy,
+        "tile_w": tile_w * sx,
         "min_tap": BOTTOM_TAP_48DP,
         "scale_xy": (sx, sy),
     }
@@ -882,10 +916,11 @@ def paint(
     kind: str,
     theme: dict | None = None,
     size: tuple[int, int] | None = None,
+    focus: str | None = None,
 ) -> dict:
     theme = theme or load_theme()
     if kind in ("l1", "bottom"):
-        return paint_l1(cr, theme, size=size)
+        return paint_l1(cr, theme, size=size, focus=focus)
     return paint_full(cr, theme, size=size)
 
 
@@ -928,13 +963,19 @@ def overflow_report(
     info = paint(cr, kind, theme, size=(int(lw), int(lh)))
     rec: Recorder = info["recorder"]
     bad = rec.overflows()
+    d = float(spec["dpi"] if dpi is None else dpi)
+    floor = 48.0 * (d / 160.0) / sc - 0.5
     if kind in ("l1", "bottom"):
-        d = float(spec["dpi"] if dpi is None else dpi)
-        floor = 48.0 * (d / 160.0) / sc - 0.5
         th = info.get("tile_h", 0)
         if th < floor:
             bad.append(
                 f"L1 tile height {th:.1f} < 48dp floor {floor:.1f} "
+                f"at {lw}×{lh} scale {sc}"
+            )
+    for name, w, h in rec.taps:
+        if name in ("close", "remap") and min(w, h) < floor:
+            bad.append(
+                f"{name} tap {w:.1f}×{h:.1f} < 48dp floor {floor:.1f} "
                 f"at {lw}×{lh} scale {sc}"
             )
     return bad

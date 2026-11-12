@@ -3,13 +3,15 @@
 """AYN Thor remap app (thor-controls). GTK4 + gtk4-layer-shell.
 
 Sized at runtime from hyprctl / GdkMonitor (odd transform swap, then scale).
-Opens on the launch screen if that output is ≥768 logical px wide, else DSI-2.
-Writes ~/.config/omarchy-thor/controls.json (overrides only).
+`--output` pins the screen; otherwise the focused/launch output (DSI-1 uses
+the narrow layout). Writes ~/.config/omarchy-thor/controls.json (overrides only).
+AYN and L1 stay reserved. Try 15 s Keep/Undo reverts only the edited button.
 """
 from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 LIB_CANDIDATES = (
@@ -21,16 +23,38 @@ for _lib in LIB_CANDIDATES:
         sys.path.insert(0, str(_lib))
         break
 
+from controls_capture import capture_button, watch_buttons  # noqa: E402
 from controls_draw import (  # noqa: E402
+    ACTION_LABELS,
     ACTIONS,
     DEFAULT_ACTION,
     DEFAULT_SELECTED,
+    SCREENSHOT_VIEWS,
+    TAB_IDS,
+    actions_for,
     overflow_report,
     paint_app,
     render_all,
     render_png,
+    render_views,
+    rows_for,
 )
-from controls_model import generate, reset, set_desktop_action  # noqa: E402
+from controls_model import (  # noqa: E402
+    COMMAND_SLOTS,
+    KEY_PICKER,
+    OMARCHY_PICKER,
+    SCROLL_PICKER,
+    current_action,
+    current_app_action,
+    focused_window_class,
+    generate,
+    reset,
+    restore_button,
+    set_action,
+    set_app_override,
+    set_command,
+    snapshot_button,
+)
 from guide_draw import load_theme  # noqa: E402
 from screens import (  # noqa: E402
     REMAP_VERIFY,
@@ -44,9 +68,94 @@ from screens import (  # noqa: E402
 
 APP_ID = "org.omarchy.thor-controls"
 NS = "thor-controls"
+META_ACTIONS = {"key_combo", "omarchy", "scroll", "command"}
+IP_TO_L1 = {
+    "DPadUp": "D-pad up",
+    "DPadDown": "D-pad down",
+    "DPadLeft": "D-pad left",
+    "DPadRight": "D-pad right",
+    "South": "B",
+    "East": "A",
+    "West": "Y",
+    "North": "X",
+    "Select": "Select",
+    "RightBumper": "R1",
+    "QuickAccess": "Back",
+    "LeftStick": "L3",
+    "RightStick": "R3",
+    "Guide": "Home",
+    "LeftTrigger": "A",
+    "RightTrigger": "B",
+}
+NAV_FROM_PAD = {
+    "DPadUp": "up",
+    "DPadDown": "down",
+    "DPadLeft": "left",
+    "DPadRight": "right",
+    "East": "confirm",
+    "Start": "confirm",
+    "South": "back",
+    "North": "back",
+}
 
 
-def run_overlay() -> int:
+def _layer(tab: str) -> str:
+    return "desktop" if tab == "perapp" else tab
+
+
+def _stock_title(tab: str, btn: str) -> str:
+    for row in rows_for(tab):
+        if row["id"] == btn:
+            return row["title"]
+    return btn
+
+
+def _live_label(tab: str, btn: str, app_class: str) -> str:
+    if tab == "perapp":
+        act = current_app_action(app_class, btn) if app_class else "stock"
+    else:
+        act = current_action(tab, btn)
+    if act == "stock":
+        return _stock_title(tab, btn)
+    return ACTION_LABELS.get(act, act)
+
+
+def _parse_output(args: list[str]) -> tuple[list[str], str | None]:
+    out: list[str] = []
+    forced = None
+    i = 0
+    while i < len(args):
+        if args[i] == "--output" and i + 1 < len(args):
+            forced = args[i + 1]
+            i += 2
+            continue
+        if args[i].startswith("--output="):
+            forced = args[i].split("=", 1)[1]
+            i += 1
+            continue
+        out.append(args[i])
+        i += 1
+    return out, forced
+
+
+def _hypr_reload() -> None:
+    subprocess.run(["hyprctl", "reload"], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _reload_runtime(tab: str, action: str | None = None) -> None:
+    try:
+        if tab == "gamepad":
+            subprocess.run(["thor-pad-mode", "gamepad", "--quiet"], check=False)
+        elif tab in ("desktop", "perapp"):
+            subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+        if tab == "l1" or (action or "").startswith("cmd_"):
+            _hypr_reload()
+    except OSError:
+        pass
+
+
+def run_overlay(forced_output: str | None = None) -> int:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -58,19 +167,402 @@ def run_overlay() -> int:
         layer = None
 
     theme = load_theme()
-    state = {"selected": DEFAULT_SELECTED, "action": DEFAULT_ACTION}
+    app_class = focused_window_class()
+    state = {
+        "tab": "desktop",
+        "view": "main",
+        "selected": DEFAULT_SELECTED,
+        "action": DEFAULT_ACTION,
+        "current": _live_label("desktop", DEFAULT_SELECTED, app_class),
+        "focus": "row-West",
+        "list_scroll": 0,
+        "pick_index": 0,
+        "pick_scroll": 0,
+        "try_left": 15,
+        "app_class": app_class,
+        "command_text": "",
+        "command_slot": "cmd_f13",
+        "try_snap": None,
+        "try_btn": None,
+        "try_layer": None,
+        "try_class": None,
+        "capturing": False,
+    }
+    stop_nav = {"v": False}
+    rec_holder: list = [None, None]
+    try_timer = {"id": 0}
+    area_ref: dict = {}
+    entry_ref: dict = {}
 
-    def apply_current() -> None:
+    def ui() -> dict:
+        return {
+            "tab": state["tab"],
+            "view": state["view"],
+            "selected": state["selected"],
+            "action": state["action"],
+            "current": state["current"],
+            "focus": state["focus"],
+            "list_scroll": state["list_scroll"],
+            "pick_index": state["pick_index"],
+            "pick_scroll": state["pick_scroll"],
+            "try_left": state["try_left"],
+            "app_class": state["app_class"] or "focused app",
+            "command_text": state["command_text"],
+            "command_slot": state["command_slot"],
+        }
+
+    def redraw() -> None:
+        area = area_ref.get("a")
+        entry = entry_ref.get("e")
+        if entry is not None:
+            entry.set_visible(state["view"] == "command")
+        if area is not None:
+            area.queue_draw()
+
+    def refresh_current() -> None:
+        state["current"] = _live_label(state["tab"], state["selected"], state["app_class"])
+
+    def picker_items() -> list[tuple[str, str]]:
+        return {
+            "keys": KEY_PICKER,
+            "omarchy": OMARCHY_PICKER,
+            "scroll": SCROLL_PICKER,
+            "command": COMMAND_SLOTS,
+        }.get(state["view"], [])
+
+    def apply_pending() -> bool:
+        tab, btn, act = state["tab"], state["selected"], state["action"]
+        if act in META_ACTIONS:
+            return False
         try:
-            set_desktop_action(state["selected"], state["action"])
+            if tab == "perapp":
+                cls = state["app_class"] or focused_window_class() or "unknown"
+                state["app_class"] = cls
+                set_app_override(cls, btn, act)
+            else:
+                set_action(tab, btn, act)
+            if act in dict(COMMAND_SLOTS) and state["command_text"]:
+                set_command(act, state["command_text"])
             generate()
+            _reload_runtime(tab, act)
+            refresh_current()
+            return True
         except Exception as e:
             sys.stderr.write(f"thor-controls: {e}\n")
+            return False
 
-    app = Gtk.Application(application_id=APP_ID)
+    def cancel_try_timer() -> None:
+        if try_timer["id"]:
+            GLib.source_remove(try_timer["id"])
+            try_timer["id"] = 0
 
-    def dismiss(*_a) -> None:
-        app.quit()
+    def undo_try() -> None:
+        cancel_try_timer()
+        layer_n = state.get("try_layer")
+        btn = state.get("try_btn")
+        if layer_n and btn:
+            try:
+                restore_button(
+                    layer_n, btn, state.get("try_snap"),
+                    app_class=state.get("try_class"),
+                )
+                generate()
+                _reload_runtime(layer_n if layer_n != "perapp" else "desktop")
+            except Exception as e:
+                sys.stderr.write(f"thor-controls: undo {e}\n")
+        state["try_snap"] = state["try_btn"] = state["try_layer"] = None
+        state["view"] = "main"
+        refresh_current()
+        redraw()
+
+    def keep_try() -> None:
+        cancel_try_timer()
+        state["try_snap"] = state["try_btn"] = state["try_layer"] = None
+        state["view"] = "main"
+        refresh_current()
+        redraw()
+
+    def start_try() -> None:
+        tab, btn = state["tab"], state["selected"]
+        if state["action"] in META_ACTIONS:
+            return
+        cancel_try_timer()
+        state["try_layer"] = tab
+        state["try_btn"] = btn
+        state["try_class"] = state["app_class"] if tab == "perapp" else None
+        state["try_snap"] = snapshot_button(tab, btn, app_class=state["try_class"])
+        if not apply_pending():
+            state["try_snap"] = state["try_btn"] = state["try_layer"] = None
+            return
+        state["view"] = "try"
+        state["try_left"] = 15
+        state["focus"] = "keep"
+
+        def tick() -> bool:
+            if state["view"] != "try":
+                return False
+            state["try_left"] -= 1
+            if state["try_left"] <= 0:
+                undo_try()
+                return False
+            redraw()
+            return True
+
+        try_timer["id"] = GLib.timeout_add_seconds(1, tick)
+        redraw()
+
+    def open_picker(kind: str) -> None:
+        state["view"] = kind
+        state["pick_index"] = 0
+        state["pick_scroll"] = 0
+        items = picker_items()
+        if items:
+            state["focus"] = f"pick-{items[0][0]}"
+        redraw()
+
+    def choose_picker() -> None:
+        items = picker_items()
+        if not items:
+            state["view"] = "main"
+            redraw()
+            return
+        idx = max(0, min(state["pick_index"], len(items) - 1))
+        aid, _lab = items[idx]
+        if state["view"] == "command":
+            state["command_slot"] = aid
+        state["action"] = aid
+        state["view"] = "main"
+        state["focus"] = f"action-{aid}" if aid in dict(ACTIONS) else "try"
+        redraw()
+
+    def back() -> None:
+        if state["view"] == "try":
+            undo_try()
+            return
+        if state["view"] != "main":
+            state["capturing"] = False
+            state["view"] = "main"
+            state["focus"] = f"row-{state['selected']}"
+            redraw()
+            return
+        dismiss()
+
+    def start_capture() -> None:
+        if state["capturing"]:
+            return
+        state["view"] = "capture"
+        state["capturing"] = True
+        state["focus"] = "cancel"
+        redraw()
+        cancelled = {"v": False}
+
+        def work() -> None:
+            result = capture_button(8.0, lambda: cancelled["v"] or not state["capturing"])
+            GLib.idle_add(on_captured, result)
+
+        def on_cancel_flag() -> None:
+            cancelled["v"] = True
+
+        state["_cancel_capture"] = on_cancel_flag
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_captured(result: dict) -> bool:
+        state["capturing"] = False
+        btn = result.get("button")
+        if not btn:
+            state["view"] = "main"
+            redraw()
+            return False
+        tab = state["tab"]
+        if tab == "l1":
+            mapped = IP_TO_L1.get(btn)
+            if not mapped or mapped in ("Start",):
+                state["view"] = "main"
+                redraw()
+                return False
+            btn = mapped
+        ids = {r["id"] for r in rows_for(tab)}
+        if btn in ids:
+            state["selected"] = btn
+            state["focus"] = f"row-{btn}"
+            refresh_current()
+            live = current_app_action(state["app_class"], btn) if tab == "perapp" else current_action(tab, btn)
+            if live != "stock":
+                state["action"] = live
+        state["view"] = "main"
+        redraw()
+        return False
+
+    def activate(name: str | None) -> None:
+        if not name:
+            return
+        if name == "close":
+            dismiss()
+        elif name.startswith("tab-"):
+            lab = name[4:]
+            tab = TAB_IDS.get(lab, "desktop")
+            state["tab"] = tab
+            state["view"] = "main"
+            rows = rows_for(tab)
+            if rows:
+                state["selected"] = rows[0]["id"]
+            state["list_scroll"] = 0
+            state["focus"] = name
+            if tab == "perapp":
+                state["app_class"] = focused_window_class()
+            acts = actions_for(tab)
+            if acts:
+                state["action"] = acts[0][0]
+            refresh_current()
+            redraw()
+        elif name.startswith("row-"):
+            state["selected"] = name[4:]
+            state["focus"] = name
+            refresh_current()
+            redraw()
+        elif name.startswith("action-"):
+            aid = name[7:]
+            state["focus"] = name
+            if aid == "key_combo":
+                open_picker("keys")
+            elif aid == "omarchy":
+                open_picker("omarchy")
+            elif aid == "scroll":
+                open_picker("scroll")
+            elif aid == "command":
+                open_picker("command")
+            else:
+                state["action"] = aid
+                redraw()
+        elif name.startswith("pick-"):
+            items = picker_items()
+            aid = name[5:]
+            for i, (a, _l) in enumerate(items):
+                if a == aid:
+                    state["pick_index"] = i
+                    break
+            state["focus"] = name
+            redraw()
+        elif name == "capture":
+            start_capture()
+        elif name == "cancel":
+            state["capturing"] = False
+            cb = state.get("_cancel_capture")
+            if cb:
+                cb()
+            state["view"] = "main"
+            redraw()
+        elif name == "back":
+            back()
+        elif name == "choose":
+            choose_picker()
+        elif name == "try":
+            start_try()
+        elif name == "keep":
+            keep_try()
+        elif name == "undo":
+            undo_try()
+        elif name == "save":
+            if apply_pending():
+                dismiss()
+        elif name == "reset-one":
+            state["action"] = "stock"
+            apply_pending()
+            refresh_current()
+            redraw()
+        elif name == "reset-all":
+            reset()
+            try:
+                subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+            except OSError:
+                pass
+            refresh_current()
+            redraw()
+        elif name == "list-more":
+            state["list_scroll"] = int(state["list_scroll"]) + 1
+            redraw()
+
+    def widgets():
+        rec = rec_holder[0]
+        if rec is None:
+            return []
+        skip = {"page", "detail"}
+        return [(n, x, y, w, h) for n, x, y, w, h in rec.boxes if n not in skip]
+
+    def move_focus(dx: int, dy: int) -> None:
+        items = widgets()
+        if not items:
+            return
+        cur = state["focus"]
+        by = {n: (n, x, y, w, h) for n, x, y, w, h in items}
+        if cur not in by:
+            state["focus"] = items[0][0]
+            redraw()
+            return
+        _n, x, y, w, h = by[cur]
+        cx, cy = x + w / 2, y + h / 2
+        best, best_score = cur, None
+        for n, x2, y2, w2, h2 in items:
+            if n == cur:
+                continue
+            cx2, cy2 = x2 + w2 / 2, y2 + h2 / 2
+            if dx:
+                if (cx2 - cx) * dx <= 6:
+                    continue
+                score = abs(cx2 - cx) + abs(cy2 - cy) * 3
+            else:
+                if (cy2 - cy) * dy <= 6:
+                    continue
+                score = abs(cy2 - cy) + abs(cx2 - cx) * 3
+            if best_score is None or score < best_score:
+                best, best_score = n, score
+        if best.startswith("row-") and dy:
+            rows = rows_for(state["tab"])
+            ids = [r["id"] for r in rows]
+            sel = state["selected"]
+            if sel in ids:
+                i = ids.index(sel)
+                ni = max(0, min(len(ids) - 1, i + dy))
+                vis = max(1, int(len([n for n, *_ in items if n.startswith("row-")])) or 1)
+                if ni < state["list_scroll"]:
+                    state["list_scroll"] = ni
+                elif ni >= state["list_scroll"] + vis:
+                    state["list_scroll"] = ni - vis + 1
+                state["selected"] = ids[ni]
+                best = f"row-{ids[ni]}"
+                refresh_current()
+        if best.startswith("pick-") and dy:
+            items_p = picker_items()
+            if items_p:
+                ni = max(0, min(len(items_p) - 1, state["pick_index"] + dy))
+                state["pick_index"] = ni
+                vis = max(1, int(len([n for n, *_ in items if n.startswith("pick-")])) or 1)
+                if ni < state["pick_scroll"]:
+                    state["pick_scroll"] = ni
+                elif ni >= state["pick_scroll"] + vis:
+                    state["pick_scroll"] = ni - vis + 1
+                best = f"pick-{items_p[ni][0]}"
+        state["focus"] = best
+        redraw()
+
+    def on_nav(kind: str) -> None:
+        if kind == "confirm":
+            activate(state["focus"])
+        elif kind == "back":
+            back()
+        elif kind == "up":
+            move_focus(0, -1)
+        elif kind == "down":
+            move_focus(0, 1)
+        elif kind == "left":
+            move_focus(-1, 0)
+        elif kind == "right":
+            move_focus(1, 0)
+
+    def on_pad_button(btn: str) -> None:
+        kind = NAV_FROM_PAD.get(btn)
+        if kind:
+            GLib.idle_add(on_nav, kind)
 
     def hit_at(x, y, rec):
         skip = {"page", "detail"}
@@ -81,57 +573,15 @@ def run_overlay() -> int:
                 return name
         return None
 
-    def on_click(_g, _n, x, y, rec_holder, intended):
-        rec = rec_holder[0]
-        if rec is None:
-            return
-        area = rec_holder[1]
-        aw, ah = area.get_width(), area.get_height()
-        if aw <= 0 or ah <= 0:
-            return
-        sw, sh = intended["size"]
-        lx, ly = x * sw / aw, y * sh / ah
-        name = hit_at(lx, ly, rec)
-        if not name:
-            return
-        if name == "close":
-            dismiss()
-        elif name.startswith("row-"):
-            state["selected"] = name[4:]
-            area.queue_draw()
-        elif name.startswith("action-"):
-            aid = name[7:]
-            if aid in ("key_combo", "omarchy", "scroll", "command"):
-                return  # Phase 4 follow-up: pickers
-            state["action"] = aid
-            apply_current()
-            area.queue_draw()
-        elif name == "reset-one":
-            try:
-                set_desktop_action(state["selected"], "stock")
-                generate()
-            except Exception as e:
-                sys.stderr.write(f"thor-controls: {e}\n")
-            area.queue_draw()
-        elif name == "reset-all":
-            reset()
-            area.queue_draw()
-        elif name == "save":
-            apply_current()
-            subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
-            dismiss()
-        elif name == "try":
-            apply_current()
-            subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
+    app = Gtk.Application(application_id=APP_ID)
 
-            def revert():
-                reset()
-                subprocess.run(["thor-pad-mode", "desktop", "--quiet"], check=False)
-                return False
-            GLib.timeout_add_seconds(15, revert)
+    def dismiss(*_a) -> None:
+        stop_nav["v"] = True
+        cancel_try_timer()
+        app.quit()
 
     def build() -> Gtk.Window:
-        output = pick_app_output()
+        output = pick_app_output(forced=forced_output)
         hypr = hypr_output(output)
         logical = logical_for(output)
         logical = (max(int(logical[0]), 1), max(int(logical[1]), 1))
@@ -141,10 +591,22 @@ def run_overlay() -> int:
         win = Gtk.ApplicationWindow(application=app, title="Thor controls")
         win.set_decorated(False)
         win.set_resizable(False)
+        overlay = Gtk.Overlay()
         area = Gtk.DrawingArea()
         area.set_hexpand(True)
         area.set_vexpand(True)
-        rec_holder: list = [None, area]
+        area_ref["a"] = area
+        rec_holder[1] = area
+
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("shell command for the selected slot")
+        entry.set_valign(Gtk.Align.END)
+        entry.set_margin_start(16)
+        entry.set_margin_end(16)
+        entry.set_margin_bottom(64)
+        entry.set_visible(False)
+        entry.connect("changed", lambda e: state.__setitem__("command_text", e.get_text() or ""))
+        entry_ref["e"] = entry
 
         def apply_size(sz: tuple[int, int]) -> None:
             intended["size"] = (max(int(sz[0]), 1), max(int(sz[1]), 1))
@@ -164,20 +626,73 @@ def run_overlay() -> int:
             cr.rectangle(0, 0, cw, ch)
             cr.clip()
             rec_holder[0] = paint_app(
-                cr, theme, selected=state["selected"], action=state["action"],
-                size=(cw, ch),
+                cr, theme, size=(cw, ch), ui=ui(),
             )["recorder"]
             cr.restore()
+
+        def on_click(_g, _n, x, y):
+            rec = rec_holder[0]
+            if rec is None:
+                return
+            aw, ah = area.get_width(), area.get_height()
+            if aw <= 0 or ah <= 0:
+                return
+            sw, sh = intended["size"]
+            lx, ly = x * sw / aw, y * sh / ah
+            activate(hit_at(lx, ly, rec))
 
         apply_size(logical)
         area.set_draw_func(draw)
         click = Gtk.GestureClick()
-        click.connect(
-            "released",
-            lambda g, n, x, y: on_click(g, n, x, y, rec_holder, intended),
-        )
+        click.connect("released", on_click)
         area.add_controller(click)
-        win.set_child(area)
+
+        keys = Gtk.EventControllerKey()
+
+        def on_key(_c, keyval, _code, _mod):
+            from gi.repository import Gdk
+            if keyval in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
+                on_nav("back")
+                return True
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+                on_nav("confirm")
+                return True
+            if keyval == Gdk.KEY_Up:
+                on_nav("up")
+                return True
+            if keyval == Gdk.KEY_Down:
+                on_nav("down")
+                return True
+            if keyval == Gdk.KEY_Left:
+                on_nav("left")
+                return True
+            if keyval == Gdk.KEY_Right:
+                on_nav("right")
+                return True
+            return False
+
+        keys.connect("key-pressed", on_key)
+        win.add_controller(keys)
+
+        scroll = Gtk.EventControllerScroll.new(
+            Gtk.EventControllerScrollFlags.VERTICAL,
+        )
+
+        def on_scroll(_c, _dx, dy):
+            step = 1 if dy > 0 else -1
+            if state["view"] in ("keys", "omarchy", "scroll", "command"):
+                state["pick_scroll"] = max(0, int(state["pick_scroll"]) + step)
+            else:
+                state["list_scroll"] = max(0, int(state["list_scroll"]) + step)
+            redraw()
+            return True
+
+        scroll.connect("scroll", on_scroll)
+        area.add_controller(scroll)
+
+        overlay.set_child(area)
+        overlay.add_overlay(entry)
+        win.set_child(overlay)
 
         def bind_monitor() -> bool:
             mon = find_gdk_monitor(output, intended["size"], origin)
@@ -201,7 +716,7 @@ def run_overlay() -> int:
             layer.set_anchor(win, layer.Edge.TOP, True)
             layer.set_anchor(win, layer.Edge.BOTTOM, False)
             layer.set_exclusive_zone(win, -1)
-            layer.set_keyboard_mode(win, layer.KeyboardMode.ON_DEMAND)
+            layer.set_keyboard_mode(win, layer.KeyboardMode.EXCLUSIVE)
             for edge in (
                 layer.Edge.LEFT, layer.Edge.RIGHT, layer.Edge.TOP, layer.Edge.BOTTOM,
             ):
@@ -223,9 +738,17 @@ def run_overlay() -> int:
 
     def on_activate(_app):
         build().present()
+        threading.Thread(
+            target=watch_buttons,
+            args=(on_pad_button, lambda: stop_nav["v"]),
+            daemon=True,
+        ).start()
 
     app.connect("activate", on_activate)
-    return app.run([])
+    try:
+        return app.run([])
+    finally:
+        stop_nav["v"] = True
 
 
 def cmd_check_overflow() -> int:
@@ -240,6 +763,13 @@ def cmd_check_overflow() -> int:
         else:
             lw, lh = spec["logical"]
             print(f"ok {spec['name']} {lw}x{lh} logical @ scale {spec['scale']}")
+        for view, extra in SCREENSHOT_VIEWS:
+            ui = {"view": "main", "tab": "desktop", **extra}
+            more = overflow_report(
+                theme, logical=spec["logical"], scale=spec["scale"],
+                dpi=spec["dpi"], ui=ui,
+            )
+            bad.extend(f"{spec['name']}/{view}: {h}" for h in more)
     if bad:
         for b in bad:
             print(f"OVERFLOW {b}")
@@ -264,6 +794,9 @@ def cmd_screenshot(dest: str) -> int:
         bad.extend(overflow_report(
             logical=spec["logical"], scale=spec["scale"], dpi=spec["dpi"],
         ))
+    for info in render_views(d):
+        print(f"view {info['path']} {info['png_w']}x{info['png_h']}")
+        bad.extend(info.get("overflow") or [])
     if bad:
         print("overflow:", file=sys.stderr)
         for b in bad:
@@ -273,11 +806,12 @@ def cmd_screenshot(dest: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    args = argv[1:]
+    args, forced = _parse_output(argv[1:])
     cmd = args[0] if args else "show"
     if cmd in ("-h", "--help"):
         sys.stderr.write(
-            "usage: thor-controls [show|--screenshot DIR|--check-overflow|--reset]\n"
+            "usage: thor-controls [show|--screenshot DIR|--check-overflow|--reset] "
+            "[--output NAME]\n"
         )
         return 0
     if cmd == "--reset":
@@ -290,7 +824,7 @@ def main(argv: list[str]) -> int:
         dest = args[1] if len(args) > 1 else "docs/controls"
         return cmd_screenshot(dest)
     if cmd in ("show", "--show"):
-        return run_overlay()
+        return run_overlay(forced)
     sys.stderr.write(f"unknown command {cmd}\n")
     return 2
 

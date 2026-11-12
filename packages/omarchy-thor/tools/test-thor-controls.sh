@@ -16,6 +16,8 @@ echo "=== syntax ==="
 python3 -m py_compile "$LIB/controls_draw.py" && ok "py_compile controls_draw" || bad "draw"
 python3 -m py_compile "$BIN/thor-controls" && ok "py_compile thor-controls" || bad "app"
 grep -q 'pick_app_output' "$BIN/thor-controls" && ok "opens via pick_app_output" || bad "placement"
+grep -q -- '--output' "$BIN/thor-controls" && ok "accepts --output" || bad "missing --output"
+python3 -m py_compile "$LIB/controls_capture.py" && ok "py_compile controls_capture" || bad "capture"
 grep -q 'thor-controls' "$SRC/usr/share/omarchy-thor/menu.jsonc" \
   && ok "menu Remap buttons launches thor-controls" || bad "menu"
 
@@ -46,6 +48,45 @@ for row in LEFT_ROWS:
         if g.get("k") == "face":
             got[row["id"]] = g.get("letter")
 assert got == want, got
+PY
+
+echo "=== 48dp scrolling left list + four tabs + editor views ==="
+python3 - <<'PY' && ok "top-screen rows and tabs are >= 48dp with scrolling leftover rows" || bad "48dp rows"
+import cairo
+from controls_draw import LEFT_ROWS, TABS, overflow_report, paint_app
+from controls_table import TOP, TOP_TAP_48DP
+from guide_draw import load_theme
+theme = load_theme()
+W, H = TOP["logical"]
+surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+info = paint_app(cairo.Context(surf), theme, size=(W, H), ui={"tab": "desktop", "view": "main"})
+rec = info["recorder"]
+rows = [t for t in rec.taps if t[0].startswith("row-")]
+tabs = [t for t in rec.taps if t[0].startswith("tab-")]
+assert len(rows) >= 1 and len(rows) < len(LEFT_ROWS), (len(rows), len(LEFT_ROWS))
+assert len(tabs) == len(TABS), tabs
+floor = TOP_TAP_48DP - 0.5
+for name, w, h in rows + tabs:
+    assert min(w, h) >= floor, (name, w, h, floor)
+bad = overflow_report(theme, logical=TOP["logical"], scale=2.5, dpi=TOP["dpi"])
+assert not bad, bad
+print(f"         visible rows {len(rows)}/{len(LEFT_ROWS)} min_h={min(t[2] for t in rows):.1f} floor={floor:.1f}")
+PY
+python3 - <<'PY' && ok "capture / keys / omarchy / command / try views paint at both Thor sizes" || bad "views"
+import cairo
+from controls_draw import SCREENSHOT_VIEWS, paint_app
+from controls_table import BOTTOM, TOP
+from guide_draw import load_theme
+theme = load_theme()
+for logical in (TOP["logical"], BOTTOM["logical"]):
+    for view, extra in SCREENSHOT_VIEWS:
+        ui = {"tab": "desktop", "view": "main", **extra}
+        W, H = logical
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+        info = paint_app(cairo.Context(surf), theme, size=(W, H), ui=ui)
+        names = {b[0] for b in info["recorder"].boxes}
+        assert "close" in names and "page" in names, (view, logical, names)
+print("         views ok")
 PY
 
 echo "=== layouts fill their output and stay inside the height ==="
