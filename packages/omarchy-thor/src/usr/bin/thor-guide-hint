@@ -16,7 +16,7 @@ n=${n:-0}
 (( n >= 3 )) && exit 0
 n=$((n + 1))
 printf '%s\n' "$n" >"$f"
-body="Press Home for the controller guide. Hold L1 for window shortcuts on the bottom screen."
+body="Press Home for the controller guide on both screens. Hold L1 for shortcuts — no overlay."
 if command -v omarchy-notification-send >/dev/null 2>&1; then
   omarchy-notification-send "AYN Thor" "$body" -g input-gaming >/dev/null 2>&1 || true
 elif command -v notify-send >/dev/null 2>&1; then

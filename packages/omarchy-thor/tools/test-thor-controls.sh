@@ -24,6 +24,8 @@ grep -q 'thor-controls' "$SRC/usr/share/omarchy-thor/menu.jsonc" \
 echo "=== overlay binds one output (same lesson as thor-guide) ==="
 grep -q 'set_monitor' "$BIN/thor-controls" && ok "thor-controls binds gtk_layer_set_monitor" \
   || bad "thor-controls missing set_monitor"
+grep -q 'attach_output_bind' "$BIN/thor-controls" && ok "thor-controls retries bind, never focused fallback" \
+  || bad "thor-controls missing attach_output_bind"
 grep -q 'Edge.BOTTOM, False' "$BIN/thor-controls" && ok "unbound surface does not stretch top+bottom" \
   || bad "thor-controls still anchors all four edges before bind"
 grep -q 'size=(cw, ch)' "$BIN/thor-controls" && ok "overlay paints at the output size" \

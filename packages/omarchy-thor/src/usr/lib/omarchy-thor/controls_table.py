@@ -88,7 +88,7 @@ DESKTOP_CARDS = [
         "rows": [
             {"glyph": [{"k": "home"}], "title": "This guide", "hint": "tap again to close", "new": True},
             {"glyph": [{"k": "hold"}, {"k": "bumper", "t": "L1"}],
-             "title": "Window shortcuts", "hint": "list on bottom screen"},
+             "title": "Window shortcuts", "hint": "see bottom screen"},
             {"glyph": [{"k": "ayn"}], "title": "Desktop ⇄ gamepad", "hint": ""},
             {"glyph": [{"k": "vol"}], "title": "Volume", "hint": "L1 + VOL = brightness"},
             {"glyph": [{"k": "power"}], "title": "Power menu", "hint": "hold 5 s = clean shut down"},
@@ -131,11 +131,12 @@ L1_TILES = [
     {"glyph": [{"k": "ayn"}], "title": "Gamepad mode", "hint": "works without L1 too"},
 ]
 
-# Header tile on the L1 legend (not a LAYER bind). Touch, or D-pad then A.
+# Header tile on the Home-guide companion (not a LAYER bind). Tap, or D-pad
+# then A while the guide is open. Bare L1+A still floats. No left-side glyphs;
+# title + hint fill the tile.
 REMAP_TILE = {
-    "glyph": [{"k": "touch"}, {"k": "face", "pos": "east", "letter": "A"}],
     "title": "Remap buttons",
-    "hint": "tap, or D-pad + A",
+    "hint": "Tap or press A",
     "new": True,
 }
 
@@ -205,7 +206,7 @@ def text_guide(columns: int = 80) -> str:
         lines.append("")
         lines.extend(f" {s}" for s in right)
     lines.append("")
-    lines.append(" Home toggles this guide. Hold L1 ~1 s for L1 tiles on the bottom screen.")
+    lines.append(" Home toggles this guide on both screens. Hold L1 for shortcuts (no overlay).")
     lines.append(" Gamepad mode = InputPlumber remap only (not Steam Deck / ES).")
     lines.append(" AYN key toggles desktop <-> gamepad.")
     return "\n".join(lines) + "\n"
@@ -219,5 +220,5 @@ def l1_text() -> str:
         extra = "  NEW" if t.get("new") else ""
         hint = f" — {t['hint']}" if t.get("hint") else ""
         lines.append(f"{t['title']}{hint}{extra}")
-    lines += ["", "Release L1 to close."]
+    lines += ["", "Home closes. Hold L1 for these shortcuts (no overlay)."]
     return "\n".join(lines) + "\n"

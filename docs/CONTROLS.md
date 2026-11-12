@@ -63,9 +63,9 @@ may be taller than its output (that spilled the last L1 row onto DSI-1).
 
 | UI | Default output | Why |
 |---|---|---|
-| Full controller guide | **DSI-2 (top)** | 768×432 is the only Thor panel that fits three cards + footer without clipping. Home, Select → Controller guide, Setup → Controller → Controller guide, and the panel **Guide** button all open this. |
-| L1 shortcut tiles | **DSI-1 (bottom)** | 14 tiles at ≥ 48 dp. Hold L1 ~1 s. Home also shows this page at the same time as the full guide. |
-| `thor-controls` / remap | **`--output` if given**, else the focused/launch screen (DSI-1 uses the narrow layout). | Wide editor on DSI-2 / DP-1; compact chip+grid layout on DSI-1. Open from the Hold-L1 Remap tile (tap, or D-pad then A). `thor-remap-menu` remains as a fallback. |
+| Full controller guide | **DSI-2 (top)** | 768×432 is the only Thor panel that fits three cards + footer without clipping. **Home** is the only opener (also Select → Controller guide, Setup → Controller → Controller guide, and the panel **Guide** button). Press Home again to close both screens. |
+| L1 shortcut companion | **DSI-1 (bottom)** | 14 tiles at ≥ 48 dp plus the Remap tile. Shown together with the top guide when Home is pressed. Holding L1 still runs combos; it does **not** show an overlay. |
+| `thor-controls` / remap | **`--output` if given**, else the focused/launch screen (DSI-1 uses the narrow layout). | Wide editor on DSI-2 / DP-1; compact chip+grid layout on DSI-1. Open from the Home-guide Remap tile (tap, or D-pad then A while the guide is open). Bare L1+A still floats. `thor-remap-menu` remains as a fallback. |
 | On-screen keyboard | DSI-1 (existing `thor-osk`) | Unchanged. |
 | Bottom control panel | DSI-1 exclusive (existing `thor-panel`) | Unchanged. |
 
@@ -86,11 +86,11 @@ design).
 ### Focus
 
 The overlay is gtk4-layer-shell, **keyboard mode none**, exclusive zone −1
-(does not resize windows). Hold-L1 no longer runs `hyprctl focusmonitor DSI-1`,
-so the next L1 action cannot hit the legend instead of the app you were using.
+(does not resize windows). Hold-L1 never focuses DSI-1 and never paints a
+popup, so the next L1 action hits the app you were using.
 
-Tap anywhere, the ✕ control, Home again, or L1 release (for the L1-only page)
-dismisses it. Home-opened both pages: releasing L1 does **not** close them.
+Tap anywhere, the ✕ control, or Home again dismisses both pages. Releasing L1
+does **not** close them.
 
 ## Bindings this image ships (Phase 1)
 
@@ -125,7 +125,7 @@ Hold L1:
 | Y | OSK |
 | X | bottom control panel |
 | **Start** | **power / system menu** (not new; L1+Start stays Power) |
-| Remap tile (legend) | **thor-controls** — tap the tile, or D-pad to focus it then A. Bare A still floats. Remap stays open after L1 is released. |
+| Remap tile (Home guide, bottom) | **thor-controls** — tap the tile, or D-pad to focus it then A while the guide is open. Bare L1+A still floats. Remap stays open after the guide closes. |
 | R1 | terminal |
 | Back | screenshot |
 | L3 / R3 | prev / next workspace |
@@ -158,8 +158,11 @@ clears overrides.
 Headless PNGs at each output's **runtime logical size × monitor scale** (not a
 stretch of the other screen, and not a hardcoded 768×432 canvas):
 
-- `docs/controls/legend-top.png` — DSI-2 768×432 @ 2.5 → 1920×1080
-- `docs/controls/legend-bottom.png` — DSI-1 496×432 @ 2.5 → 1240×1080
+- `docs/controls/mockup-home-guide-top.png` — live Home guide, DSI-2 768×432 @ 2.5 → 1920×1080
+- `docs/controls/mockup-home-guide-bottom.png` — live companion, DSI-1 496×432 @ 2.5 → 1240×1080
+- `docs/controls/mockup-home-guide-both.png` — stacked pair at thor.lua (bottom centred at x=136)
+- `docs/controls/legend-top.png` — same top layout (screenshot name)
+- `docs/controls/legend-bottom.png` — same bottom layout (screenshot name)
 - `docs/controls/legend-external-1920x1080.png` — DP-1 1920×1080 @ 1
 - `docs/controls/legend-top-scale2.png` — DSI-2 at thorch's alt scale 2 (960×540 → 1920×1080)
 - `docs/controls/legend-bottom-scale2.png` — DSI-1 at scale 2 (620×540 → 1240×1080)
@@ -181,7 +184,8 @@ painted layouts, LAYER vs `controls_table.L1_BINDS`, Nintendo letter map in
 `thor-remap-menu`, menu / panel / Home / Y binds.
 
 **Untested on Thor hardware:** overlay on the real panels, gtk4-layer-shell
-output binding, hold-L1 latency and the Remap D-pad+A vs L1+A=Float race,
-InputPlumber intercept / GamepadOnly nav, capture of every button, Try 15 s
-on a live profile, per-app class from `hyprctl activewindow`, command binds
-after `hyprctl reload`, and whether the printed letters match Nintendo.
+output binding, Home opening both screens together, hold-L1 with no overlay,
+the Remap D-pad+A vs L1+A=Float race, InputPlumber intercept / GamepadOnly nav,
+capture of every button, Try 15 s on a live profile, per-app class from
+`hyprctl activewindow`, command binds after `hyprctl reload`, and whether the
+printed letters match Nintendo.

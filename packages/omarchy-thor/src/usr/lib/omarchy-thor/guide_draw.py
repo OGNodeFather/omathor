@@ -717,20 +717,18 @@ def paint_full(
     canvas.add("close", hx, hy, hit, min(hit, H - hy - 2))
     canvas.tap("close", hit, hit)
 
-    # Remap buttons — 48dp hit, header chip left of close (does not overlap close).
-    _font(cr, 8, "bold")
-    rlab = "Remap buttons"
+    # Remap lives on the bottom companion. Top header only points at it.
+    _font(cr, 8, "normal")
+    rlab = "↓ bottom: L1 layer + Remap"
     rtw = cr.text_extents(rlab).width
     rpw = rtw + 16
-    rph = max(16.0, TOP_TAP_48DP)
     rx = hx - 6 - rpw
-    ry = max(2.0, TOP_PAD + 14 - rph / 2)
     _rr(cr, rx, TOP_PAD + 5, rpw, 16, 8)
-    _set(cr, theme["accent"])
-    cr.fill()
-    _text(cr, rx + rpw / 2, TOP_PAD + 16, rlab, theme["page"], 8, "bold", anchor="center")
-    canvas.add("remap", rx, ry, rpw, rph)
-    canvas.tap("remap", rpw, rph)
+    _set(cr, theme["border"])
+    cr.set_line_width(1.1)
+    cr.stroke()
+    _text(cr, rx + rpw / 2, TOP_PAD + 16, rlab, theme["muted"], 8, anchor="center")
+    canvas.add("home-hint", rx, TOP_PAD + 5, rpw, 16)
 
     # three cards
     cards_y = TOP_HEADER_H + 4
@@ -846,11 +844,9 @@ def paint_l1(
     bar_h = max(BOTTOM_TAP_48DP, 52.0)
     bar_x, bar_y, bar_w = pad, 5.0, W - 2 * pad
     title_w = 168
-    _text(cr, bar_x + 6, bar_y + 18, "HOLD", theme["yellow"], 8, "bold")
-    hx = bar_x + 38
-    hx += paint_glyphs(cr, hx, bar_y + 16, [{"k": "bumper", "t": "L1"}], theme, 30) + 6
-    _text(cr, hx, bar_y + 20, "shortcuts", theme["fg"], 13, "bold")
-    _text(cr, bar_x + 6, bar_y + bar_h - 10, "release L1 to close", theme["muted"], 8)
+    _text(cr, bar_x + 6, bar_y + 18, "L1 LAYER", theme["yellow"], 8, "bold")
+    _text(cr, bar_x + 6, bar_y + 34, "hold L1 + these", theme["fg"], 11, "bold")
+    _text(cr, bar_x + 6, bar_y + bar_h - 8, "Home closes", theme["muted"], 8)
 
     rx = bar_x + title_w
     rw, ry, rh = bar_w - title_w, bar_y, bar_h
@@ -862,10 +858,10 @@ def paint_l1(
     cr.set_line_width(1.8 if focused else 1.0)
     cr.stroke()
     gy = ry + rh / 2
-    paint_glyphs(cr, rx + 10, gy, REMAP_TILE["glyph"], theme, 90)
+    pad_x = 16.0
     _title_block(
-        cr, rx + 92, gy, REMAP_TILE["title"], REMAP_TILE["hint"],
-        bool(REMAP_TILE.get("new")), theme, rw - 102, fs=12.0, hint_fs=8.5,
+        cr, rx + pad_x, gy, REMAP_TILE["title"], REMAP_TILE["hint"],
+        bool(REMAP_TILE.get("new")), theme, rw - pad_x * 2, fs=12.0, hint_fs=8.5,
     )
     canvas.add("remap", rx, ry, rw, rh)
     canvas.tap("remap", rw, rh)

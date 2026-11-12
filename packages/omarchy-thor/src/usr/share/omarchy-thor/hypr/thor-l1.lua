@@ -17,9 +17,10 @@
 --    (hl.timer, LuaBindingsToplevel.cpp:460-528) also leaves the submap once F19 is no
 --    longer down (hl.is_key_down, LuaBindingsToplevel.cpp:418-457), e.g. if InputPlumber
 --    restarts mid-hold, and thor-pad-mode resets the submap on every mode switch.
---  * The same timer shows the L1 overlay (thor-guide show-l1) when L1 is held
---    ~1 s without another button; L1 release hides it. The overlay is a
---    layer-shell surface with keyboard mode none — it does not focus DSI-1.
+--  * Holding L1 is shortcuts only: combos still fire, but no overlay or
+--    popup is shown. Home (thor-guide toggle) is the only way to open the
+--    controller guide (top full page + bottom companion). L1 release never
+--    closes that guide. The 1 s timer is a submap watchdog only.
 --
 -- In desktop mode B and R2 both send mouse Left, A and L2 both send Right, R1 sends Middle
 -- (thor-desktop.yaml), and the left stick sends arrow keys like the D-pad, so
@@ -85,7 +86,7 @@ do
   end
 end
 
-local held, used, shown = false, false, false
+local held = false
 local timer
 
 local function legend_focus()
@@ -95,6 +96,15 @@ local function legend_focus()
   local s = (f:read("*l") or ""):gsub("%s+$", "")
   f:close()
   return s
+end
+
+-- Home guide writes this while both surfaces are up. Hold-L1 never creates it.
+local function guide_showing()
+  local xd = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+  local f = io.open(xd .. "/thor-guide-showing", "r")
+  if not f then return false end
+  f:close()
+  return true
 end
 
 -- string = shell command; plain table = several dispatchers in order; anything else (a
@@ -110,32 +120,21 @@ local function run(action)
   end
 end
 
-local function hide_legend()
-  if not shown then return end
-  shown = false
-  hl.exec_cmd("thor-l1-legend hide")
-end
-
 local function leave()
   held = false
   if timer then timer:set_enabled(false) end
-  hide_legend()
   if hl.get_current_submap() == SUBMAP then hl.dispatch(hl.dsp.submap("reset")) end
 end
 
 timer = hl.timer(function()
   if not held or hl.get_current_submap() ~= SUBMAP or not hl.is_key_down("F19") then
     leave()                                  -- watchdog: never stay in the layer without L1
-  elseif not used and not shown then
-    shown = true                             -- held ~1 s with no other button: floating legend
-    hl.exec_cmd("thor-l1-legend show")
   end
 end, { timeout = 1000, type = "repeat" })
 timer:set_enabled(false)
 
 local function enter()
-  held, used = true, false
-  hide_legend()
+  held = true
   hl.dispatch(hl.dsp.submap(SUBMAP))
   timer:set_enabled(true)                    -- restarts the 1 s countdown from this press
 end
@@ -149,21 +148,18 @@ hl.define_submap(SUBMAP, function()
     local action, opts = row[4], row[5] or {}
     local name, key = row[1], row[3]
     o.bind(key, "Controller L1 + " .. name .. ": " .. row[2], function()
-      -- Legend-local: D-pad focuses the Remap tile; A confirms only when it is
-      -- focused. Bare A (no D-pad) still floats. Not a new LAYER bind.
-      if shown and (name == "D-pad up" or name == "D-pad down"
+      -- Home-guide companion is on screen: D-pad focuses the Remap tile;
+      -- A confirms only when it is focused. Bare L1+A (no D-pad) still floats.
+      -- Hold-L1 itself never shows an overlay, so this path is guide-open only.
+      if guide_showing() and (name == "D-pad up" or name == "D-pad down"
                     or name == "D-pad left" or name == "D-pad right") then
         hl.exec_cmd("thor-guide l1-focus remap")
         return
       end
-      if shown and name == "A" and legend_focus() == "remap" then
-        used = true
-        hide_legend()
+      if guide_showing() and name == "A" and legend_focus() == "remap" then
         hl.exec_cmd("thor-guide l1-open-remap")
         return
       end
-      used = true
-      hide_legend()
       run(action)
     end, opts)
   end
