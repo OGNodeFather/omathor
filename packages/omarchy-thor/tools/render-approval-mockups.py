@@ -6,10 +6,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-LIB = Path(__file__).resolve().parent.parent / "src/usr/lib/omarchy-thor"
-sys.path.insert(0, str(LIB))
-
-from controls_draw import render_approval_mockups  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from approval_mockups import render_approval_mockups  # noqa: E402
 
 
 def main() -> int:
