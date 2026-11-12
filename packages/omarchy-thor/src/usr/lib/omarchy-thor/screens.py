@@ -28,9 +28,19 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from typing import Any
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
 
 from controls_table import BOTTOM, SCALE, TOP
+
+# GdkMonitor origin slop. thor.lua centres DSI-1 under DSI-2:
+#   x = (768 - 496) / 2 = 136, y = 432
+# The old ±16 x window missed that 136 px offset, so find_gdk_monitor
+# returned None, gtk4-layer-shell never got set_monitor, and the compositor
+# mapped the 496×432 L1 legend onto the focused top panel (DSI-2).
+ORIGIN_X_SLACK = 180
+ORIGIN_Y_SLACK = 24
 
 MIN_APP_LOGICAL_W = 0  # remap has a dedicated narrow layout for DSI-1 (496×432)
 
@@ -257,57 +267,325 @@ def gdk_monitor_logical(mon: Any) -> tuple[int, int] | None:
     return w, h
 
 
+def monitor_debug_enabled() -> bool:
+    v = (os.environ.get("THOR_MONITOR_DEBUG") or "").strip().lower()
+    return v not in ("", "0", "false", "no", "off")
+
+
+def bind_log_path() -> Path:
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    return cache / "omarchy-thor" / "monitor-bind.log"
+
+
+def log_monitor_bind(msg: str) -> None:
+    """Always append a bind decision. Truncate the file if it grows past 256 KiB."""
+    path = bind_log_path()
+    line = f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}\n"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file() and path.stat().st_size > 256 * 1024:
+            try:
+                tail = path.read_bytes()[-128 * 1024 :]
+                path.write_bytes(tail)
+            except OSError:
+                pass
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        pass
+    if monitor_debug_enabled():
+        try:
+            sys_stderr = __import__("sys").stderr
+            sys_stderr.write(line)
+        except Exception:
+            pass
+
+
+def _norm_gdk_logical(
+    w: int, h: int, scale: float, fallback_scale: float = SCALE
+) -> tuple[int, int]:
+    """Turn a GdkMonitor geometry into landscape logical px.
+
+    GDK on this stack has returned: already-logical 496×432, portrait 432×496,
+    or physical 1240×1080 with scale_factor 1 or 2.5. None of those should miss
+    DSI-1 when the caller asked for 496×432.
+    """
+    w, h = int(w), int(h)
+    if w <= 0 or h <= 0:
+        return (0, 0)
+    try:
+        sc = float(scale) if scale else 1.0
+    except (TypeError, ValueError):
+        sc = 1.0
+    if max(w, h) >= 1000:
+        if h > w:
+            w, h = h, w
+        div = sc if sc > 1.01 else float(fallback_scale)
+        if div <= 0:
+            div = float(fallback_scale)
+        w, h = int(round(w / div)), int(round(h / div))
+    elif w < h:
+        w, h = h, w
+    return (w, h)
+
+
+def _gdk_monitor_snapshot(mon: Any) -> dict[str, Any]:
+    conn = ""
+    desc = ""
+    try:
+        conn = (mon.get_connector() if hasattr(mon, "get_connector") else "") or ""
+    except Exception:
+        conn = ""
+    try:
+        desc = (mon.get_description() if hasattr(mon, "get_description") else "") or ""
+    except Exception:
+        desc = ""
+    x = y = w = h = 0
+    try:
+        g = mon.get_geometry()
+        x, y, w, h = int(g.x), int(g.y), int(g.width), int(g.height)
+    except Exception:
+        pass
+    try:
+        scale = float(mon.get_scale_factor()) if hasattr(mon, "get_scale_factor") else 1.0
+    except Exception:
+        scale = 1.0
+    return {
+        "native": mon,
+        "connector": str(conn),
+        "description": str(desc),
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
+        "scale": scale,
+        "logical": _norm_gdk_logical(w, h, scale),
+    }
+
+
+def collect_gdk_snapshots(monitors: Any | None = None) -> list[dict[str, Any]]:
+    """List GdkMonitor snapshots. `monitors` is a list of fakes, or a Gio ListModel."""
+    if monitors is None:
+        try:
+            from gi.repository import Gdk
+        except ImportError:
+            return []
+        display = Gdk.Display.get_default()
+        if display is None:
+            return []
+        try:
+            monitors = display.get_monitors()
+        except Exception:
+            return []
+    if isinstance(monitors, (list, tuple)):
+        return [_gdk_monitor_snapshot(m) for m in monitors]
+    n = monitors.get_n_items() if hasattr(monitors, "get_n_items") else 0
+    out = []
+    for i in range(n):
+        try:
+            out.append(_gdk_monitor_snapshot(monitors.get_item(i)))
+        except Exception:
+            continue
+    return out
+
+
+def _snap_brief(s: dict[str, Any]) -> str:
+    conn = s.get("connector") or "None"
+    desc = (s.get("description") or "").replace("\n", " ")[:40]
+    lw, lh = s.get("logical") or (0, 0)
+    return (
+        f"conn={conn!s} desc={desc!r} geom={s.get('x')},{s.get('y')} "
+        f"{s.get('w')}x{s.get('h')}@{s.get('scale')} logical={lw}x{lh}"
+    )
+
+
 def find_gdk_monitor(
     connector: str,
     logical: tuple[int, int],
     origin: tuple[int, int] | None = None,
+    *,
+    monitors: Any | None = None,
+    log_tag: str = "",
+    quiet: bool = False,
 ):
-    """GdkMonitor for one named output. Never the focused/first monitor."""
-    try:
-        from gi.repository import Gdk
-    except ImportError:
+    """GdkMonitor for one named output. Never the focused/first monitor.
+
+    RCA (pkgrel 39, real Thor): gtk4-layer-shell with a NULL output maps onto
+    the focused monitor (DSI-2). This function returned None because:
+      1. GdkMonitor.get_connector() is often None on this GTK/Wayland stack
+         (screens.py find_gdk_monitor, connector exact-match).
+      2. get_description() is the panel model string, not "DSI-1".
+      3. origin match used ±16 x / ±8 y (old line ~296). thor.lua DSI-1 is at
+         position "136x432" (line 23); 136 > 16, so origin never hit. GDK may
+         also report x=0 (output-local) vs hyprctl 136 (layout).
+      4. size match compared raw geometry; GDK may report 1240×1080 physical
+         or a portrait swap, so {gw,gh}=={496,432} failed.
+    Callers then skipped gtk_layer_set_monitor and still presented, so the
+    496×432 L1 legend appeared as a narrow column on the 768×432 top panel
+    with Waybar above. Never fall back to focused/first; return None instead.
+    """
+    snaps = collect_gdk_snapshots(monitors)
+    want = (connector or "").strip().lower()
+    want_w, want_h = int(logical[0]), int(logical[1])
+    want_box = {want_w, want_h}
+    tag = log_tag or want or "gdk"
+    picked: dict[str, Any] | None = None
+    reason = "no-match"
+
+    def _dump(why: str, hit: dict[str, Any] | None) -> None:
+        parts = [
+            f"[{tag}] {why}",
+            f"want={connector} logical={want_w}x{want_h}",
+            f"origin={origin}",
+            f"n={len(snaps)}",
+        ]
+        if hit is not None:
+            parts.append(f"picked={_snap_brief(hit)}")
+        if monitor_debug_enabled() or hit is None:
+            for i, s in enumerate(snaps):
+                parts.append(f"  [{i}] {_snap_brief(s)}")
+        if not snaps:
+            parts.append("gdk-list-empty")
+        log_monitor_bind(" ".join(parts))
+
+    if not snaps:
+        if not quiet:
+            _dump("gdk-list-empty", None)
         return None
-    display = Gdk.Display.get_default()
-    if display is None:
-        return None
-    try:
-        mons = display.get_monitors()
-    except Exception:
-        return None
-    named: list = []
-    positioned: list = []
-    sized: list = []
-    n = mons.get_n_items() if hasattr(mons, "get_n_items") else 0
-    want = connector.strip().lower()
-    for i in range(n):
-        m = mons.get_item(i)
-        conn = (m.get_connector() if hasattr(m, "get_connector") else "") or ""
-        desc = ((m.get_description() or "") if hasattr(m, "get_description") else "") or ""
-        if conn.strip().lower() == want or desc.strip().lower() == want:
-            named.append(m)
-            continue
-        try:
-            g = m.get_geometry()
-        except Exception:
-            continue
-        gx, gy = int(g.x), int(g.y)
-        gw, gh = int(g.width), int(g.height)
-        if origin is not None:
-            same_origin = abs(gy - origin[1]) <= 8 and abs(gx - origin[0]) <= 16
-        else:
-            same_origin = False
-        same_box = {gw, gh} == {int(logical[0]), int(logical[1])}
-        if same_origin:
-            positioned.append(m)
-        elif same_box:
-            sized.append(m)
+
+    named = [
+        s for s in snaps
+        if want and (s["connector"] or "").strip().lower() == want
+    ]
     if named:
-        return named[0]
-    if positioned:
-        return positioned[0]
-    if sized:
-        return sized[0]
-    return None
+        picked, reason = named[0], "connector-exact"
+    if picked is None:
+        named = [
+            s for s in snaps
+            if want and (s["description"] or "").strip().lower() == want
+        ]
+        if named:
+            picked, reason = named[0], "description-exact"
+    if picked is None and want:
+        named = [
+            s for s in snaps
+            if want in (s["connector"] or "").strip().lower()
+            or want in (s["description"] or "").strip().lower()
+        ]
+        if named:
+            picked, reason = named[0], "name-contains"
+    if picked is None and origin is not None:
+        ox, oy = int(origin[0]), int(origin[1])
+        positioned = [
+            s for s in snaps
+            if abs(int(s["y"]) - oy) <= ORIGIN_Y_SLACK
+            and abs(int(s["x"]) - ox) <= ORIGIN_X_SLACK
+        ]
+        if positioned:
+            sized_pos = [
+                s for s in positioned
+                if set(s["logical"]) == want_box or {int(s["w"]), int(s["h"])} == want_box
+            ]
+            pool = sized_pos or positioned
+            pool.sort(key=lambda s: abs(int(s["x"]) - ox) + abs(int(s["y"]) - oy))
+            picked, reason = pool[0], "origin" if not sized_pos else "origin+size"
+    if picked is None:
+        sized = [
+            s for s in snaps
+            if set(s["logical"]) == want_box or {int(s["w"]), int(s["h"])} == want_box
+        ]
+        if len(sized) == 1:
+            picked, reason = sized[0], "unique-size"
+        elif len(sized) > 1:
+            # Two panels can share a height of 432; prefer lower y for the
+            # narrower (bottom) box, upper y for the wider (top) box.
+            if want_w <= 640:
+                sized.sort(key=lambda s: int(s["y"]), reverse=True)
+                picked, reason = sized[0], "size-lower-y"
+            else:
+                sized.sort(key=lambda s: int(s["y"]))
+                picked, reason = sized[0], "size-upper-y"
+    if picked is None:
+        lw_lo, lw_hi = (460, 640) if want_w <= 640 else (720, 1000)
+        band = [
+            s for s in snaps
+            if lw_lo <= int(s["logical"][0]) <= lw_hi
+            and 400 <= int(s["logical"][1]) <= 560
+        ]
+        if band:
+            if want_w <= 640:
+                band.sort(key=lambda s: int(s["y"]), reverse=True)
+                picked, reason = band[0], "bottom-band"
+            else:
+                band.sort(key=lambda s: int(s["y"]))
+                picked, reason = band[0], "top-band"
+
+    if picked is None:
+        if not quiet:
+            _dump("no-match-refusing-focused-fallback", None)
+        return None
+    if not quiet or monitor_debug_enabled():
+        _dump(reason, picked)
+    return picked["native"]
+
+
+def attach_output_bind(
+    try_bind: Callable[[], bool],
+    *,
+    tag: str,
+    connector: str,
+    logical: tuple[int, int],
+    origin: tuple[int, int] | None,
+    interval_ms: int = 50,
+    max_tries: int = 40,
+) -> None:
+    """Retry try_bind until it succeeds. Never present on the focused output.
+
+    GDK's monitor list can be empty at first map (items-changed fires later).
+    Callers must not win.present() until try_bind returns True.
+    """
+    if try_bind():
+        return
+    state = {"n": 0, "done": False}
+
+    def give_up() -> None:
+        log_monitor_bind(
+            f"[{tag}] refusing-focused-fallback want={connector} "
+            f"logical={logical[0]}x{logical[1]} origin={origin} "
+            f"tries={state['n']} — not mapping; see {bind_log_path()}"
+        )
+
+    def tick() -> bool:
+        if state["done"]:
+            return False
+        state["n"] += 1
+        if try_bind():
+            state["done"] = True
+            return False
+        if state["n"] >= max_tries:
+            give_up()
+            return False
+        return True
+
+    try:
+        from gi.repository import Gdk, GLib
+    except ImportError:
+        give_up()
+        return
+    GLib.timeout_add(interval_ms, tick)
+    try:
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        model = display.get_monitors()
+
+        def on_change(*_a: Any) -> None:
+            if not state["done"] and try_bind():
+                state["done"] = True
+
+        model.connect("items-changed", on_change)
+    except Exception:
+        pass
 
 
 def screen_spec(name: str) -> dict:

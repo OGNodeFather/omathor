@@ -117,6 +117,81 @@ grep -q 'paint(cr, k, theme, size=' "$BIN/thor-guide" && ok "overlay paints at t
   || bad "overlay still paints a hardcoded 768x432"
 grep -q 'cr.clip()' "$BIN/thor-guide" && ok "overlay cairo-clips to the output" \
   || bad "overlay missing clip"
+grep -q 'attach_output_bind' "$BIN/thor-guide" && grep -q 'attach_output_bind' "$BIN/thor-controls" \
+  && ok "guide and remap retry bind via attach_output_bind" \
+  || bad "missing attach_output_bind"
+grep -q 'monitor-bind.log' "$LIB/screens.py" && grep -q 'THOR_MONITOR_DEBUG' "$LIB/screens.py" \
+  && ok "bind log under omarchy-thor/monitor-bind.log" || bad "missing bind log"
+grep -q 'refusing-focused-fallback' "$LIB/screens.py" \
+  && ok "never falls back to the focused output" || bad "missing focused-fallback refusal"
+grep -q 'items-changed' "$LIB/screens.py" && ok "watches Gdk ListModel items-changed" \
+  || bad "missing items-changed"
+grep -q 'ORIGIN_X_SLACK = 180' "$LIB/screens.py" && ok "origin x slack covers DSI-1 x=136" \
+  || bad "origin slack still ±16"
+
+echo "=== GDK monitor match never uses focused/first ==="
+python3 - <<'PY' && ok "None connector, x=0 vs 136, physical 1240x1080, late empty list" || bad "gdk match"
+import os
+from pathlib import Path
+os.environ["XDG_CACHE_HOME"] = "/tmp/omarchy-thor-bind-test"
+from screens import find_gdk_monitor, ORIGIN_X_SLACK, bind_log_path
+
+class Fake:
+    def __init__(self, connector, description, x, y, w, h, scale=1.0, name=""):
+        self._c, self._d = connector, description
+        self.x, self.y, self.w, self.h, self.scale = x, y, w, h, scale
+        self.name = name or description or connector or "anon"
+    def get_connector(self):
+        return self._c
+    def get_description(self):
+        return self._d
+    def get_geometry(self):
+        g = type("G", (), {})()
+        g.x, g.y, g.width, g.height = self.x, self.y, self.w, self.h
+        return g
+    def get_scale_factor(self):
+        return self.scale
+
+top = Fake(None, "ICNA3520", 0, 0, 768, 432, name="top")
+bot_layout = Fake(None, "CH13726A", 136, 432, 496, 432, name="bot-layout")
+bot_local = Fake(None, "CH13726A", 0, 432, 496, 432, name="bot-local-x0")
+bot_phys = Fake(None, "Unknown", 0, 0, 1240, 1080, 1.0, name="bot-physical")
+bot_phys_s = Fake(None, "Unknown", 136, 432, 1240, 1080, 2.5, name="bot-phys-scale")
+top_phys = Fake(None, "Unknown", 0, 0, 1920, 1080, 2.5, name="top-phys")
+
+# Empty / late list: None, never the focused first monitor.
+assert find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[]) is None
+assert find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top]) is None
+
+# Connector None, origin at thor.lua 136x432 (old ±16 missed this).
+got = find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top, bot_layout])
+assert got is bot_layout, got
+assert ORIGIN_X_SLACK >= 136
+
+# GDK x=0 (output-local) vs hypr 136 (layout): still the 496-wide / lower panel.
+got = find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top, bot_local])
+assert got is bot_local, got
+
+# Physical 1240×1080 with scale 1, both at 0,0: unique logical 496×432.
+got = find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top, bot_phys])
+assert got is bot_phys, got
+got = find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top_phys, bot_phys_s])
+assert got is bot_phys_s, got
+
+# Asking for the top panel must not return the bottom one.
+got = find_gdk_monitor("DSI-2", (768, 432), (0, 0), monitors=[top, bot_layout])
+assert got is top, got
+
+# Connector exact still wins when present.
+named = Fake("DSI-1", "panel", 0, 0, 10, 10, name="named")
+got = find_gdk_monitor("DSI-1", (496, 432), (136, 432), monitors=[top, named])
+assert got is named, got
+
+# Bind log was written.
+log = bind_log_path()
+assert log.is_file() and "DSI-1" in log.read_text(encoding="utf-8"), log
+print("         match cases ok; log", log)
+PY
 
 echo "=== Home / Y / L1 swaps match the table ==="
 grep -q 'o.bind("XF86Launch8"' "$SYNC" && grep -q 'thor-guide toggle' "$SYNC" \

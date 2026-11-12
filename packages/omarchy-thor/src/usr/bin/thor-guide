@@ -36,6 +36,7 @@ from controls_table import l1_text, text_guide  # noqa: E402
 from guide_draw import load_theme, overflow_report, paint, render_png  # noqa: E402
 from screens import (  # noqa: E402
     VERIFY_LAYOUTS,
+    attach_output_bind,
     find_gdk_monitor,
     gdk_monitor_logical,
     hypr_output,
@@ -300,8 +301,17 @@ def run_overlay(want: str) -> int:
         area.add_controller(click)
         win.set_child(area)
 
+        bound = {"ok": False, "tries": 0}
+
         def bind_monitor() -> bool:
-            mon = find_gdk_monitor(output, intended["size"], origin)
+            if bound["ok"]:
+                return True
+            bound["tries"] += 1
+            mon = find_gdk_monitor(
+                output, intended["size"], origin,
+                log_tag=f"thor-guide:{kind}:{output}",
+                quiet=bound["tries"] > 1,
+            )
             if mon is None:
                 return False
             gdk_sz = gdk_monitor_logical(mon)
@@ -312,6 +322,9 @@ def run_overlay(want: str) -> int:
                 layer.set_anchor(win, layer.Edge.BOTTOM, True)
             else:
                 win.fullscreen_on_monitor(mon)
+            bound["ok"] = True
+            # Never present on the focused output: map only after set_monitor.
+            win.present()
             return True
 
         if layer is not None:
@@ -331,17 +344,13 @@ def run_overlay(want: str) -> int:
                 layer.Edge.LEFT, layer.Edge.RIGHT, layer.Edge.TOP, layer.Edge.BOTTOM,
             ):
                 layer.set_margin(win, edge, 0)
-            if not bind_monitor():
-                # GDK outputs can lag hyprctl; retry without stealing focus.
-                tries = {"n": 0}
-
-                def retry() -> bool:
-                    tries["n"] += 1
-                    if bind_monitor() or tries["n"] >= 8:
-                        return False
-                    return True
-
-                GLib.timeout_add(80, retry)
+            attach_output_bind(
+                bind_monitor,
+                tag=f"thor-guide:{kind}:{output}",
+                connector=output,
+                logical=intended["size"],
+                origin=origin,
+            )
         else:
             bind_monitor()
         win.connect("close-request", lambda *_: dismiss() or True)
@@ -354,7 +363,13 @@ def run_overlay(want: str) -> int:
                 return state["mode"] != "hidden"
 
             GLib.timeout_add(50, poll_focus)
+        win._thor_bound = bound  # type: ignore[attr-defined]
         return win
+
+    def _present_if_bound(win) -> None:
+        bound = getattr(win, "_thor_bound", None)
+        if bound and bound.get("ok"):
+            win.present()
 
     def show_both() -> None:
         top, bot = pick_guide_outputs()
@@ -362,8 +377,8 @@ def run_overlay(want: str) -> int:
             windows["full"] = build_window("full", top)
         if "l1" not in windows:
             windows["l1"] = build_window("l1", bot)
-        windows["full"].present()
-        windows["l1"].present()
+        _present_if_bound(windows["full"])
+        _present_if_bound(windows["l1"])
         state["mode"] = "both"
         _write_mode("both")
 
@@ -373,7 +388,7 @@ def run_overlay(want: str) -> int:
         _top, bot = pick_guide_outputs()
         if "l1" not in windows:
             windows["l1"] = build_window("l1", bot)
-        windows["l1"].present()
+        _present_if_bound(windows["l1"])
         if "full" in windows:
             windows["full"].hide()
         state["mode"] = "l1"
@@ -419,11 +434,16 @@ def run_overlay(want: str) -> int:
 
 def dispatch(argv: list[str]) -> int:
     args = argv[1:]
+    if args and args[0] == "--debug":
+        os.environ["THOR_MONITOR_DEBUG"] = "1"
+        args = args[1:]
     if not args or args[0] in ("-h", "--help"):
         sys.stderr.write(
-            "usage: thor-guide toggle|show|hide|show-l1|hide-l1|"
+            "usage: thor-guide [--debug] toggle|show|hide|show-l1|hide-l1|"
             "l1-focus NAME|l1-open-remap|"
             "--text|--l1-show|--screenshot DIR|--check-overflow\n"
+            "bind log: ~/.cache/omarchy-thor/monitor-bind.log "
+            "(or $XDG_CACHE_HOME/omarchy-thor/monitor-bind.log)\n"
         )
         return 0 if args and args[0] in ("-h", "--help") else 2
     cmd = args[0]

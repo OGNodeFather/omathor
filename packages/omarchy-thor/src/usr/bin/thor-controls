@@ -58,6 +58,7 @@ from controls_model import (  # noqa: E402
 from guide_draw import load_theme  # noqa: E402
 from screens import (  # noqa: E402
     REMAP_VERIFY,
+    attach_output_bind,
     find_gdk_monitor,
     gdk_monitor_logical,
     hypr_output,
@@ -125,6 +126,11 @@ def _parse_output(args: list[str]) -> tuple[list[str], str | None]:
     forced = None
     i = 0
     while i < len(args):
+        if args[i] == "--debug":
+            import os
+            os.environ["THOR_MONITOR_DEBUG"] = "1"
+            i += 1
+            continue
         if args[i] == "--output" and i + 1 < len(args):
             forced = args[i + 1]
             i += 2
@@ -694,8 +700,17 @@ def run_overlay(forced_output: str | None = None) -> int:
         overlay.add_overlay(entry)
         win.set_child(overlay)
 
+        bound = {"ok": False, "tries": 0}
+
         def bind_monitor() -> bool:
-            mon = find_gdk_monitor(output, intended["size"], origin)
+            if bound["ok"]:
+                return True
+            bound["tries"] += 1
+            mon = find_gdk_monitor(
+                output, intended["size"], origin,
+                log_tag=f"thor-controls:{output}",
+                quiet=bound["tries"] > 1,
+            )
             if mon is None:
                 return False
             gdk_sz = gdk_monitor_logical(mon)
@@ -705,6 +720,8 @@ def run_overlay(forced_output: str | None = None) -> int:
                 layer.set_anchor(win, layer.Edge.BOTTOM, True)
             else:
                 win.fullscreen_on_monitor(mon)
+            bound["ok"] = True
+            win.present()
             return True
 
         if layer is not None:
@@ -721,23 +738,22 @@ def run_overlay(forced_output: str | None = None) -> int:
                 layer.Edge.LEFT, layer.Edge.RIGHT, layer.Edge.TOP, layer.Edge.BOTTOM,
             ):
                 layer.set_margin(win, edge, 0)
-            if not bind_monitor():
-                tries = {"n": 0}
-
-                def retry() -> bool:
-                    tries["n"] += 1
-                    if bind_monitor() or tries["n"] >= 8:
-                        return False
-                    return True
-
-                GLib.timeout_add(80, retry)
+            attach_output_bind(
+                bind_monitor,
+                tag=f"thor-controls:{output}",
+                connector=output,
+                logical=intended["size"],
+                origin=origin,
+            )
         else:
             bind_monitor()
         win.connect("close-request", lambda *_: dismiss() or True)
         return win
 
     def on_activate(_app):
-        build().present()
+        # present() happens inside bind_monitor after set_monitor — never on
+        # the focused output.
+        build()
         threading.Thread(
             target=watch_buttons,
             args=(on_pad_button, lambda: stop_nav["v"]),
@@ -810,8 +826,9 @@ def main(argv: list[str]) -> int:
     cmd = args[0] if args else "show"
     if cmd in ("-h", "--help"):
         sys.stderr.write(
-            "usage: thor-controls [show|--screenshot DIR|--check-overflow|--reset] "
+            "usage: thor-controls [--debug] [show|--screenshot DIR|--check-overflow|--reset] "
             "[--output NAME]\n"
+            "bind log: ~/.cache/omarchy-thor/monitor-bind.log\n"
         )
         return 0
     if cmd == "--reset":
