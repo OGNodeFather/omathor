@@ -3,12 +3,13 @@
 """AYN Thor controller guide overlay (omarchy-thor).
 
 A gtk4-layer-shell overlay that never takes keyboard focus. Two layouts, each
-sized for the physical panel it lives on (not a scaled copy of the other):
+sized for the output it is bound to (hyprctl / GdkMonitor logical size, never
+a hardcoded 768×432 surface):
 
   thor-guide toggle|show|hide     full guide on DSI-2 + L1 tiles on DSI-1
   thor-guide show-l1|hide-l1      L1 tiles only (hold-L1, no focus change)
   thor-guide --text|--l1-show     plain-text fallback (SSH / tests)
-  thor-guide --screenshot DIR     1920×1080 and 1240×1080 PNGs at scale 2.5
+  thor-guide --screenshot DIR     PNGs at runtime geometries + scale-2 alt
   thor-guide --check-overflow     exit 1 if any ink leaves its canvas
 
 Home (XF86Launch8) binds to `thor-guide toggle`. L1 hold ~1 s calls
@@ -30,12 +31,21 @@ for _lib in LIB_CANDIDATES:
         sys.path.insert(0, str(_lib))
         break
 
-from controls_table import BOTTOM, TOP, l1_text, text_guide  # noqa: E402
+from controls_table import l1_text, text_guide  # noqa: E402
 from guide_draw import load_theme, overflow_report, paint, render_png  # noqa: E402
-from screens import logical_for, pick_guide_outputs  # noqa: E402
+from screens import (  # noqa: E402
+    VERIFY_LAYOUTS,
+    find_gdk_monitor,
+    gdk_monitor_logical,
+    hypr_output,
+    logical_for,
+    pick_guide_outputs,
+    resolve_surface_size,
+)
 
 APP_ID = "org.omarchy.thor-guide"
-NS = "thor-guide"
+NS_FULL = "thor-guide-full"
+NS_L1 = "thor-guide-l1"
 
 
 def _runtime() -> Path:
@@ -111,11 +121,24 @@ def cmd_screenshot(dest: str) -> int:
     d = Path(dest)
     d.mkdir(parents=True, exist_ok=True)
     theme = load_theme()
-    top = render_png("full", d / "legend-top.png", theme)
-    bot = render_png("l1", d / "legend-bottom.png", theme)
-    print(f"top {top['png_w']}x{top['png_h']} -> {top['path']}")
-    print(f"bottom {bot['png_w']}x{bot['png_h']} -> {bot['path']}")
-    bad = overflow_report("full", theme) + overflow_report("l1", theme)
+    bad: list[str] = []
+    for spec in VERIFY_LAYOUTS:
+        path = d / f"{spec['name']}.png"
+        info = render_png(
+            spec["kind"], path, theme,
+            logical=spec["logical"], scale=spec["scale"],
+        )
+        print(
+            f"{spec['name']} {info['png_w']}x{info['png_h']} "
+            f"logical {spec['logical'][0]}x{spec['logical'][1]} "
+            f"@ {spec['scale']} -> {info['path']}"
+        )
+        bad.extend(
+            overflow_report(
+                spec["kind"], theme,
+                logical=spec["logical"], scale=spec["scale"], dpi=spec["dpi"],
+            )
+        )
     if bad:
         print("overflow:", file=sys.stderr)
         for b in bad:
@@ -126,45 +149,24 @@ def cmd_screenshot(dest: str) -> int:
 
 def cmd_check_overflow() -> int:
     theme = load_theme()
-    bad = overflow_report("full", theme) + overflow_report("l1", theme)
+    bad: list[str] = []
+    for spec in VERIFY_LAYOUTS:
+        hits = overflow_report(
+            spec["kind"], theme,
+            logical=spec["logical"], scale=spec["scale"], dpi=spec["dpi"],
+        )
+        if hits:
+            bad.extend(f"{spec['name']}: {h}" for h in hits)
+        else:
+            lw, lh = spec["logical"]
+            print(
+                f"ok {spec['name']} {lw}x{lh} logical @ scale {spec['scale']}"
+            )
     if bad:
         for b in bad:
             print(f"OVERFLOW {b}")
         return 1
-    tw, th = TOP["px"]
-    bw, bh = BOTTOM["px"]
-    print(f"ok top {tw}x{th} @ scale {TOP['logical'][0]}x{TOP['logical'][1]} logical")
-    print(f"ok bottom {bw}x{bh} @ scale {BOTTOM['logical'][0]}x{BOTTOM['logical'][1]} logical")
     return 0
-
-
-def _find_gdk_monitor(connector: str, logical: tuple[int, int]):
-    from gi.repository import Gdk
-
-    display = Gdk.Display.get_default()
-    if display is None:
-        return None
-    mons = display.get_monitors()
-    named = []
-    sized = []
-    for i in range(mons.get_n_items()):
-        m = mons.get_item(i)
-        conn = (m.get_connector() if hasattr(m, "get_connector") else "") or ""
-        desc = ((m.get_description() or "") if hasattr(m, "get_description") else "") or ""
-        if conn == connector or desc.strip() == connector:
-            named.append(m)
-            continue
-        try:
-            g = m.get_geometry()
-        except Exception:
-            continue
-        if {int(g.width), int(g.height)} == {logical[0], logical[1]}:
-            sized.append(m)
-    if named:
-        return named[0]
-    if sized:
-        return sized[0]
-    return None
 
 
 def run_overlay(want: str) -> int:
@@ -173,7 +175,7 @@ def run_overlay(want: str) -> int:
 
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
-    from gi.repository import Gdk, GLib, Gtk
+    from gi.repository import GLib, Gtk
 
     layer = None
     try:
@@ -196,60 +198,95 @@ def run_overlay(want: str) -> int:
         app.quit()
 
     def build_window(kind: str, output: str) -> Gtk.Window:
+        hypr = hypr_output(output)
         logical = logical_for(output)
-        if kind == "full":
-            logical = (max(logical[0], 1), max(logical[1], 1))
-            # Keep the top layout at the top-panel design size; if this output
-            # is a different size (external / missing DSI-2), the draw scales.
+        logical = (max(int(logical[0]), 1), max(int(logical[1]), 1))
+        origin = (hypr["x"], hypr["y"]) if hypr else None
+        ns = NS_L1 if kind == "l1" else NS_FULL
+        intended = {"size": logical, "output": output}
+
         win = Gtk.ApplicationWindow(application=app, title="Thor controller guide")
         win.set_decorated(False)
         win.set_resizable(False)
-        win.set_default_size(*logical)
-        win.set_size_request(*logical)
 
         area = Gtk.DrawingArea()
         area.set_hexpand(True)
         area.set_vexpand(True)
-        area.set_content_width(logical[0])
-        area.set_content_height(logical[1])
-        area.set_draw_func(
-            lambda _a, cr, w, h, k=kind: _draw_scaled(cr, w, h, k)
-        )
+
+        def apply_size(sz: tuple[int, int]) -> None:
+            intended["size"] = (max(int(sz[0]), 1), max(int(sz[1]), 1))
+            win.set_default_size(*intended["size"])
+            win.set_size_request(*intended["size"])
+            area.set_content_width(intended["size"][0])
+            area.set_content_height(intended["size"][1])
+
+        def draw(_a, cr, w, h, k=kind):
+            sw, sh = intended["size"]
+            cw = w if w >= 64 else sw
+            ch = h if h >= 64 else sh
+            # Never paint larger than this output — stops spill onto the other panel.
+            cw, ch = min(int(cw), sw), min(int(ch), sh)
+            if cw <= 0 or ch <= 0:
+                return
+            cr.save()
+            cr.rectangle(0, 0, cw, ch)
+            cr.clip()
+            paint(cr, k, theme, size=(cw, ch))
+            cr.restore()
+
+        apply_size(logical)
+        area.set_draw_func(draw)
         click = Gtk.GestureClick()
         click.connect("released", lambda *_: dismiss())
         area.add_controller(click)
         win.set_child(area)
 
+        def bind_monitor() -> bool:
+            mon = find_gdk_monitor(output, intended["size"], origin)
+            if mon is None:
+                return False
+            gdk_sz = gdk_monitor_logical(mon)
+            apply_size(resolve_surface_size(logical, gdk_sz))
+            if layer is not None:
+                layer.set_monitor(win, mon)
+                # Bound to one wl_output: filling that output cannot span DSI-1+DSI-2.
+                layer.set_anchor(win, layer.Edge.BOTTOM, True)
+            else:
+                win.fullscreen_on_monitor(mon)
+            return True
+
         if layer is not None:
             layer.init_for_window(win)
-            layer.set_namespace(win, NS)
+            layer.set_namespace(win, ns)
             layer.set_layer(win, layer.Layer.OVERLAY)
+            # Pin to top + stretch width; explicit height from size_request so an
+            # unbound surface cannot grow taller than this output (the all-four-
+            # anchors + null output case spanned the stacked Thor layout).
             layer.set_anchor(win, layer.Edge.LEFT, True)
             layer.set_anchor(win, layer.Edge.RIGHT, True)
             layer.set_anchor(win, layer.Edge.TOP, True)
-            layer.set_anchor(win, layer.Edge.BOTTOM, True)
+            layer.set_anchor(win, layer.Edge.BOTTOM, False)
             layer.set_exclusive_zone(win, -1)
             layer.set_keyboard_mode(win, layer.KeyboardMode.NONE)
-            mon = _find_gdk_monitor(output, logical)
-            if mon is not None:
-                layer.set_monitor(win, mon)
+            for edge in (
+                layer.Edge.LEFT, layer.Edge.RIGHT, layer.Edge.TOP, layer.Edge.BOTTOM,
+            ):
+                layer.set_margin(win, edge, 0)
+            if not bind_monitor():
+                # GDK outputs can lag hyprctl; retry without stealing focus.
+                tries = {"n": 0}
+
+                def retry() -> bool:
+                    tries["n"] += 1
+                    if bind_monitor() or tries["n"] >= 8:
+                        return False
+                    return True
+
+                GLib.timeout_add(80, retry)
         else:
-            mon = _find_gdk_monitor(output, logical)
-            if mon is not None:
-                win.fullscreen_on_monitor(mon)
+            bind_monitor()
         win.connect("close-request", lambda *_: dismiss() or True)
         return win
-
-    def _draw_scaled(cr, w, h, kind):
-        if w <= 0 or h <= 0:
-            return
-        dw, dh = BOTTOM["logical"] if kind == "l1" else TOP["logical"]
-        # Native panels: scale is 1. Missing a panel / clamshell: fit the
-        # per-screen layout into the remaining output so nothing clips.
-        cr.save()
-        cr.scale(w / dw, h / dh)
-        paint(cr, kind, theme)
-        cr.restore()
 
     def show_both() -> None:
         top, bot = pick_guide_outputs()

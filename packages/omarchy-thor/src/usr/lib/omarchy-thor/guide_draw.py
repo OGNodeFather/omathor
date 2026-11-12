@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Cairo painter for the Thor controller guide, one layout per physical screen.
 
-Draws in *logical* pixels (thor.lua scale 2.5). Callers that want a device-pixel
-PNG scale the cairo context by 2.5 onto a 1920×1080 (top) or 1240×1080 (bottom)
-surface — the actual panel framebuffer size, not a stretched copy of the other.
+Draws in the caller's logical pixels — the output's real size from hyprctl /
+GdkMonitor, never a hardcoded 768×432 surface. Design coordinates are the
+mockup (top 768×432, bottom 496×432); they are scaled to fill the output so
+typography and tiles track the actual geometry. Callers that want a device-
+pixel PNG scale the cairo context by the monitor scale onto width×height×scale.
 """
 from __future__ import annotations
 
@@ -244,6 +246,47 @@ class Recorder:
                     f"{name} ({x:.1f},{y:.1f} {w:.1f}×{h:.1f}) outside {self.w:.0f}×{self.h:.0f}"
                 )
         return bad
+
+
+class _Canvas:
+    """Record design-space boxes in the scaled output coordinate system."""
+
+    __slots__ = ("_rec", "sx", "sy")
+
+    def __init__(self, rec: Recorder, sx: float, sy: float) -> None:
+        self._rec = rec
+        self.sx, self.sy = sx, sy
+
+    def add(self, name: str, x: float, y: float, w: float, h: float) -> None:
+        self._rec.add(name, x * self.sx, y * self.sy, w * self.sx, h * self.sy)
+
+    def tap(self, name: str, w: float, h: float) -> None:
+        self._rec.tap(name, w * self.sx, h * self.sy)
+
+
+def _begin_output(
+    cr: cairo.Context,
+    theme: dict,
+    rec: Recorder | None,
+    size: tuple[int, int] | None,
+    ref: tuple[int, int],
+) -> tuple[Recorder, _Canvas, int, int, int, int, float, float]:
+    ref_w, ref_h = int(ref[0]), int(ref[1])
+    if size is None:
+        W, H = ref_w, ref_h
+    else:
+        W, H = max(1, int(size[0])), max(1, int(size[1]))
+    rec = rec or Recorder(W, H)
+    sx, sy = W / ref_w, H / ref_h
+    _set(cr, theme["page"])
+    cr.rectangle(0, 0, W, H)
+    cr.fill()
+    rec.add("page", 0, 0, W, H)
+    cr.save()
+    cr.rectangle(0, 0, W, H)
+    cr.clip()
+    cr.scale(sx, sy)
+    return rec, _Canvas(rec, sx, sy), ref_w, ref_h, W, H, sx, sy
 
 
 # ---------------------------------------------------------------------------
@@ -615,16 +658,18 @@ def load_theme() -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# top screen — full guide (768×432 logical → 1920×1080 px)
+# top screen — full guide (design 768×432; scaled to the output's logical size)
 # ---------------------------------------------------------------------------
 
-def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dict:
-    W, H = TOP["logical"]
-    rec = rec or Recorder(W, H)
-    _set(cr, theme["page"])
-    cr.rectangle(0, 0, W, H)
-    cr.fill()
-    rec.add("page", 0, 0, W, H)
+def paint_full(
+    cr: cairo.Context,
+    theme: dict,
+    rec: Recorder | None = None,
+    size: tuple[int, int] | None = None,
+) -> dict:
+    rec, canvas, W, H, out_w, out_h, sx, sy = _begin_output(
+        cr, theme, rec, size, TOP["logical"]
+    )
 
     # header
     _font(cr, 15.5, "bold")
@@ -670,8 +715,8 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     hx = min(cx - hit / 2, W - hit - 2)
     hy = max(2.0, cy - hit / 2)
     hx = max(2.0, hx)
-    rec.add("close", hx, hy, hit, min(hit, H - hy - 2))
-    rec.tap("close", hit, hit)
+    canvas.add("close", hx, hy, hit, min(hit, H - hy - 2))
+    canvas.tap("close", hit, hit)
 
     # three cards
     cards_y = TOP_HEADER_H + 4
@@ -691,7 +736,7 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
         _set(cr, theme["border"])
         cr.set_line_width(1.0)
         cr.stroke()
-        rec.add(f"card-{card['id']}", x, y, card_w, cards_h)
+        canvas.add(f"card-{card['id']}", x, y, card_w, cards_h)
         _tracked(cr, x + TOP_CARD_PAD, y + 16, card["title"], theme["accent"], 8.5, tracking=1.35)
         for ri, row in enumerate(card["rows"]):
             ry = y + inner_top + ri * row_h
@@ -707,8 +752,8 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
             max_title = card_w - (tx - x) - TOP_CARD_PAD
             _title_block(cr, tx, gy, row["title"], row.get("hint") or "",
                          bool(row.get("new")), theme, max_title)
-            rec.add(f"row-{card['id']}-{ri}", x + 4, ry, card_w - 8, row_h)
-            rec.tap(f"row-{card['id']}-{ri}", card_w - 8, row_h)
+            canvas.add(f"row-{card['id']}-{ri}", x + 4, ry, card_w - 8, row_h)
+            canvas.tap(f"row-{card['id']}-{ri}", card_w - 8, row_h)
 
     # footer chips
     fy = H - TOP_FOOTER_H
@@ -720,7 +765,7 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     _set(cr, theme["border"])
     cr.set_line_width(1.0)
     cr.stroke()
-    rec.add("footer-lock", TOP_PAD, fy, fw1, TOP_FOOTER_H - 8)
+    canvas.add("footer-lock", TOP_PAD, fy, fw1, TOP_FOOTER_H - 8)
     # [LOCK SCREEN] Y keyboard · ▶ submit · hold ⏻ 5 s = off — one flowing line
     fx = TOP_PAD + 10
     bl = fy + 22
@@ -743,7 +788,7 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     _set(cr, theme["border"])
     cr.set_line_width(1.0)
     cr.stroke()
-    rec.add("footer-gamepad", x2, fy, fw2, TOP_FOOTER_H - 8)
+    canvas.add("footer-gamepad", x2, fy, fw2, TOP_FOOTER_H - 8)
     # GAMEPAD MODE everything goes to the game · [AYN]
     # back to desktop
     pad = 10
@@ -755,23 +800,32 @@ def paint_full(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> d
     cx += be.x_advance + 8
     cx += _text(cr, cx, fy1, "·", theme["muted"], 10).x_advance + 8
     aw = paint_glyphs(cr, cx, fy + 12, [{"k": "ayn"}], theme, 40)
-    rec.add("ayn-footer", cx, fy + 4, aw + 4, 20)
+    canvas.add("ayn-footer", cx, fy + 4, aw + 4, 20)
     _text(cr, x2 + pad, fy2, "back to desktop", theme["fg"], 10)
 
-    return {"kind": "full", "logical": (W, H), "px": TOP["px"], "recorder": rec}
+    cr.restore()
+    return {
+        "kind": "full",
+        "logical": (out_w, out_h),
+        "px": (int(round(out_w * SCALE)), int(round(out_h * SCALE))),
+        "recorder": rec,
+        "scale_xy": (sx, sy),
+    }
 
 
 # ---------------------------------------------------------------------------
-# bottom screen — L1 tiles (496×432 logical → 1240×1080 px)
+# bottom screen — L1 tiles (design 496×432; scaled to the output's logical size)
 # ---------------------------------------------------------------------------
 
-def paint_l1(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dict:
-    W, H = BOTTOM["logical"]
-    rec = rec or Recorder(W, H)
-    _set(cr, theme["page"])
-    cr.rectangle(0, 0, W, H)
-    cr.fill()
-    rec.add("page", 0, 0, W, H)
+def paint_l1(
+    cr: cairo.Context,
+    theme: dict,
+    rec: Recorder | None = None,
+    size: tuple[int, int] | None = None,
+) -> dict:
+    rec, canvas, W, H, out_w, out_h, sx, sy = _begin_output(
+        cr, theme, rec, size, BOTTOM["logical"]
+    )
 
     # header: HOLD L1 shortcuts
     hx = BOT_PAD + 2
@@ -787,7 +841,7 @@ def paint_l1(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dic
     grid_h = H - grid_y - BOT_PAD
     tile_w = (W - 2 * BOT_PAD - gap) / cols
     tile_h = (grid_h - (rows - 1) * gap) / rows
-    rec.tap("l1-tile-min", tile_w, tile_h)
+    canvas.tap("l1-tile-min", tile_w, tile_h)
 
     for i, tile in enumerate(L1_TILES):
         c, r = i % cols, i // cols
@@ -799,8 +853,8 @@ def paint_l1(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dic
         _set(cr, theme["border"])
         cr.set_line_width(1.0)
         cr.stroke()
-        rec.add(f"tile-{i}-{tile['title']}", x, y, tile_w, tile_h)
-        rec.tap(f"tile-{i}", tile_w, tile_h)
+        canvas.add(f"tile-{i}-{tile['title']}", x, y, tile_w, tile_h)
+        canvas.tap(f"tile-{i}", tile_w, tile_h)
         gy = y + tile_h / 2
         paint_glyphs(cr, x + BOT_TILE_PAD_X, gy, tile["glyph"], theme, BOT_GLYPH_W)
         tx = x + BOT_TILE_PAD_X + BOT_GLYPH_W
@@ -808,50 +862,79 @@ def paint_l1(cr: cairo.Context, theme: dict, rec: Recorder | None = None) -> dic
         _title_block(cr, tx, gy, tile["title"], tile.get("hint") or "",
                      bool(tile.get("new")), theme, max_w)
 
+    cr.restore()
+    tile_h_out = tile_h * sy
+    tile_w_out = tile_w * sx
     return {
         "kind": "l1",
-        "logical": (W, H),
-        "px": BOTTOM["px"],
+        "logical": (out_w, out_h),
+        "px": (int(round(out_w * SCALE)), int(round(out_h * SCALE))),
         "recorder": rec,
-        "tile_h": tile_h,
-        "tile_w": tile_w,
+        "tile_h": tile_h_out,
+        "tile_w": tile_w_out,
         "min_tap": BOTTOM_TAP_48DP,
+        "scale_xy": (sx, sy),
     }
 
 
-def paint(cr: cairo.Context, kind: str, theme: dict | None = None) -> dict:
+def paint(
+    cr: cairo.Context,
+    kind: str,
+    theme: dict | None = None,
+    size: tuple[int, int] | None = None,
+) -> dict:
     theme = theme or load_theme()
     if kind in ("l1", "bottom"):
-        return paint_l1(cr, theme)
-    return paint_full(cr, theme)
+        return paint_l1(cr, theme, size=size)
+    return paint_full(cr, theme, size=size)
 
 
-def render_png(kind: str, path: str | Path, theme: dict | None = None) -> dict:
-    """Paint at the panel's real pixel size (scale 2.5 applied to the context)."""
+def render_png(
+    kind: str,
+    path: str | Path,
+    theme: dict | None = None,
+    logical: tuple[int, int] | None = None,
+    scale: float | None = None,
+) -> dict:
+    """Paint at the output's pixel size (monitor scale applied to the context)."""
     spec = BOTTOM if kind in ("l1", "bottom") else TOP
-    pw, ph = spec["px"]
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, pw, ph)
+    lw, lh = logical or spec["logical"]
+    sc = float(SCALE if scale is None else scale)
+    pw, ph = int(round(lw * sc)), int(round(lh * sc))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, pw), max(1, ph))
     cr = cairo.Context(surf)
-    cr.scale(SCALE, SCALE)
-    info = paint(cr, kind, theme)
+    cr.scale(sc, sc)
+    info = paint(cr, kind, theme, size=(int(lw), int(lh)))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     surf.write_to_png(str(path))
     info["path"] = str(path)
     info["png_w"], info["png_h"] = pw, ph
+    info["scale"] = sc
     return info
 
 
-def overflow_report(kind: str, theme: dict | None = None) -> list[str]:
+def overflow_report(
+    kind: str,
+    theme: dict | None = None,
+    logical: tuple[int, int] | None = None,
+    scale: float | None = None,
+    dpi: float | None = None,
+) -> list[str]:
     spec = BOTTOM if kind in ("l1", "bottom") else TOP
-    lw, lh = spec["logical"]
+    lw, lh = logical or spec["logical"]
+    sc = float(SCALE if scale is None else scale)
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(lw), int(lh))
     cr = cairo.Context(surf)
-    info = paint(cr, kind, theme)
+    info = paint(cr, kind, theme, size=(int(lw), int(lh)))
     rec: Recorder = info["recorder"]
     bad = rec.overflows()
     if kind in ("l1", "bottom"):
-        floor = BOTTOM_TAP_48DP - 0.5
+        d = float(spec["dpi"] if dpi is None else dpi)
+        floor = 48.0 * (d / 160.0) / sc - 0.5
         th = info.get("tile_h", 0)
         if th < floor:
-            bad.append(f"L1 tile height {th:.1f} < 48dp floor {floor:.1f}")
+            bad.append(
+                f"L1 tile height {th:.1f} < 48dp floor {floor:.1f} "
+                f"at {lw}×{lh} scale {sc}"
+            )
     return bad

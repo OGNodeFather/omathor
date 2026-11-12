@@ -45,8 +45,12 @@ Text: action titles ≥ 12.5 logical px (~31 physical / ~2.1 mm on top), hints �
 That is larger than the old 12 px terminal guide, not 9 mm tall (9 mm is the
 **hit** size).
 
-Layouts are **authored per screen** in `packages/omarchy-thor/src/usr/lib/omarchy-thor/guide_draw.py`.
-The bottom page is not a scaled copy of the top page.
+Layouts are **authored per screen** in `packages/omarchy-thor/src/usr/lib/omarchy-thor/guide_draw.py`
+and **sized at runtime** from `hyprctl monitors -j` / `GdkMonitor` geometry (odd transform
+swaps the unrotated mode, then scale divides). The overlay never assumes 768×432: each
+layer surface is `gtk_layer_set_monitor`'d onto one output and clipped to that output's
+logical size. The bottom page is not a scaled copy of the top page, and neither page
+may be taller than its output (that spilled the last L1 row onto DSI-1).
 
 ## Where each UI opens
 
@@ -132,16 +136,19 @@ Gamepad mode is unchanged (InputPlumber pass-through). AYN still toggles.
 
 ## Screenshots
 
-Headless PNGs at the **actual framebuffer size** of each panel (scale 2.5
-applied to the logical layout, not a stretch of the other screen):
+Headless PNGs at each output's **runtime logical size × monitor scale** (not a
+stretch of the other screen, and not a hardcoded 768×432 canvas):
 
-- `docs/controls/legend-top.png` — 1920×1080
-- `docs/controls/legend-bottom.png` — 1240×1080
+- `docs/controls/legend-top.png` — DSI-2 768×432 @ 2.5 → 1920×1080
+- `docs/controls/legend-bottom.png` — DSI-1 496×432 @ 2.5 → 1240×1080
+- `docs/controls/legend-external-1920x1080.png` — DP-1 1920×1080 @ 1
+- `docs/controls/legend-top-scale2.png` — DSI-2 at thorch's alt scale 2 (960×540 → 1920×1080)
+- `docs/controls/legend-bottom-scale2.png` — DSI-1 at scale 2 (620×540 → 1240×1080)
 
 Regenerate: `PYTHONPATH=packages/omarchy-thor/src/usr/lib/omarchy-thor python3 packages/omarchy-thor/src/usr/bin/thor-guide --screenshot docs/controls`
 
 `--check-overflow` is the same paint path and fails the package tests if any
-box leaves its canvas or L1 tiles drop below 48 dp.
+box leaves its canvas or L1 tiles drop below 48 dp, at every geometry above.
 
 ## Verified vs untested
 

@@ -11,6 +11,8 @@
 --         backlight ae94000.dsi.0); panel-ddic-ch13726a.c rpminiv2 mode ("ch13726a,thor", 60 Hz only)
 -- transform 3 = 270 deg (wl_output), the same as xrandr "right" / KWin "Rotated270".
 -- Logical sizes at scale 2.5: top 768x432, bottom 496x432 -> bottom centred below top.
+-- hyprctl monitors -j width/height are the unrotated mode (1080x1920 / 1080x1240).
+-- Odd transform swaps, then scale divides; thor-guide uses that (never 432x768).
 -- fixes-24 (scale): keep 2.5 on both panels. Thorch kwinoutputconfig.json uses 2.5 /
 -- Rotated270; physical DPI ≈ 367 (top 6") / 419 (bottom 3.92"); effective ≈ 147 / 168.
 -- Same scale keeps both panels 432 logical px tall so the bottom strip centres at 136x432.
@@ -139,5 +141,5 @@ end
 hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })
 -- Controller guide overlay (thor-guide). Keyboard mode none; tap to dismiss.
 -- above_lock is untested on Thor (same mechanism as wvkbd).
-hl.layer_rule({ match = { namespace = "^thor-guide$" }, above_lock = 2 })
+hl.layer_rule({ match = { namespace = "^thor-guide" }, above_lock = 2 })
 
