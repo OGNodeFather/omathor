@@ -545,11 +545,11 @@ button, let go of L1; without L1 every button does what the table above says.
   the focused monitor. `transform = 0` overwrites the KWin udev 90° matrix (Hyprland does
   not also apply the output transform). Stick mouse still works. Edge workspace swipe
   gestures stay off.
-* Hold L1 ~1 s opens the **L1 tile overlay** on the bottom screen (layer-shell,
-  keyboard mode none, does not focus DSI-1). Home toggles the full guide on the top
-  screen plus the same L1 page on the bottom. Tap anywhere to dismiss. See
-  `docs/CONTROLS.md` for sizes (top 1920×1080 @ 6", bottom 1240×1080 @ ~3.92",
-  scale 2.5) and external-display placement.
+* **Home** toggles the controller guide on both screens (full page on the top
+  6", L1 companion + Remap tile on the bottom 3.92"). Holding L1 is shortcuts
+  only — combos still work, no overlay. Tap anywhere or press Home again to
+  dismiss. See `docs/CONTROLS.md` for sizes (top 1920×1080 @ 6", bottom
+  1240×1080 @ ~3.92", scale 2.5) and external-display placement.
 * Remap buttons (fixes-24b): Setup > AYN Thor > Controller > **Remap buttons…** runs
   `thor-remap-menu` (omarchy-menu-select wizard). It edits
   `~/.config/omarchy-thor/inputplumber/thor-desktop.yaml` and reloads with `thor-pad-mode`.

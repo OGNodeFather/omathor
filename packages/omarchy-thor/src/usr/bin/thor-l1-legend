@@ -1,11 +1,9 @@
 #!/bin/bash
-# thor-l1-legend — L1 shortcut overlay on the bottom screen.
-# Does NOT focus DSI-1 (the old floating terminal stole the next L1 action).
-#   thor-l1-legend show    layer-shell L1 tiles, keyboard mode none
-#   thor-l1-legend hide    close only if this hold opened them (Home guide stays)
+# thor-l1-legend — leftover name from the old hold-L1 overlay.
+# Holding L1 is shortcuts only (no overlay). Home opens the guide.
+# Kept as a no-op so anything still calling show|hide does nothing.
 set -u
 case ${1:-} in
-  show) exec thor-guide show-l1 ;;
-  hide) exec thor-guide hide-l1 ;;
+  show|hide) exit 0 ;;
   *) echo "usage: thor-l1-legend show|hide" >&2; exit 2 ;;
 esac

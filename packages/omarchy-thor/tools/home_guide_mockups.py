@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Home-guide redesign mockups at true Thor runtime geometries.
-
-MOCKUPS ONLY — live Hold-L1 overlay is unchanged until the owner approves.
+"""Home-guide renders at true Thor runtime geometries (live paint path).
 
 Top    DSI-2  768×432 logical @ 2.5 → 1920×1080
 Bottom DSI-1  496×432 logical @ 2.5 → 1240×1080
@@ -34,19 +32,24 @@ def _png(cr_paint, logical: tuple[int, int], scale: float, dest: Path) -> None:
     print(f"{dest.name} {pw}x{ph} logical {lw}x{lh} @ {scale}")
 
 
-def render_home_guide_mockups(dest: Path) -> list[str]:
+def render_home_guide(dest: Path, extra_names: dict[str, str] | None = None) -> list[str]:
     dest.mkdir(parents=True, exist_ok=True)
     theme = load_theme()
     bad: list[str] = []
+    names = {
+        "top": "home-guide-top.png",
+        "bottom": "home-guide-bottom.png",
+        "both": "home-guide-both.png",
+    }
 
     def top(cr):
-        paint_full(cr, theme, size=TOP["logical"], home_mode=True)
+        paint_full(cr, theme, size=TOP["logical"])
 
     def bottom(cr):
-        paint_l1(cr, theme, size=BOTTOM["logical"], focus="remap", home_mode=True)
+        paint_l1(cr, theme, size=BOTTOM["logical"], focus="remap")
 
-    _png(top, TOP["logical"], SCALE, dest / "mockup-home-guide-top.png")
-    _png(bottom, BOTTOM["logical"], SCALE, dest / "mockup-home-guide-bottom.png")
+    _png(top, TOP["logical"], SCALE, dest / names["top"])
+    _png(bottom, BOTTOM["logical"], SCALE, dest / names["bottom"])
 
     # Stacked pair at the real layout: DSI-1 centred under DSI-2 (thor.lua 136x432).
     ox = (TOP["logical"][0] - BOTTOM["logical"][0]) // 2
@@ -59,22 +62,34 @@ def render_home_guide_mockups(dest: Path) -> list[str]:
     cr.set_source_rgb(0.06, 0.06, 0.09)
     cr.paint()
     cr.save()
-    paint_full(cr, theme, size=TOP["logical"], home_mode=True)
+    paint_full(cr, theme, size=TOP["logical"])
     cr.restore()
     cr.save()
     cr.translate(ox, TOP["logical"][1])
-    paint_l1(cr, theme, size=BOTTOM["logical"], focus="remap", home_mode=True)
+    paint_l1(cr, theme, size=BOTTOM["logical"], focus="remap")
     cr.restore()
-    pair = dest / "mockup-home-guide-both.png"
+    pair = dest / names["both"]
     surf.write_to_png(str(pair))
     print(f"{pair.name} {pw}x{ph} logical {pair_w}x{pair_h} @ {SCALE} (bottom x={ox})")
+    aliases = extra_names or {
+        "top": "mockup-home-guide-top.png",
+        "bottom": "mockup-home-guide-bottom.png",
+        "both": "mockup-home-guide-both.png",
+    }
+    for key, alias in aliases.items():
+        if alias == names[key]:
+            continue
+        src = dest / names[key]
+        dst = dest / alias
+        dst.write_bytes(src.read_bytes())
+        print(f"{dst.name} (copy of {src.name})")
 
     for kind, spec in (("full", TOP), ("l1", BOTTOM)):
         W, H = spec["logical"]
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
         info = paint(
             cairo.Context(surf), kind, theme, size=(W, H),
-            focus="remap" if kind == "l1" else None, home_mode=True,
+            focus="remap" if kind == "l1" else None,
         )
         hits = info["recorder"].overflows()
         if hits:
@@ -89,7 +104,7 @@ def main() -> int:
     ]
     bad: list[str] = []
     for dest in dests:
-        bad.extend(render_home_guide_mockups(dest))
+        bad.extend(render_home_guide(dest))
     if bad:
         for b in bad:
             print(f"OVERFLOW {b}", file=sys.stderr)

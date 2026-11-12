@@ -105,8 +105,16 @@ grep -q 'focusmonitor' "$BIN/thor-l1-legend" && bad "thor-l1-legend still focuse
   || ok "thor-l1-legend does not focusmonitor"
 grep -q 'KeyboardMode.NONE' "$BIN/thor-guide" && ok "thor-guide keyboard mode none" \
   || bad "thor-guide missing KeyboardMode.NONE"
-grep -q 'thor-guide show-l1' "$BIN/thor-l1-legend" && ok "L1 legend calls thor-guide show-l1" \
-  || bad "L1 legend not wired to overlay"
+if grep -qE 'thor-guide show-l1|hl.exec_cmd\("thor-l1-legend' "$L1"; then
+  bad "hold-L1 lua still opens an overlay"
+elif grep -q 'thor-guide show-l1' "$BIN/thor-l1-legend"; then
+  bad "thor-l1-legend still calls show-l1"
+else
+  ok "hold-L1 shows no overlay"
+fi
+grep -q 'thor-guide-showing' "$L1" && grep -q 'write_showing' "$BIN/thor-guide" \
+  && ok "Home guide writes thor-guide-showing for Remap D-pad+A" \
+  || bad "missing thor-guide-showing marker"
 grep -q 'namespace = "^thor-guide"' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
   && ok "thor.lua layer_rule for thor-guide" || bad "missing thor-guide layer_rule"
 grep -q 'set_monitor' "$BIN/thor-guide" && ok "thor-guide binds gtk_layer_set_monitor" \
@@ -197,6 +205,30 @@ echo "=== Home / Y / L1 swaps match the table ==="
 grep -q 'o.bind("XF86Launch8"' "$SYNC" && grep -q 'thor-guide toggle' "$SYNC" \
   && grep -q 'locked = true' "$SYNC" \
   && ok "Home XF86Launch8 -> thor-guide toggle bindl" || bad "Home bind"
+grep -Fq '_spawn_self(["--daemon-both"])' "$BIN/thor-guide" \
+  && grep -q 'show_both' "$BIN/thor-guide" \
+  && ok "Home toggle/show always opens both screens" \
+  || bad "Home does not spawn both surfaces"
+if grep -F '_spawn_self(["--daemon-l1"])' "$BIN/thor-guide"; then
+  bad "show-l1 still spawns an L1-only overlay"
+else
+  ok "show-l1 does not spawn an overlay"
+fi
+python3 - "$BIN/thor-guide" <<'PY' && ok "show-l1/hide-l1 are no-ops (exit 0, no overlay)" || bad "show-l1 still does work"
+import os, subprocess, sys
+from pathlib import Path
+guide = sys.argv[1]
+env = os.environ.copy()
+env["XDG_RUNTIME_DIR"] = "/tmp/thor-guide-noop-test"
+os.makedirs(env["XDG_RUNTIME_DIR"], exist_ok=True)
+marker = Path(env["XDG_RUNTIME_DIR"]) / "thor-guide-showing"
+marker.unlink(missing_ok=True)
+for cmd in ("show-l1", "hide-l1", "--daemon-l1"):
+    r = subprocess.run([sys.executable, guide, cmd], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, (cmd, r.returncode, r.stderr)
+    assert not marker.exists(), cmd
+print("         show-l1/hide-l1/--daemon-l1 exit 0 and write no showing marker")
+PY
 grep -q 'o.bind("XF86Launch9"' "$SYNC" && grep -q 'thor-osk toggle' "$SYNC" \
   && grep -q '{ locked = true }' "$SYNC" \
   && ok "Y XF86Launch9 -> thor-osk toggle bindl (locked+unlocked)" || bad "Y OSK bind"
@@ -209,16 +241,36 @@ if grep -q '"Select", "close window"' "$L1"; then ok "L1+Select = close window";
 if grep -q '"A",      "toggle floating"' "$L1"; then ok "L1+A / L1+L2 = toggle floating"; else bad "L1+A not float"; fi
 if grep -q '"Start",  "power menu"' "$L1"; then ok "L1+Start = power menu"; else bad "L1+Start not power"; fi
 grep -q 'l1-focus remap' "$L1" && grep -q 'l1-open-remap' "$L1" \
-  && ok "legend D-pad focuses Remap; A opens remap only when focused" \
-  || bad "missing legend-local Remap toggle"
+  && grep -q 'guide_showing()' "$L1" \
+  && ok "Home-guide D-pad focuses Remap; A opens remap only when focused" \
+  || bad "missing guide-open Remap toggle"
+if grep -q 'if shown' "$L1"; then
+  bad "L1 lua still branches on hold-L1 overlay shown"
+else
+  ok "L1 combos do not depend on which button opened the guide"
+fi
 grep -q 'thor-controls", "--output"' "$BIN/thor-guide" \
   && ok "l1-open-remap / tap spawn thor-controls --output" || bad "remap spawn missing --output"
-python3 - <<'PY' && ok "Remap tile hint is tap or D-pad + A; Power is not NEW" || bad "legend tile copy"
-from controls_table import L1_TILES, REMAP_TILE
-assert "D-pad" in REMAP_TILE["hint"] and "tap" in REMAP_TILE["hint"]
+python3 - <<'PY' && ok "Window shortcuts / Remap copy; Power is not NEW" || bad "guide tile copy"
+from controls_table import DESKTOP_CARDS, L1_TILES, REMAP_TILE
+sys_card = next(c for c in DESKTOP_CARDS if c["id"] == "system")
+ws = next(r for r in sys_card["rows"] if r["title"] == "Window shortcuts")
+assert ws["hint"] == "see bottom screen", ws
+assert REMAP_TILE["hint"] == "Tap or press A", REMAP_TILE
 power = next(t for t in L1_TILES if t["title"] == "Power menu")
 assert not power.get("new"), power
 assert REMAP_TILE.get("new")
+face = {"south": "B", "east": "A", "north": "X", "west": "Y"}
+for card in DESKTOP_CARDS:
+    for row in card["rows"]:
+        for g in row["glyph"]:
+            if g.get("k") == "face":
+                assert g["letter"] == face[g["pos"]], (row, g)
+for tile in L1_TILES + [REMAP_TILE]:
+    for g in tile["glyph"]:
+        if g.get("k") == "face":
+            assert g["letter"] == face[g["pos"]], (tile, g)
+print("         Nintendo letters A right / B bottom / X top / Y left")
 PY
 python3 - "$L1" <<'PY' && ok "every L1_BINDS key+action appears in thor-l1.lua LAYER" || bad "LAYER vs table drift"
 from pathlib import Path
@@ -241,11 +293,14 @@ printf '%s\n' "$out" | grep -q 'browser / files' && ok "--text lists Back as bro
 printf '%s\n' "$out" | grep -q 'InputPlumber remap only' && ok "--text IP remap wording" || bad "--text IP"
 printf '%s\n' "$out" | grep -q 'AYN key' && ok "--text AYN key" || bad "--text AYN"
 printf '%s\n' "$out" | grep -qi 'control panel' && ok "--text control panel" || bad "--text panel"
+printf '%s\n' "$out" | grep -qi 'no overlay' && ok "--text says hold-L1 has no overlay" || bad "--text overlay"
 l1=$("$BIN/thor-guide" --l1-show)
 printf '%s\n' "$l1" | grep -qi 'fullscreen' && ok "--l1-show fullscreen" || bad "--l1-show fullscreen"
 printf '%s\n' "$l1" | grep -qi 'close window' && ok "--l1-show close window" || bad "--l1-show close"
 printf '%s\n' "$l1" | grep -qi 'remap buttons' && ok "--l1-show remap buttons" || bad "--l1-show remap"
 printf '%s\n' "$l1" | grep -qi 'float window' && ok "--l1-show float" || bad "--l1-show float"
+printf '%s\n' "$l1" | grep -qi 'no overlay' && ok "--l1-show says no overlay" || bad "--l1-show overlay"
+printf '%s\n' "$l1" | grep -q 'Tap or press A' && ok "--l1-show Remap hint" || bad "--l1-show Remap hint"
 "$BIN/thor-button-guide" --text | grep -q 'Home' && ok "wrapper --text works" || bad "wrapper --text"
 
 echo "=== menu / panel / hint ==="
@@ -258,6 +313,34 @@ grep -q 'thor-guide-hint' "$SRC/usr/share/omarchy-thor/hooks/post-boot.d/50-omar
   && ok "post-boot runs thor-guide-hint" || bad "post-boot missing hint"
 grep -q 'thor-guide show' "$SRC/usr/bin/thor-firstboot-password" \
   && ok "firstboot opens the guide once" || bad "firstboot missing guide"
+
+echo "=== Home guide paint (top companion hint, bottom L1 LAYER, Remap tile) ==="
+python3 - <<'PY' && ok "live paint is the Home-only guide (no hold-L1 header)" || bad "paint still hold-L1"
+import cairo
+from guide_draw import paint
+from controls_table import BOTTOM, TOP
+W, H = TOP["logical"]
+info = paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)), "full", size=(W, H))
+names = [b[0] for b in info["recorder"].boxes]
+assert "home-hint" in names, names
+assert "remap" not in names, names
+W, H = BOTTOM["logical"]
+info = paint(
+    cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)),
+    "l1", size=(W, H), focus="remap",
+)
+names = [b[0] for b in info["recorder"].boxes]
+assert "remap" in names, names
+remap = next(b for b in info["recorder"].boxes if b[0] == "remap")
+assert remap[4] >= 50, remap  # BOTTOM_TAP_48DP ~50
+from pathlib import Path
+import guide_draw
+text = Path(guide_draw.__file__).read_text(encoding="utf-8")
+assert "L1 LAYER" in text and "Home closes" in text
+assert "release L1 to close" not in text
+assert "↓ bottom: L1 layer + Remap" in text
+print("         full has home-hint; l1 has remap tile; hold-L1 header gone")
+PY
 
 echo "=== layouts fill their output (not a narrow column, not taller than the output) ==="
 python3 - <<'PY' && ok "each layout fills its canvas width and stays inside the height" || bad "column/spill"

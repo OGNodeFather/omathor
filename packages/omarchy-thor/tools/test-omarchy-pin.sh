@@ -289,7 +289,7 @@ grep -q -- '--ignore aquamarine,hyprgraphics,hyprtoolkit' "$REPO/scripts/finaliz
   && ok "finalize-rootfs-3 -Syu ignores the 0.56 libs" || bad "finalize-3 ignore"
 
 echo "=== PKGBUILD pin ==="
-grep -q '^pkgrel=40' "$ROOT/PKGBUILD" && ok "pkgrel=40" || bad "pkgrel"
+grep -q '^pkgrel=41' "$ROOT/PKGBUILD" && ok "pkgrel=41" || bad "pkgrel"
 grep -q 'linux-omarchy-dtbs' "$ROOT/PKGBUILD" && grep -q 'linux-aurora' "$ROOT/PKGBUILD" \
   && ok "PKGBUILD conflicts include linux-omarchy-dtbs and linux-aurora" || bad "conflicts"
 

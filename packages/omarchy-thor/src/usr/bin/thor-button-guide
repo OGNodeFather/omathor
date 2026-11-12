@@ -11,7 +11,7 @@ case ${1:-} in
   --text) exec "$GUIDE" --text ;;
   --l1-show) exec "$GUIDE" --l1-show ;;
   --show|"") exec "$GUIDE" toggle ;;
-  --l1) exec "$GUIDE" show-l1 ;;
+  --l1) exit 0 ;;  # hold-L1 overlay removed; Home is the only opener
   --screenshot|--check-overflow) exec "$GUIDE" "$@" ;;
   -h|--help)
     echo "usage: thor-button-guide [--show|--text|--l1|--l1-show]" >&2

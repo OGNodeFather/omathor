@@ -6,14 +6,14 @@ A gtk4-layer-shell overlay that never takes keyboard focus. Two layouts, each
 sized for the output it is bound to (hyprctl / GdkMonitor logical size, never
 a hardcoded 768×432 surface):
 
-  thor-guide toggle|show|hide     full guide on DSI-2 + L1 tiles on DSI-1
-  thor-guide show-l1|hide-l1      L1 tiles only (hold-L1, no focus change)
+  thor-guide toggle|show|hide     full guide on DSI-2 + L1 companion on DSI-1
+  thor-guide show-l1|hide-l1      no-ops (hold-L1 never shows an overlay)
   thor-guide --text|--l1-show     plain-text fallback (SSH / tests)
   thor-guide --screenshot DIR     PNGs at runtime geometries + scale-2 alt
   thor-guide --check-overflow     exit 1 if any ink leaves its canvas
 
-Home (XF86Launch8) binds to `thor-guide toggle`. L1 hold ~1 s calls
-`thor-l1-legend show` → `thor-guide show-l1`. Tap anywhere to dismiss.
+Home (XF86Launch8) binds to `thor-guide toggle` and is the only way to open
+the guide. Holding L1 still runs combos; it does not paint a popup.
 """
 from __future__ import annotations
 
@@ -68,6 +68,21 @@ def _focusfile() -> Path:
     return Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "thor-l1-focus"
 
 
+def _showingfile() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "thor-guide-showing"
+
+
+def write_showing(on: bool) -> None:
+    p = _showingfile()
+    if on:
+        p.write_text("1\n", encoding="utf-8")
+        return
+    try:
+        p.unlink()
+    except OSError:
+        pass
+
+
 def write_l1_focus(name: str) -> None:
     p = _focusfile()
     if name:
@@ -88,13 +103,6 @@ def read_l1_focus() -> str:
 
 def _write_mode(mode: str) -> None:
     _modefile().write_text(mode + "\n", encoding="utf-8")
-
-
-def _read_mode() -> str:
-    try:
-        return _modefile().read_text(encoding="utf-8").strip() or "hidden"
-    except OSError:
-        return "hidden"
 
 
 def _running_pid() -> int | None:
@@ -120,10 +128,7 @@ def _spawn_self(args: list[str]) -> None:
     os.execv(sys.executable, [sys.executable, __file__, *args])
 
 
-# SIGUSR1 = hide-l1 (or hide if mode=l1)
-# SIGUSR2 = show-l1
-# SIGTERM / SIGINT = hide all
-# The running instance also maps SIGRTMIN+0 as hide-all if available.
+# SIGTERM / SIGINT = hide both surfaces. Hold-L1 never signals this process.
 
 
 def cmd_text() -> int:
@@ -193,8 +198,8 @@ def cmd_check_overflow() -> int:
     return 0
 
 
-def run_overlay(want: str) -> int:
-    """want is 'both' or 'l1'. GTK overlay; keyboard mode none."""
+def run_overlay(_want: str = "both") -> int:
+    """Home guide: top full page + bottom companion. GTK overlay; keyboard mode none."""
     import gi
 
     gi.require_version("Gtk", "4.0")
@@ -209,7 +214,7 @@ def run_overlay(want: str) -> int:
         layer = None
 
     theme = load_theme()
-    state = {"mode": want, "l1_focus": ""}  # both | l1 | hidden
+    state = {"mode": "both", "l1_focus": ""}
 
     app = Gtk.Application(application_id=APP_ID)
     windows: dict[str, Gtk.Window] = {}
@@ -217,6 +222,7 @@ def run_overlay(want: str) -> int:
     def dismiss(*_a) -> None:
         state["mode"] = "hidden"
         _write_mode("hidden")
+        write_showing(False)
         write_l1_focus("")
         for w in list(windows.values()):
             w.close()
@@ -381,43 +387,15 @@ def run_overlay(want: str) -> int:
         _present_if_bound(windows["l1"])
         state["mode"] = "both"
         _write_mode("both")
-
-    def show_l1_only() -> None:
-        write_l1_focus("")
-        state["l1_focus"] = ""
-        _top, bot = pick_guide_outputs()
-        if "l1" not in windows:
-            windows["l1"] = build_window("l1", bot)
-        _present_if_bound(windows["l1"])
-        if "full" in windows:
-            windows["full"].hide()
-        state["mode"] = "l1"
-        _write_mode("l1")
-
-    def hide_l1_only() -> None:
-        # Home-opened both: L1 release must not steal the guide.
-        if state["mode"] == "both":
-            return
-        dismiss()
+        write_showing(True)
 
     def on_activate(_app) -> None:
         _pidfile().write_text(str(os.getpid()), encoding="utf-8")
-        if want == "l1":
-            show_l1_only()
-        else:
-            show_both()
-
-    def on_usr1(_signum, _frame) -> None:
-        GLib.idle_add(hide_l1_only)
-
-    def on_usr2(_signum, _frame) -> None:
-        GLib.idle_add(show_l1_only)
+        show_both()
 
     def on_term(_signum, _frame) -> None:
         GLib.idle_add(dismiss)
 
-    signal.signal(signal.SIGUSR1, on_usr1)
-    signal.signal(signal.SIGUSR2, on_usr2)
     signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGINT, on_term)
 
@@ -430,6 +408,7 @@ def run_overlay(want: str) -> int:
         except OSError:
             pass
         _write_mode("hidden")
+        write_showing(False)
 
 
 def dispatch(argv: list[str]) -> int:
@@ -439,9 +418,10 @@ def dispatch(argv: list[str]) -> int:
         args = args[1:]
     if not args or args[0] in ("-h", "--help"):
         sys.stderr.write(
-            "usage: thor-guide [--debug] toggle|show|hide|show-l1|hide-l1|"
+            "usage: thor-guide [--debug] toggle|show|hide|"
             "l1-focus NAME|l1-open-remap|"
             "--text|--l1-show|--screenshot DIR|--check-overflow\n"
+            "show-l1|hide-l1 are no-ops (hold-L1 has no overlay).\n"
             "bind log: ~/.cache/omarchy-thor/monitor-bind.log "
             "(or $XDG_CACHE_HOME/omarchy-thor/monitor-bind.log)\n"
         )
@@ -459,7 +439,8 @@ def dispatch(argv: list[str]) -> int:
     if cmd == "--daemon-both":
         return run_overlay("both")
     if cmd == "--daemon-l1":
-        return run_overlay("l1")
+        # Hold-L1 never opens the guide. Kept so leftover callers exit cleanly.
+        return 0
     if cmd == "l1-focus":
         name = args[1] if len(args) > 1 else "remap"
         write_l1_focus(name)
@@ -475,33 +456,22 @@ def dispatch(argv: list[str]) -> int:
         if pid:
             _send(pid, signal.SIGTERM)
         write_l1_focus("")
+        write_showing(False)
         return 0
 
     pid = _running_pid()
-    mode = _read_mode()
     if cmd in ("toggle", "show"):
-        if pid and mode in ("both", "l1"):
+        if pid:
             if cmd == "toggle":
                 _send(pid, signal.SIGTERM)
-                return 0
             return 0
         _spawn_self(["--daemon-both"])
     if cmd == "hide":
         if pid:
             _send(pid, signal.SIGTERM)
         return 0
-    if cmd == "show-l1":
-        if pid and mode == "both":
-            return 0  # already showing L1 as part of the full guide
-        if pid and mode == "l1":
-            return 0
-        if pid:
-            _send(pid, signal.SIGUSR2)
-            return 0
-        _spawn_self(["--daemon-l1"])
-    if cmd == "hide-l1":
-        if pid:
-            _send(pid, signal.SIGUSR1)
+    if cmd in ("show-l1", "hide-l1"):
+        # Hold L1 never shows or hides an overlay. Combos still run in thor-l1.lua.
         return 0
     sys.stderr.write(f"thor-guide: unknown command {cmd}\n")
     return 2
