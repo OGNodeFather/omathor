@@ -5,7 +5,8 @@
 # DisableSandboxFilesystem).
 #
 #   1. DisableSandboxFilesystem — Thor kernel has no Landlock
-#   2. IgnorePkg — stock kernels (linux-omarchy has no SM8550 DTB)
+#   2. IgnorePkg — stock kernels (linux-omarchy has no SM8550 DTB) and the
+#      Hyprland 0.56 libraries (extra ships 0.57 sonames; see pacman-ignorepkg)
 #
 # Hyprland is held to the 0.56 series by the PreTransaction hook
 # thor-hold-hyprland, not IgnorePkg, so a stable 0.56.x pkgrel still applies.

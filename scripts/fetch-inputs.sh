@@ -16,6 +16,8 @@ fetch() { # url file sha256
 fetch "$LINUX_URL"      "linux-$LINUX_VERSION.tar.xz" "$LINUX_SHA256"
 fetch "$EXTRA_FW_URL"   "$EXTRA_FW_FILE"              "$EXTRA_FW_SHA256"
 fetch "$GPCAL_URL"      "$GPCAL_FILE"                 "$GPCAL_SHA256"
+fetch "$HYPRGRAPHICS_URL" "$HYPRGRAPHICS_FILE"        "$HYPRGRAPHICS_SHA256"
+fetch "$HYPRTOOLKIT_URL"  "$HYPRTOOLKIT_FILE"          "$HYPRTOOLKIT_SHA256"
 fetch "$ALARM_KEYRING_URL" keyring.pkg.tar.xz         "$ALARM_KEYRING_SHA256"
 
 # Arch Linux ARM rootfs: "latest" moves upstream, so a hash mismatch is expected

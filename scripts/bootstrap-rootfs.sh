@@ -67,6 +67,38 @@ fi
 THOR_IGNOREPKG_FILE=$OMATHOR_REPO/packages/omarchy-thor/src/usr/share/omarchy-thor/pacman-ignorepkg \
   bash "$OMATHOR_REPO/packages/omarchy-thor/src/usr/lib/thor/pacman-pins" "$R/etc/pacman.conf"
 
+# Hyprland 0.56 library stack (manifest/upstream.env): hyprland 0.56.2-7 needs
+# libaquamarine.so=14 (Omarchy stable's aquamarine 0.15.1) + libhyprgraphics.so=4,
+# while ALARM extra ships the 0.57 sonames (so=15/5) and builds hyprtoolkit
+# against them, so the stock set cannot resolve. Build the pinned libs
+# (packages/thor-hypr56/) and install them before the main transaction; the
+# pacman-pins IgnorePkg above (aquamarine, hyprgraphics, hyprtoolkit) stops
+# -Syu upgrading them away. cmake/hyprwayland-scanner are build-only
+# (--asdeps, removed below, same pattern as scdoc in finalize-rootfs-4.sh).
+hg=$OMATHOR_REPO/packages/thor-hypr56/hyprgraphics
+ht=$OMATHOR_REPO/packages/thor-hypr56/hyprtoolkit
+[[ $(sed -n 's/^pkgver=//p' "$hg/PKGBUILD") == "$HYPRGRAPHICS_VERSION" ]] || { echo "hyprgraphics PKGBUILD pkgver != HYPRGRAPHICS_VERSION ($HYPRGRAPHICS_VERSION)"; exit 1; }
+[[ $(sed -n 's/^pkgver=//p' "$ht/PKGBUILD") == "$HYPRTOOLKIT_VERSION" ]] || { echo "hyprtoolkit PKGBUILD pkgver != HYPRTOOLKIT_VERSION ($HYPRTOOLKIT_VERSION)"; exit 1; }
+[[ $(sed -n 's/^_commit=//p' "$hg/PKGBUILD") == "$HYPRGRAPHICS_COMMIT" ]] || { echo "hyprgraphics PKGBUILD _commit != HYPRGRAPHICS_COMMIT"; exit 1; }
+[[ $(sed -n 's/^_commit=//p' "$ht/PKGBUILD") == "$HYPRTOOLKIT_COMMIT" ]] || { echo "hyprtoolkit PKGBUILD _commit != HYPRTOOLKIT_COMMIT"; exit 1; }
+P -Sy
+P -S --needed base-devel omarchy/aquamarine hyprutils hyprlang \
+  cairo pango glib2 libdrm mesa libxkbcommon wayland wayland-protocols pixman \
+  iniparser abseil-cpp file libjpeg-turbo libjxl libpng librsvg libwebp libglvnd
+P -S --needed --asdeps cmake hyprwayland-scanner
+W=$R/var/tmp/thor-hypr56; rm -rf "$W"; install -d "$W/hyprgraphics" "$W/hyprtoolkit"
+cp "$hg/PKGBUILD" "$W/hyprgraphics/"; cp "$B/dl/$HYPRGRAPHICS_FILE" "$W/hyprgraphics/"
+cp "$ht/PKGBUILD" "$W/hyprtoolkit/";  cp "$B/dl/$HYPRTOOLKIT_FILE" "$W/hyprtoolkit/"
+C id -u thorbuild >/dev/null 2>&1 || C useradd -r -m -d /var/tmp/thorbuild thorbuild
+C chown -R thorbuild /var/tmp/thor-hypr56
+C runuser -u thorbuild -- bash -c 'cd /var/tmp/thor-hypr56/hyprgraphics && makepkg -f -d --noconfirm'
+C bash -c 'pacman --disable-sandbox --noconfirm -U /var/tmp/thor-hypr56/hyprgraphics/hyprgraphics-*.pkg.tar.*'
+C runuser -u thorbuild -- bash -c 'cd /var/tmp/thor-hypr56/hyprtoolkit && makepkg -f -d --noconfirm'
+C bash -c 'pacman --disable-sandbox --noconfirm -U /var/tmp/thor-hypr56/hyprtoolkit/hyprtoolkit-*.pkg.tar.*'
+C userdel -r thorbuild
+rm -rf "$W"
+P -Rns cmake hyprwayland-scanner
+
 P -Rns linux-aarch64 || true
 mapfile -t PKGS < <(grep -v -e '^#' -e '^$' "$OMATHOR_REPO/manifest/omarchy-packages.txt")
 P -Syu --needed "${PKGS[@]}"
@@ -87,6 +119,19 @@ got=$(C pacman -Q omarchy | cut -d' ' -f2)
 settings=$(C pacman -Q omarchy-settings | cut -d' ' -f2)
 [[ $settings == "$OMARCHY_VERSION" ]] || {
   echo "FATAL: omarchy-settings $settings installed, pin is $OMARCHY_VERSION"
+  exit 1
+}
+for p in "hyprgraphics $HYPRGRAPHICS_VERSION" "hyprtoolkit $HYPRTOOLKIT_VERSION"; do
+  set -- $p
+  got=$(C pacman -Q "$1" | cut -d' ' -f2)
+  [[ $got == "$2-"* ]] || {
+    echo "FATAL: $1 $got installed, pin is $2 (Hyprland 0.56 sonames; ALARM extra ships 0.57)"
+    exit 1
+  }
+done
+got=$(C pacman -Q hyprland | cut -d' ' -f2)
+[[ $got == 0.56.* ]] || {
+  echo "FATAL: hyprland $got installed, Thor is pinned to the Hyprland 0.56 series"
   exit 1
 }
 # Prefer the cached tarball sha256 when pacman left it (verify the pin, not just the name).

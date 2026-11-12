@@ -1,0 +1,39 @@
+# Maintainer: Node Father (thor-omarchy image)
+# hyprtoolkit pinned for the Hyprland 0.56 stack (Omarchy 4.5.0-3 stable):
+# ALARM extra builds hyprtoolkit 0.6.x against libaquamarine.so=15 /
+# libhyprgraphics.so=5 (Hyprland 0.57), while hyprland 0.56.2-7 needs
+# libaquamarine.so=14 / libhyprgraphics.so=4. Same upstream 0.6.0 sources,
+# rebuilt against Omarchy's aquamarine 0.15.1 and the pinned hyprgraphics
+# 0.5.1 (packages/thor-hypr56/), so the recorded soname deps match 0.56.
+# scripts/fetch-inputs.sh downloads the tarball and checks it against
+# manifest/upstream.env; scripts/bootstrap-rootfs.sh builds and installs
+# this package before the main pacman transaction.
+pkgname=hyprtoolkit
+pkgver=0.6.0
+pkgrel=1
+pkgdesc="Hyprland Wayland GUI toolkit (pinned 0.6.0 rebuild for Hyprland 0.56 sonames)"
+arch=('aarch64')
+url="https://github.com/hyprwm/hyprtoolkit"
+license=('BSD-3-Clause')
+depends=('abseil-cpp' 'aquamarine' 'libaquamarine.so' 'cairo' 'glib2' 'glibc' 'libgcc' 'libstdc++'
+         'hyprgraphics' 'libhyprgraphics.so' 'hyprlang' 'libhyprlang.so' 'hyprutils' 'libhyprutils.so'
+         'iniparser' 'libdrm' 'libglvnd'
+         'libxkbcommon' 'mesa' 'pango' 'pixman' 'wayland')
+makedepends=('cmake' 'hyprwayland-scanner')
+# ALARM's stock makepkg.conf has autodeps off, so declare the soname
+# provides/deps by hand (values mirror the repo builds' .PKGINFO).
+provides=('libhyprtoolkit.so=6-64')
+_commit=f8cbaf42e1f7fdc9c7565d7be3e935f6d56c7a39
+source=("hyprtoolkit-${_commit:0:8}.tar.gz")
+sha256sums=('76a586e8f34223505509b87bfaba22f2164ad9a9f0f1cc3f4fad251052761a1e')
+
+build() {
+  cmake -B build -S "hyprtoolkit-$_commit" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

@@ -3,6 +3,10 @@
 # linux-aarch64 is ALARM's generic kernel; linux-aurora is Omarchy's other ARM kernel.
 # omarchy-refresh-pacman copies a fresh pacman.conf; thor-ctl pacman-sandbox
 # re-applies this list (and DisableSandboxFilesystem) before the upgrade runs.
+# The last three are the Hyprland 0.56 libraries: Omarchy's aquamarine 0.15.1
+# (libaquamarine.so=14) plus our pinned hyprgraphics/hyprtoolkit builds
+# (packages/thor-hypr56). ALARM extra ships the Hyprland 0.57 sonames
+# (so=15/5); upgrading any of these breaks hyprland 0.56.2 on the next -Syu.
 linux-omarchy
 linux-omarchy-headers
 linux-omarchy-dtbs
@@ -11,3 +15,6 @@ linux-aarch64
 linux-aarch64-headers
 linux-aurora
 linux-aurora-headers
+aquamarine
+hyprgraphics
+hyprtoolkit

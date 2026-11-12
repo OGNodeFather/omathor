@@ -262,8 +262,34 @@ grep -q 'WlSessionLock' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
   && ok "thor.lua notes 4.5.0-3 WlSessionLock and keeps above_lock = 2" \
   || bad "thor.lua lock comment / rule"
 
+echo "=== Hyprland 0.56 library pins (ALARM extra has 0.57 sonames) ==="
+HG=$REPO/packages/thor-hypr56/hyprgraphics/PKGBUILD
+HT=$REPO/packages/thor-hypr56/hyprtoolkit/PKGBUILD
+[[ ${HYPRGRAPHICS_VERSION:-} == 0.5.1 ]] && ok "HYPRGRAPHICS_VERSION=0.5.1 (libhyprgraphics.so=4)" || bad "HYPRGRAPHICS_VERSION=${HYPRGRAPHICS_VERSION:-unset}"
+[[ ${HYPRGRAPHICS_COMMIT:-} == 482d4b7ec36ffdaf3573086aa586b178fd5404be ]] && ok "HYPRGRAPHICS_COMMIT=v0.5.1" || bad "HYPRGRAPHICS_COMMIT"
+[[ ${HYPRGRAPHICS_SHA256:-} == a9c00932ff4d682b2d161a58f0c4320f610ccae4aafbc3a766d33fe5e8adfc60 ]] && ok "HYPRGRAPHICS_SHA256" || bad "HYPRGRAPHICS_SHA256"
+[[ ${HYPRTOOLKIT_VERSION:-} == 0.6.0 ]] && ok "HYPRTOOLKIT_VERSION=0.6.0 (libhyprtoolkit.so=6)" || bad "HYPRTOOLKIT_VERSION=${HYPRTOOLKIT_VERSION:-unset}"
+[[ ${HYPRTOOLKIT_COMMIT:-} == f8cbaf42e1f7fdc9c7565d7be3e935f6d56c7a39 ]] && ok "HYPRTOOLKIT_COMMIT=v0.6.0" || bad "HYPRTOOLKIT_COMMIT"
+[[ ${HYPRTOOLKIT_SHA256:-} == 76a586e8f34223505509b87bfaba22f2164ad9a9f0f1cc3f4fad251052761a1e ]] && ok "HYPRTOOLKIT_SHA256" || bad "HYPRTOOLKIT_SHA256"
+for spec in "hyprgraphics $HG ${HYPRGRAPHICS_VERSION:-x} ${HYPRGRAPHICS_COMMIT:-x} ${HYPRGRAPHICS_SHA256:-x} libhyprgraphics.so=4-64" \
+            "hyprtoolkit $HT ${HYPRTOOLKIT_VERSION:-x} ${HYPRTOOLKIT_COMMIT:-x} ${HYPRTOOLKIT_SHA256:-x} libhyprtoolkit.so=6-64"; do
+  set -- $spec
+  grep -q "^pkgver=$3" "$2" && grep -q "^_commit=$4" "$2" && grep -q "'$5'" "$2" && grep -q "'$6'" "$2" \
+    && ok "$1 PKGBUILD matches manifest pin + soname provides" || bad "$1 PKGBUILD pin/provides"
+done
+grep -q 'libaquamarine.so' "$HT" && ok "hyprtoolkit PKGBUILD depends on libaquamarine.so (0.56 soname)" || bad "hyprtoolkit aquamarine dep"
+for p in aquamarine hyprgraphics hyprtoolkit; do
+  grep -qx "$p" "$IGN" && ok "IgnorePkg lists $p (0.56 library hold)" || bad "IgnorePkg missing $p"
+done
+grep -q 'HYPRGRAPHICS_FILE' "$REPO/scripts/fetch-inputs.sh" && grep -q 'HYPRTOOLKIT_FILE' "$REPO/scripts/fetch-inputs.sh" \
+  && ok "fetch-inputs.sh downloads both pinned tarballs" || bad "fetch-inputs hypr libs"
+grep -q 'omarchy/aquamarine' "$BOOT" && grep -q 'thor-hypr56' "$BOOT" && grep -q 'FATAL: hypr' "$BOOT" \
+  && ok "bootstrap builds thor-hypr56 before -Syu and fails on a pin mismatch" || bad "bootstrap hypr56 block"
+grep -q -- '--ignore aquamarine,hyprgraphics,hyprtoolkit' "$REPO/scripts/finalize-rootfs-3.sh" \
+  && ok "finalize-rootfs-3 -Syu ignores the 0.56 libs" || bad "finalize-3 ignore"
+
 echo "=== PKGBUILD pin ==="
-grep -q '^pkgrel=33' "$ROOT/PKGBUILD" && ok "pkgrel=33" || bad "pkgrel"
+grep -q '^pkgrel=34' "$ROOT/PKGBUILD" && ok "pkgrel=34" || bad "pkgrel"
 grep -q 'linux-omarchy-dtbs' "$ROOT/PKGBUILD" && grep -q 'linux-aurora' "$ROOT/PKGBUILD" \
   && ok "PKGBUILD conflicts include linux-omarchy-dtbs and linux-aurora" || bad "conflicts"
 

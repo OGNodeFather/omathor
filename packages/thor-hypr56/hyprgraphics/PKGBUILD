@@ -1,0 +1,35 @@
+# Maintainer: Node Father (thor-omarchy image)
+# hyprgraphics pinned for the Hyprland 0.56 stack (Omarchy 4.5.0-3 stable):
+# hyprland 0.56.2-7 needs libhyprgraphics.so=4, but ALARM extra ships
+# hyprgraphics 0.6.x (libhyprgraphics.so=5) for Hyprland 0.57. Built from the
+# pinned upstream commit; scripts/fetch-inputs.sh downloads the tarball and
+# checks it against manifest/upstream.env, scripts/bootstrap-rootfs.sh builds
+# and installs this package before the main pacman transaction.
+pkgname=hyprgraphics
+pkgver=0.5.1
+pkgrel=1
+pkgdesc="Hyprland graphics and resource utilities (pinned 0.5.1: libhyprgraphics.so=4 for Hyprland 0.56)"
+arch=('aarch64')
+url="https://github.com/hyprwm/hyprgraphics"
+license=('BSD-3-Clause')
+depends=('cairo' 'file' 'libmagic.so' 'glibc' 'libgcc' 'libstdc++' 'hyprutils' 'libhyprutils.so'
+         'libjpeg-turbo' 'libjpeg.so' 'libjxl' 'libjxl.so' 'libjxl_threads.so'
+         'libpng' 'librsvg' 'libwebp' 'libwebp.so' 'libglvnd' 'pango' 'libpangocairo-1.0.so' 'pixman')
+makedepends=('cmake')
+# ALARM's stock makepkg.conf has autodeps off, so declare the soname
+# provides/deps by hand (values mirror the repo builds' .PKGINFO).
+provides=('libhyprgraphics.so=4-64')
+_commit=482d4b7ec36ffdaf3573086aa586b178fd5404be
+source=("hyprgraphics-${_commit:0:8}.tar.gz")
+sha256sums=('a9c00932ff4d682b2d161a58f0c4320f610ccae4aafbc3a766d33fe5e8adfc60')
+
+build() {
+  cmake -B build -S "hyprgraphics-$_commit" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

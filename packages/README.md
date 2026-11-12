@@ -29,6 +29,21 @@
 (git-ignored, reproducible) and updates the sha256 in `PKGBUILD`; `finalize-rootfs-5.sh`
 runs it for you.
 
+## `thor-hypr56/` (upstream, BSD-3-Clause; rebuilt locally)
+
+Two PKGBUILDs that keep the Hyprland 0.56 stack (Omarchy 4.5.0-3 stable)
+installable: ALARM extra ships the Hyprland 0.57 sonames
+(`libaquamarine.so=15`, `libhyprgraphics.so=5`) and builds `hyprtoolkit`
+against them, while `hyprland 0.56.2-7` needs `libaquamarine.so=14` /
+`libhyprgraphics.so=4`. `scripts/fetch-inputs.sh` downloads the pinned
+tarballs (commits + sha256 in `manifest/upstream.env`); `scripts/bootstrap-rootfs.sh`
+builds and installs them before the main pacman transaction, and
+`pacman-ignorepkg` holds them (plus Omarchy's `aquamarine`) afterwards.
+
+* **hyprgraphics** 0.5.1 @ `482d4b7e` — last release with `libhyprgraphics.so=4`
+* **hyprtoolkit** 0.6.0 @ `f8cbaf42` — stock sources rebuilt against the above
+  and Omarchy's aquamarine 0.15.1, so it records the 0.56 sonames
+
 ## AUR packages built during the image build
 
 Recipes fetched at pinned commits by `scripts/fetch-inputs.sh`, built as an unprivileged

@@ -116,7 +116,8 @@ scripts/
 overlay/             files copied into the rootfs (thor-fan, thor-rgb, thor-osk, thor-remap,
                      InputPlumber profile, systemd units, udev rules, hooks, Hyprland thor.lua ...)
 kernel/              README (config changes; no own patches) + full resolved .config
-packages/            omarchy-thor/ PKGBUILD + src (our package) and README (AUR pins)
+packages/            omarchy-thor/ PKGBUILD + src (our package), thor-hypr56/ (pinned
+                     Hyprland 0.56 libs), and README (AUR pins)
 docs/
   CONTROLS.md        per-screen UI sizes, tap targets, where each overlay opens
   BOOT.md            how image c boots (stock UEFI mode, U-Boot, UKI), safety, open risks
@@ -207,9 +208,10 @@ Flashing and booting: `docs/FLASHING.md`.
 ## Reproducibility: what is and isn't pinned
 
 * **Pinned and hash-checked:** Linux 7.2, ROCKNIX tag 20261001, Thorch 82e7472e,
-  ROCKNIX extra-firmware 88b363e6, GPcal 2077e7af, the ALARM keyring, and the AUR recipe
-  commits (makepkg checks the upstream source hashes). These hashes were re-downloaded
-  and matched on 2026-10-23.
+  ROCKNIX extra-firmware 88b363e6, GPcal 2077e7af, hyprgraphics 482d4b7e + hyprtoolkit
+  f8cbaf42 (rebuilt for the Hyprland 0.56 sonames, `packages/thor-hypr56/`), the ALARM
+  keyring, and the AUR recipe commits (makepkg checks the upstream source hashes). These
+  hashes were re-downloaded and matched on 2026-10-23.
 * **Arch Linux ARM rootfs:** pinned by sha256 and signature, but the upstream URL is
   "latest" and will change. `fetch-inputs.sh` then stops unless `ALARM_ALLOW_NEW=1`.
 * **Packages (ALARM + Omarchy repos) are rolling.** A rebuild gets newer versions. The

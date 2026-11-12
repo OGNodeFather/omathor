@@ -10,8 +10,11 @@ rootfs_private_ns; rootfs_bind_self "$R"   # pacman CheckSpace needs a mount poi
 C() { arch-chroot "$R" "$@"; }
 OPATH=OMARCHY_PATH=/usr/share/omarchy   # see step 3
 
-# 1. Full upgrade (avoid partial upgrades), then terminal, emulators (repo only)
-C pacman --disable-sandbox --noconfirm -Syu
+# 1. Full upgrade (avoid partial upgrades), then terminal, emulators (repo only).
+# The Hyprland 0.56 libs stay pinned (bootstrap builds local
+# hyprgraphics/hyprtoolkit against Omarchy's aquamarine); pacman.conf only
+# regains the IgnorePkg at step 4 below, so ignore them explicitly here too.
+C pacman --disable-sandbox --noconfirm -Syu --ignore aquamarine,hyprgraphics,hyprtoolkit
 C pacman --disable-sandbox --noconfirm -S --needed ghostty retroarch libretro-core-info ppsspp mgba-qt
 # 2. Default terminal the Omarchy way (writes ~/.config/xdg-terminals.list)
 C runuser -u omarchy -- env HOME=/home/omarchy $OPATH omarchy-install-terminal ghostty || true
