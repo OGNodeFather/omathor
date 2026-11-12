@@ -697,9 +697,7 @@ def paint_full(
     cr.stroke()
     _text(cr, ayn_x + pw2 / 2, TOP_PAD + 16, lab2, theme["muted"], 8, anchor="center")
 
-    hint = "tap anywhere · Home closes"
-    _text(cr, W - TOP_PAD - 28, TOP_PAD + 17, hint, theme["muted"], 8.5, anchor="right")
-    # close button
+    # close button (far right)
     cx, cy, crd = W - TOP_PAD - 12, TOP_PAD + 14, 9
     _circle(cr, cx, cy, crd, fill=None, stroke=theme["border"], lw=1.1)
     _set(cr, theme["fg"])
@@ -717,6 +715,21 @@ def paint_full(
     hx = max(2.0, hx)
     canvas.add("close", hx, hy, hit, min(hit, H - hy - 2))
     canvas.tap("close", hit, hit)
+
+    # Remap buttons — 48dp hit, header chip left of close (does not overlap close).
+    _font(cr, 8, "bold")
+    rlab = "Remap buttons"
+    rtw = cr.text_extents(rlab).width
+    rpw = rtw + 16
+    rph = max(16.0, TOP_TAP_48DP)
+    rx = hx - 6 - rpw
+    ry = max(2.0, TOP_PAD + 14 - rph / 2)
+    _rr(cr, rx, TOP_PAD + 5, rpw, 16, 8)
+    _set(cr, theme["accent"])
+    cr.fill()
+    _text(cr, rx + rpw / 2, TOP_PAD + 16, rlab, theme["page"], 8, "bold", anchor="center")
+    canvas.add("remap", rx, ry, rpw, rph)
+    canvas.tap("remap", rpw, rph)
 
     # three cards
     cards_y = TOP_HEADER_H + 4
@@ -855,6 +868,9 @@ def paint_l1(
         cr.stroke()
         canvas.add(f"tile-{i}-{tile['title']}", x, y, tile_w, tile_h)
         canvas.tap(f"tile-{i}", tile_w, tile_h)
+        if tile["title"] == "Remap buttons":
+            canvas.add("remap", x, y, tile_w, tile_h)
+            canvas.tap("remap", tile_w, tile_h)
         gy = y + tile_h / 2
         paint_glyphs(cr, x + BOT_TILE_PAD_X, gy, tile["glyph"], theme, BOT_GLYPH_W)
         tx = x + BOT_TILE_PAD_X + BOT_GLYPH_W
@@ -928,13 +944,19 @@ def overflow_report(
     info = paint(cr, kind, theme, size=(int(lw), int(lh)))
     rec: Recorder = info["recorder"]
     bad = rec.overflows()
+    d = float(spec["dpi"] if dpi is None else dpi)
+    floor = 48.0 * (d / 160.0) / sc - 0.5
     if kind in ("l1", "bottom"):
-        d = float(spec["dpi"] if dpi is None else dpi)
-        floor = 48.0 * (d / 160.0) / sc - 0.5
         th = info.get("tile_h", 0)
         if th < floor:
             bad.append(
                 f"L1 tile height {th:.1f} < 48dp floor {floor:.1f} "
+                f"at {lw}×{lh} scale {sc}"
+            )
+    for name, w, h in rec.taps:
+        if name in ("close", "remap") and min(w, h) < floor:
+            bad.append(
+                f"{name} tap {w:.1f}×{h:.1f} < 48dp floor {floor:.1f} "
                 f"at {lw}×{lh} scale {sc}"
             )
     return bad

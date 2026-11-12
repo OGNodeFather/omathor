@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -220,6 +221,8 @@ def run_overlay(want: str) -> int:
             area.set_content_width(intended["size"][0])
             area.set_content_height(intended["size"][1])
 
+        rec_holder: list = [None]
+
         def draw(_a, cr, w, h, k=kind):
             sw, sh = intended["size"]
             cw = w if w >= 64 else sw
@@ -231,13 +234,41 @@ def run_overlay(want: str) -> int:
             cr.save()
             cr.rectangle(0, 0, cw, ch)
             cr.clip()
-            paint(cr, k, theme, size=(cw, ch))
+            rec_holder[0] = paint(cr, k, theme, size=(cw, ch)).get("recorder")
             cr.restore()
+
+        def hit_at(x, y, rec):
+            if rec is None:
+                return None
+            for name, bx, by, bw, bh in reversed(rec.boxes):
+                if name == "page":
+                    continue
+                if bx <= x <= bx + bw and by <= y <= by + bh:
+                    return name
+            return None
+
+        def on_click(_g, _n, x, y):
+            rec = rec_holder[0]
+            aw, ah = area.get_width(), area.get_height()
+            sw, sh = intended["size"]
+            if aw <= 0 or ah <= 0:
+                dismiss()
+                return
+            lx, ly = x * sw / aw, y * sh / ah
+            name = hit_at(lx, ly, rec)
+            if name == "remap":
+                dismiss()
+                subprocess.Popen(
+                    ["thor-controls"], start_new_session=True,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                return
+            dismiss()
 
         apply_size(logical)
         area.set_draw_func(draw)
         click = Gtk.GestureClick()
-        click.connect("released", lambda *_: dismiss())
+        click.connect("released", on_click)
         area.add_controller(click)
         win.set_child(area)
 

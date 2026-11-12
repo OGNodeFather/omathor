@@ -93,7 +93,7 @@ DESKTOP_CARDS = [
             {"glyph": [{"k": "vol"}], "title": "Volume", "hint": "L1 + VOL = brightness"},
             {"glyph": [{"k": "power"}], "title": "Power menu", "hint": "hold 5 s = clean shut down"},
             {"glyph": [{"k": "bumper", "t": "L1"}, {"k": "start"}],
-             "title": "Power menu", "hint": "without the power key", "new": True},
+             "title": "Remap buttons", "hint": "L1 + Start opens thor-controls", "new": True},
         ],
     },
 ]
@@ -120,7 +120,7 @@ L1_TILES = [
     {"glyph": [{"k": "face", "pos": "west", "letter": "Y"}], "title": "Keyboard", "hint": ""},
     {"glyph": [{"k": "face", "pos": "north", "letter": "X"}], "title": "Control panel", "hint": "bottom screen"},
     {"glyph": [{"k": "bumper", "t": "R1"}], "title": "Terminal", "hint": ""},
-    {"glyph": [{"k": "start"}], "title": "Power menu", "hint": "", "new": True},
+    {"glyph": [{"k": "start"}], "title": "Remap buttons", "hint": "L1 + Start", "new": True},
     {"glyph": [{"k": "stickclick", "which": "L3"}, {"k": "stickclick", "which": "R3"}],
      "title": "Workspace", "hint": "prev / next"},
     {"glyph": [{"k": "home"}], "title": "Fullscreen", "hint": ""},
@@ -143,7 +143,7 @@ L1_BINDS = [
     ("XF86Launch9", "on-screen keyboard"),  # Y / West
     ("Escape", "bottom control panel"),     # X / North
     ("mouse:274", "terminal"),              # R1
-    ("Return", "power menu"),               # Start
+    ("Return", "remap buttons"),            # Start — was power menu (Power key still opens it)
     ("XF86Launch6", "previous workspace"),
     ("XF86Launch7", "next workspace"),
     ("XF86Launch8", "fullscreen"),          # L1+Home; Home alone = this guide

@@ -131,7 +131,7 @@ else
 fi
 if grep -q '"Select", "close window"' "$L1"; then ok "L1+Select = close window"; else bad "L1+Select not close"; fi
 if grep -q '"A",      "toggle floating"' "$L1"; then ok "L1+A / L1+L2 = toggle floating"; else bad "L1+A not float"; fi
-if grep -q '"Start",  "power menu"' "$L1"; then ok "L1+Start = power menu"; else bad "L1+Start not power"; fi
+if grep -q '"Start",  "remap buttons"' "$L1"; then ok "L1+Start = remap buttons"; else bad "L1+Start not remap"; fi
 python3 - "$L1" <<'PY' && ok "every L1_BINDS key+action appears in thor-l1.lua LAYER" || bad "LAYER vs table drift"
 from pathlib import Path
 import sys
@@ -156,7 +156,7 @@ printf '%s\n' "$out" | grep -qi 'control panel' && ok "--text control panel" || 
 l1=$("$BIN/thor-guide" --l1-show)
 printf '%s\n' "$l1" | grep -qi 'fullscreen' && ok "--l1-show fullscreen" || bad "--l1-show fullscreen"
 printf '%s\n' "$l1" | grep -qi 'close window' && ok "--l1-show close window" || bad "--l1-show close"
-printf '%s\n' "$l1" | grep -qi 'power menu' && ok "--l1-show power menu" || bad "--l1-show power"
+printf '%s\n' "$l1" | grep -qi 'remap buttons' && ok "--l1-show remap buttons" || bad "--l1-show remap"
 printf '%s\n' "$l1" | grep -qi 'float window' && ok "--l1-show float" || bad "--l1-show float"
 "$BIN/thor-button-guide" --text | grep -q 'Home' && ok "wrapper --text works" || bad "wrapper --text"
 

@@ -47,7 +47,9 @@ local LAYER = {
   { "A",      "toggle floating",   "mouse:273", hl.dsp.window.float({ action = "toggle" }) }, -- A = right / East / L2; was close (easy accidental L1+L2)
   { "Y",      "on-screen keyboard", "XF86Launch9", "thor-osk toggle" },                     -- Y = left / West / KEY_F18; Y without L1 also toggles the OSK
   { "X",      "bottom control panel", "Escape", "thor-panel toggle" },                      -- X = top / North / Esc; panel v1 (L1+Home takes fullscreen)
-  { "Start",  "power menu",        "Return", "omarchy-menu toggle system" },                -- was Omarchy menu (dup of Select); SUPER+ESCAPE
+  -- L1+Start was power menu (Power key still opens it). No unused L1 combo exists;
+  -- Start is the least-duplicated labeled button (power key already covers the menu).
+  { "Start",  "remap buttons",     "Return", "thor-controls" },                             -- was power menu; Power key / Super+Escape still open it
   { "Select", "close window",      "SUPER + SPACE", hl.dsp.window.close() },                -- was toggle floating; Select is a deliberate reach
   { "R1",     "terminal",          "mouse:274", o.launch_terminal() },                      -- applications.lua:2 SUPER+RETURN
   -- Screenshot = Omarchy's PRINT action (utilities.lua:38). Back is BTN_BACK →
@@ -71,6 +73,19 @@ local LAYER = {
   { "Vol Up",   "brightness up",   "XF86AudioRaiseVolume", "thor-brightness --screen focused +5%", { repeating = true, locked = true } },
   { "Vol Down", "brightness down", "XF86AudioLowerVolume", "thor-brightness --screen focused 5%-", { repeating = true, locked = true } },
 }
+
+-- Optional user L1 overrides from thor-controls (Hold L1 tab). Start stays Remap.
+do
+  local home = os.getenv("HOME") or ""
+  local ok, custom = pcall(dofile, home .. "/.config/omarchy-thor/thor-l1.generated.lua")
+  if ok and type(custom) == "table" then
+    for _, row in ipairs(LAYER) do
+      if row[1] ~= "Start" and custom[row[1]] ~= nil then
+        row[4] = custom[row[1]]
+      end
+    end
+  end
+end
 
 local held, used, shown = false, false, false
 local timer
