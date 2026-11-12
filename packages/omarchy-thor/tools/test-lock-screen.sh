@@ -77,7 +77,7 @@ fi
 echo "=== Hyprland Lua (syntax + lock OSK rule) ==="
 grep -q 'hl.layer_rule({ match = { namespace = "^wvkbd$" }, above_lock = 2 })' "$LUA" \
   && ok "thor.lua wvkbd above_lock = 2" || bad "thor.lua layer_rule"
-grep -q 'hl.layer_rule({ match = { namespace = "^thor-guide$" }, above_lock = 2 })' "$LUA" \
+grep -q 'hl.layer_rule({ match = { namespace = "^thor-guide" }, above_lock = 2 })' "$LUA" \
   && ok "thor.lua thor-guide above_lock = 2" || bad "thor.lua missing thor-guide layer_rule"
 # Compile-only: hl.* is provided by Hyprland at runtime.
 if command -v luac >/dev/null 2>&1; then

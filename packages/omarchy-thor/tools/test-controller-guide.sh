@@ -30,7 +30,7 @@ elif command -v luac >/dev/null 2>&1; then
   luac -p "$L1" && ok "luac -p thor-l1.lua" || bad "luac -p thor-l1.lua"
 fi
 
-echo "=== screen geometry (thor.lua scale 2.5) ==="
+echo "=== screen geometry (thor.lua scale 2.5; hyprctl is unrotated m_pixelSize) ==="
 python3 - <<'PY' && ok "logical sizes 768x432 / 496x432 and 48dp floors" || bad "geometry"
 from controls_table import TOP, BOTTOM, SCALE, TOP_TAP_48DP, BOTTOM_TAP_48DP, TOP_TAP_9MM, BOTTOM_TAP_9MM
 assert SCALE == 2.5
@@ -44,6 +44,32 @@ assert TOP_TAP_9MM > TOP_TAP_48DP
 assert BOTTOM_TAP_9MM > BOTTOM_TAP_48DP
 print(f"         48dp logical top={TOP_TAP_48DP:.1f} bottom={BOTTOM_TAP_48DP:.1f}")
 print(f"         9mm logical top={TOP_TAP_9MM:.1f} bottom={BOTTOM_TAP_9MM:.1f}")
+PY
+
+python3 - <<'PY' && ok "odd transform swaps unrotated hyprctl mode before scale" || bad "transform swap"
+from screens import logical_size_from_monitor, resolve_surface_size
+# Hyprland 0.56 JSON width/height = m_pixelSize (unrotated mode).
+assert logical_size_from_monitor({"width": 1080, "height": 1920, "transform": 3, "scale": 2.5}) == (768, 432)
+assert logical_size_from_monitor({"width": 1080, "height": 1240, "transform": 3, "scale": 2.5}) == (496, 432)
+# The bug: divide first, skip the swap → portrait 432×768 / 432×496.
+assert logical_size_from_monitor({"width": 1080, "height": 1920, "transform": 3, "scale": 2.5}) != (432, 768)
+assert logical_size_from_monitor({"width": 1080, "height": 1240, "transform": 3, "scale": 2.5}) != (432, 496)
+# Already-logical, including a portrait leftover that must be swapped.
+assert logical_size_from_monitor({"width": 768, "height": 432, "transform": 3, "scale": 2.5}) == (768, 432)
+assert logical_size_from_monitor({"width": 432, "height": 768, "transform": 3, "scale": 2.5}) == (768, 432)
+assert logical_size_from_monitor({"width": 496, "height": 432, "transform": 3, "scale": 2.5}) == (496, 432)
+assert logical_size_from_monitor({"width": 432, "height": 496, "transform": 3, "scale": 2.5}) == (496, 432)
+# thorch-display-setup scale 2.
+assert logical_size_from_monitor({"width": 1080, "height": 1920, "transform": 3, "scale": 2}) == (960, 540)
+assert logical_size_from_monitor({"width": 1080, "height": 1240, "transform": 3, "scale": 2}) == (620, 540)
+# External, transform 0.
+assert logical_size_from_monitor({"width": 1920, "height": 1080, "transform": 0, "scale": 1}) == (1920, 1080)
+# GdkMonitor reports the same pair swapped: keep compositor orientation.
+assert resolve_surface_size((768, 432), (432, 768)) == (768, 432)
+assert resolve_surface_size((496, 432), (432, 496)) == (496, 432)
+# Taller GDK box is clamped so the surface cannot spill onto the other panel.
+assert resolve_surface_size((768, 432), (768, 800)) == (768, 432)
+print("         unrotated 1080x1920 @2.5 t=3 -> 768x432 (not 432x768)")
 PY
 
 echo "=== placement policy ==="
@@ -80,8 +106,16 @@ grep -q 'KeyboardMode.NONE' "$BIN/thor-guide" && ok "thor-guide keyboard mode no
   || bad "thor-guide missing KeyboardMode.NONE"
 grep -q 'thor-guide show-l1' "$BIN/thor-l1-legend" && ok "L1 legend calls thor-guide show-l1" \
   || bad "L1 legend not wired to overlay"
-grep -q 'namespace = "^thor-guide$"' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
+grep -q 'namespace = "^thor-guide"' "$SRC/usr/share/omarchy-thor/hypr/thor.lua" \
   && ok "thor.lua layer_rule for thor-guide" || bad "missing thor-guide layer_rule"
+grep -q 'set_monitor' "$BIN/thor-guide" && ok "thor-guide binds gtk_layer_set_monitor" \
+  || bad "thor-guide missing set_monitor"
+grep -q 'Edge.BOTTOM, False' "$BIN/thor-guide" && ok "unbound surface does not stretch top+bottom" \
+  || bad "thor-guide still anchors all four edges before bind"
+grep -q 'paint(cr, k, theme, size=' "$BIN/thor-guide" && ok "overlay paints at the output size" \
+  || bad "overlay still paints a hardcoded 768x432"
+grep -q 'cr.clip()' "$BIN/thor-guide" && ok "overlay cairo-clips to the output" \
+  || bad "overlay missing clip"
 
 echo "=== Home / Y / L1 swaps match the table ==="
 grep -q 'o.bind("XF86Launch8"' "$SYNC" && grep -q 'thor-guide toggle' "$SYNC" \
@@ -136,30 +170,59 @@ grep -q 'thor-guide-hint' "$SRC/usr/share/omarchy-thor/hooks/post-boot.d/50-omar
 grep -q 'thor-guide show' "$SRC/usr/bin/thor-firstboot-password" \
   && ok "firstboot opens the guide once" || bad "firstboot missing guide"
 
-echo "=== overflow + screenshots at actual panel pixels ==="
+echo "=== layouts fill their output (not a narrow column, not taller than the output) ==="
+python3 - <<'PY' && ok "each layout fills its canvas width and stays inside the height" || bad "column/spill"
+import cairo
+from guide_draw import paint
+from screens import VERIFY_LAYOUTS
+for spec in VERIFY_LAYOUTS:
+    W, H = spec["logical"]
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    info = paint(cairo.Context(surf), spec["kind"], size=(W, H))
+    rec = info["recorder"]
+    page = next(b for b in rec.boxes if b[0] == "page")
+    assert (page[3], page[4]) == (W, H), (spec["name"], page)
+    others = [b for b in rec.boxes if b[0] != "page"]
+    left = min(b[1] for b in others)
+    right = max(b[1] + b[3] for b in others)
+    top = min(b[2] for b in others)
+    bottom = max(b[2] + b[4] for b in others)
+    assert left <= W * 0.05, (spec["name"], "left", left, W)
+    assert right >= W * 0.95, (spec["name"], "right", right, W)
+    assert top >= -0.6, (spec["name"], "top", top)
+    assert bottom <= H + 0.6, (spec["name"], "bottom", bottom, H)
+    print(f"         {spec['name']} {W}x{H} content x={left:.0f}..{right:.0f} y={top:.0f}..{bottom:.0f}")
+PY
+
+echo "=== overflow + screenshots at runtime geometries ==="
 shot=$(mktemp -d)
 if "$BIN/thor-guide" --check-overflow; then
-  ok "no overflow on either layout"
+  ok "no overflow on runtime / scale-2 / external layouts"
 else
   bad "overflow"
 fi
 if "$BIN/thor-guide" --screenshot "$shot"; then
-  python3 - "$shot" <<'PY' && ok "PNG pixel sizes are 1920x1080 and 1240x1080" || bad "PNG size"
-import struct, sys, zlib
+  python3 - "$shot" <<'PY' && ok "PNG pixel sizes match runtime geometries" || bad "PNG size"
+import struct, sys
 from pathlib import Path
 def png_size(p):
     data = Path(p).read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    # IHDR is the first chunk
-    length = struct.unpack(">I", data[8:12])[0]
     assert data[12:16] == b"IHDR"
     w, h = struct.unpack(">II", data[16:24])
     return w, h
-top = png_size(sys.argv[1] + "/legend-top.png")
-bot = png_size(sys.argv[1] + "/legend-bottom.png")
-print(f"         top {top[0]}x{top[1]}  bottom {bot[0]}x{bot[1]}")
-assert top == (1920, 1080), top
-assert bot == (1240, 1080), bot
+want = {
+    "legend-top.png": (1920, 1080),
+    "legend-bottom.png": (1240, 1080),
+    "legend-external-1920x1080.png": (1920, 1080),
+    "legend-top-scale2.png": (1920, 1080),
+    "legend-bottom-scale2.png": (1240, 1080),
+}
+base = Path(sys.argv[1])
+for name, size in want.items():
+    got = png_size(base / name)
+    print(f"         {name} {got[0]}x{got[1]}")
+    assert got == size, (name, got, size)
 PY
 else
   bad "screenshot"

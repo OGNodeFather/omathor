@@ -6,6 +6,15 @@ thor.lua (transform 3, scale 2.5):
   DSI-1 bottom 3.92"  1080×1240 @60   → 1240×1080 px  logical 496×432  ≈419 dpi
   DP-1         USB-C DisplayPort, auto-right, scale auto
 
+hyprctl monitors -j width/height are Hyprland m_pixelSize (the unrotated
+mode), not the layout size. Odd transform swaps, then scale divides:
+  logical = (mode_h / scale, mode_w / scale) when transform is 90°/270°.
+Dividing the unrotated box by scale (432×768 / 432×496) is what made the
+controller guide a tall narrow column that spilled DSI-2 onto DSI-1.
+
+thorch-display-setup used scale 2 at runtime (960×540 / 620×540); thor.lua
+follows the kwin JSON and keeps 2.5. Layouts must fit either.
+
 Placement (do not just dump every overlay on the focused output):
   Full controller guide  → DSI-2 (top). Never DP-1 while a Thor panel is up.
   L1 shortcut tiles      → DSI-1 (bottom). Same fallback as the guide if DSI-1 is gone.
@@ -26,6 +35,82 @@ from controls_table import BOTTOM, SCALE, TOP
 
 MIN_APP_LOGICAL_W = 768  # remap / thor-controls needs the top-panel width
 
+# Headless renders / overflow checks: true runtime boxes plus the scale-2 alt.
+VERIFY_LAYOUTS = (
+    {"kind": "full", "logical": (768, 432), "scale": 2.5, "name": "legend-top",
+     "dpi": TOP["dpi"]},
+    {"kind": "l1", "logical": (496, 432), "scale": 2.5, "name": "legend-bottom",
+     "dpi": BOTTOM["dpi"]},
+    {"kind": "full", "logical": (1920, 1080), "scale": 1.0, "name": "legend-external-1920x1080",
+     "dpi": 96.0},
+    {"kind": "full", "logical": (960, 540), "scale": 2.0, "name": "legend-top-scale2",
+     "dpi": TOP["dpi"]},
+    {"kind": "l1", "logical": (620, 540), "scale": 2.0, "name": "legend-bottom-scale2",
+     "dpi": BOTTOM["dpi"]},
+)
+
+
+def logical_size_from_monitor(
+    mon: dict[str, Any], fallback: tuple[int, int] | None = None
+) -> tuple[int, int]:
+    """Logical width×height from a hyprctl monitors -j (or Gdk-shaped) dict.
+
+    Same swap-on-odd-transform as thor.lua thor_float_cap and thor-panel-ui:
+    Hyprland JSON width/height are the unrotated mode (m_pixelSize). Odd
+    transform swaps to the landscape box, then scale divides. Already-logical
+    values (both sides < 1000) are used as-is, with a portrait→landscape swap
+    when transform is odd so 432×768 never becomes the overlay size.
+    """
+    fb = fallback or TOP["logical"]
+    transform = int(mon.get("transform") or 0)
+    try:
+        scale = float(mon.get("scale") or SCALE)
+    except (TypeError, ValueError):
+        scale = SCALE
+    if scale <= 0:
+        scale = SCALE
+    w, h = mon.get("width"), mon.get("height")
+    if not isinstance(w, (int, float)) or not isinstance(h, (int, float)):
+        lw, lh = mon.get("logical_w"), mon.get("logical_h")
+        if isinstance(lw, (int, float)) and isinstance(lh, (int, float)) and lw > 0 and lh > 0:
+            w, h = int(lw), int(lh)
+        else:
+            return fb
+    else:
+        w, h = int(w), int(h)
+    if w <= 0 or h <= 0:
+        return fb
+    if max(w, h) >= 1000:
+        if transform % 2 == 1:
+            w, h = h, w
+        w, h = int(w / scale), int(h / scale)
+    elif transform % 2 == 1 and w < h:
+        # Portrait box on a landscape transform-3 panel: the swap was skipped.
+        w, h = h, w
+    return w, h
+
+
+def resolve_surface_size(
+    hypr: tuple[int, int], gdk: tuple[int, int] | None = None
+) -> tuple[int, int]:
+    """Size of one layer surface: compositor logical, never taller than the output.
+
+    If GdkMonitor reports the same pair swapped (forgot the rotation), keep the
+    hyprctl orientation. Otherwise keep hyprctl width and clamp height so a
+    mismatched GDK box cannot spill onto the neighbouring panel.
+    """
+    hw, hh = int(hypr[0]), int(hypr[1])
+    if hw <= 0 or hh <= 0:
+        return hypr
+    if not gdk:
+        return (hw, hh)
+    gw, gh = int(gdk[0]), int(gdk[1])
+    if gw <= 0 or gh <= 0:
+        return (hw, hh)
+    if {gw, gh} == {hw, hh}:
+        return (hw, hh)
+    return (hw, min(hh, gh))
+
 
 def list_hypr_monitors() -> list[dict[str, Any]]:
     try:
@@ -44,18 +129,19 @@ def list_hypr_monitors() -> list[dict[str, Any]]:
         name = m.get("name") or m.get("description") or ""
         if not name:
             continue
-        scale = float(m.get("scale") or SCALE)
-        # hyprctl width/height are the transformed pixel size of the mode.
-        pw = int(m.get("width") or 0)
-        ph = int(m.get("height") or 0)
-        logical_w = int(round(pw / scale)) if pw and scale else 0
-        logical_h = int(round(ph / scale)) if ph and scale else 0
+        try:
+            scale = float(m.get("scale") or SCALE)
+        except (TypeError, ValueError):
+            scale = SCALE
+        logical_w, logical_h = logical_size_from_monitor(m)
         out.append({
             "name": name,
             "x": int(m.get("x") or 0),
             "y": int(m.get("y") or 0),
-            "px_w": pw,
-            "px_h": ph,
+            "width": m.get("width"),
+            "height": m.get("height"),
+            "px_w": int(m.get("width") or 0),
+            "px_h": int(m.get("height") or 0),
             "scale": scale,
             "logical_w": logical_w,
             "logical_h": logical_h,
@@ -137,6 +223,79 @@ def logical_for(name: str, mons: list[dict[str, Any]] | None = None) -> tuple[in
     if name == "DSI-1":
         return BOTTOM["logical"]
     return TOP["logical"]
+
+
+def hypr_output(name: str, mons: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    mons = list_hypr_monitors() if mons is None else mons
+    for m in mons:
+        if m["name"] == name:
+            return m
+    return None
+
+
+def gdk_monitor_logical(mon: Any) -> tuple[int, int] | None:
+    """GdkMonitor geometry in application pixels (the box GTK will allocate)."""
+    try:
+        g = mon.get_geometry()
+        w, h = int(g.width), int(g.height)
+    except Exception:
+        return None
+    if w <= 0 or h <= 0:
+        return None
+    return w, h
+
+
+def find_gdk_monitor(
+    connector: str,
+    logical: tuple[int, int],
+    origin: tuple[int, int] | None = None,
+):
+    """GdkMonitor for one named output. Never the focused/first monitor."""
+    try:
+        from gi.repository import Gdk
+    except ImportError:
+        return None
+    display = Gdk.Display.get_default()
+    if display is None:
+        return None
+    try:
+        mons = display.get_monitors()
+    except Exception:
+        return None
+    named: list = []
+    positioned: list = []
+    sized: list = []
+    n = mons.get_n_items() if hasattr(mons, "get_n_items") else 0
+    want = connector.strip().lower()
+    for i in range(n):
+        m = mons.get_item(i)
+        conn = (m.get_connector() if hasattr(m, "get_connector") else "") or ""
+        desc = ((m.get_description() or "") if hasattr(m, "get_description") else "") or ""
+        if conn.strip().lower() == want or desc.strip().lower() == want:
+            named.append(m)
+            continue
+        try:
+            g = m.get_geometry()
+        except Exception:
+            continue
+        gx, gy = int(g.x), int(g.y)
+        gw, gh = int(g.width), int(g.height)
+        if origin is not None:
+            same_origin = abs(gy - origin[1]) <= 8 and abs(gx - origin[0]) <= 16
+        else:
+            same_origin = False
+        same_box = {gw, gh} == {int(logical[0]), int(logical[1])}
+        if same_origin:
+            positioned.append(m)
+        elif same_box:
+            sized.append(m)
+    if named:
+        return named[0]
+    if positioned:
+        return positioned[0]
+    if sized:
+        return sized[0]
+    return None
 
 
 def screen_spec(name: str) -> dict:
