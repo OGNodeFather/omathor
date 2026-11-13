@@ -1,0 +1,58 @@
+From: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+Date: Thu, 12 Nov 2026 16:21:52 +0530
+Subject: [PATCH] pinctrl: qcom: sm8650-lpass-lpi: Force runtime suspend on
+ system sleep
+
+The LPASS LPI pin controller votes for the LPASS HW_MACRO and HW_DCODEC
+clocks through pm_clk and only implements runtime PM callbacks. Its
+consumers, such as the SoundWire controllers, keep it runtime active
+through their device links. If a consumer is active when system suspend
+starts, or is resumed during it, the runtime PM usage count the PM core
+holds from the prepare phase keeps the pin controller from runtime
+suspending, and both clock votes are held for the whole suspend. On
+Glymur CRD this keeps CX and DDR from collapsing in s2idle.
+
+Use pm_runtime_force_suspend() and pm_runtime_force_resume() as the
+system sleep callbacks so the clocks are always released at system
+suspend. Consumers are suspended before their suppliers, so the pin
+controller goes down after them and comes back before them.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt
+backport of patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261112-lpass-lpi-system-sleep-v1-1-438cb997e0e9@oss.qualcomm.com/
+(Message-ID 20261112-lpass-lpi-system-sleep-v1-1-438cb997e0e9@oss.qualcomm.com;
+fetched via lore.kernel.org/all/.../raw). v1, under review, not
+merged as of 2026-11-13 (base-commit 793807ca13bf, change-id
+20261112-lpass-lpi-system-sleep-70c4d2239abe). Konrad Dybcio asked
+whether this should extend to the other pinctrl-*-lpass-lpi drivers;
+the author sketched a v2 that would move shared dev_pm_ops into
+pinctrl-lpass-lpi.c. This patch is still SM8650-only, as posted.
+Thor is SM8550: the equivalent one-line change is 0027 (local
+extrapolation). Repo config PINCTRL_SM8650_LPASS_LPI is not set, so
+this file is not built on Thor; kept so the quilt series matches
+upstream. linux-7.2 file is byte-identical at the hunk (index
+bc7889c99). git apply --check clean. Untested on Thor hardware.]
+
+Signed-off-by: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+---
+Tested on Glymur CRD with next-20261110. When s2idle is entered right
+after playback, the LPI clock votes are now released during suspend,
+after the SoundWire controllers, and restored before them on resume.
+Playback works after resume.
+---
+ drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
+--- a/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
+@@ -220,6 +220,7 @@ static const struct of_device_id lpi_pinctrl_of_match[] = {
+ MODULE_DEVICE_TABLE(of, lpi_pinctrl_of_match);
+ 
+ static const struct dev_pm_ops lpi_pinctrl_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
+ };
+ 
+-- 
+2.34.1

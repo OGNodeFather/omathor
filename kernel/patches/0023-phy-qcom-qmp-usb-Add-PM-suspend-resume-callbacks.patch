@@ -1,0 +1,52 @@
+From: Prashanth K <prashanth.k@oss.qualcomm.com>
+Date: Fri, 13 Nov 2026 16:01:10 +0530
+Subject: [PATCH v2 1/2] phy: qcom: qmp-usb: Add PM suspend/resume callbacks
+
+Currently when we perform system suspend, the phy clocks aren't
+turned off, this leads to power leakage. Prevent this by adding
+PM suspend/resume callbacks for the qmp-usb phy which toggles
+clocks on/off correspondingly.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt
+backport of patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261113103111.156476-2-prashanth.k@oss.qualcomm.com/
+(Message-ID 20261113103111.156476-2-prashanth.k@oss.qualcomm.com;
+cover 20261113103111.156476-1, series v2 1/2 of 0/2+1/2+2/2; fetched
+via lore.kernel.org/all/.../raw because patchwork.kernel.org serves
+Anubis). v2, under review, not merged as of 2026-11-13 (no matching
+commit in torvalds/linux). Cover letter: clocks left on in system
+suspend leak power; v2 uses pm_runtime_force_suspend/resume. Combo
+(0024) does not depend on this file, but they are one series so both
+are kept. Numbered 0023 to leave 0022 for a parallel ath12k PR.
+Hunk line numbers refreshed for linux-7.2 + ROCKNIX SM8550 20261001
++ omathor 0001-0018 + dts-patches (pm_ops 2145 vs upstream 2129);
+no code adaptation. git apply --check clean. Config PHY_QCOM_QMP_USB=y.
+Untested on Thor hardware.]
+
+Signed-off-by: Prashanth K <prashanth.k@oss.qualcomm.com>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-usb.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-usb.c b/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
+@@ -2145,6 +2145,7 @@ static int __maybe_unused qmp_usb_runtime_resume(struct device *dev)
+ static const struct dev_pm_ops qmp_usb_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(qmp_usb_runtime_suspend,
+ 			   qmp_usb_runtime_resume, NULL)
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ };
+ 
+ static int qmp_usb_reset_init(struct qmp_usb *qmp,
+@@ -2512,7 +2513,7 @@ static struct platform_driver qmp_usb_driver = {
+ 	.probe		= qmp_usb_probe,
+ 	.driver = {
+ 		.name	= "qcom-qmp-usb-phy",
+-		.pm	= &qmp_usb_pm_ops,
++		.pm	= pm_ptr(&qmp_usb_pm_ops),
+ 		.of_match_table = qmp_usb_of_match_table,
+ 	},
+ };
+-- 
+2.34.1

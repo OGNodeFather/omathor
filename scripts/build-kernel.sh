@@ -37,7 +37,7 @@ fi
 cd "$SRC"
 cp "$RK/linux/linux.aarch64.conf" "$OUT/.config"
 C="bash scripts/config --file $OUT/.config"
-$C --set-str INITRAMFS_SOURCE "" --set-str LOCALVERSION "-thor-omarchy" --disable LOCALVERSION_AUTO \
+$C --set-str INITRAMFS_SOURCE "" --set-str LOCALVERSION "-thor-omarchy-s2idle" --disable LOCALVERSION_AUTO \
    --enable IKCONFIG --enable IKCONFIG_PROC --enable RD_ZSTD --enable RD_GZIP --enable EFI --enable EFI_STUB \
    --set-str DEFAULT_HOSTNAME "omarchy-thor" \
    --enable FW_LOADER_COMPRESS --enable FW_LOADER_COMPRESS_ZSTD --enable FW_LOADER_COMPRESS_XZ

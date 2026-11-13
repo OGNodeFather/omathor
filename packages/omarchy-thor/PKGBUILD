@@ -6,7 +6,8 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=43
+# EXPERIMENTAL s2idle test image — do not merge. Distinguishing rel vs main 43.
+pkgrel=44
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
@@ -15,7 +16,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('24508810fa060dacb6cc8f3b724ad5ebffbafcef3adeb058a3beea0d99db83a5'  # omarchy-thor-src
+sha256sums=('f4ea65da423e33b177dddebbf9ab642156ee4931d1bb73ba780631cccfbce480'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 

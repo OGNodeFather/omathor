@@ -205,6 +205,52 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
+**EXPERIMENTAL s2idle test series (0023–0027) — do not merge.** Numbered
+from 0023 so a parallel PR can take 0022 for an ath12k fix without
+colliding. `LOCALVERSION` on this branch is `-thor-omarchy-s2idle`
+(uname `7.2.0-thor-omarchy-s2idle`). Does not include a qcom_battmgr
+charge-limit patch. Untested on Thor hardware.
+
+* `0023-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
+  — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
+  (Prashanth K). v2 1/2, cover
+  `20261113103111.156476-1-prashanth.k@oss.qualcomm.com`. Under
+  review, not merged as of 2026-11-13. System-sleep
+  `pm_runtime_force_suspend/resume` on the USB-only QMP PHY, plus
+  `pm_ptr()`. Combo (0024) does not depend on this file; both kept
+  as one series. Hunk line numbers refreshed for 7.2; no code
+  adaptation. `git apply --check` clean. Config `PHY_QCOM_QMP_USB=y`.
+* `0024-phy-qcom-qmp-combo-Add-PM-suspend-resume-callbacks.patch`
+  — patchwork `20261113103111.156476-3-prashanth.k@oss.qualcomm.com`
+  (Prashanth K). v2 2/2. Under review, not merged as of 2026-11-13.
+  Same system-sleep ops on the USB3+DP combo PHY, plus
+  `guard(mutex)(&qmp->phy_mutex)` in runtime suspend/resume. 7.2
+  already has `phy_mutex` / `phy_mode` / `guard(mutex)` in this
+  file. Hunk line numbers refreshed; no code adaptation.
+  `git apply --check` clean. Thor USB-C is this PHY; config
+  `PHY_QCOM_QMP_COMBO=y`.
+* `0025-soundwire-qcom-force-runtime-suspend-across-system-sleep.patch`
+  — patchwork
+  `20261112-qcom-swr-system-sleep-v1-1-a61a83f6475d@oss.qualcomm.com`
+  (Gopi Chandra Sekhar Reddy Kanala). v1, under review, not merged
+  as of 2026-11-13. One-line `SET_SYSTEM_SLEEP_PM_OPS(
+  pm_runtime_force_suspend, pm_runtime_force_resume)`. Hunk line
+  numbers refreshed after 0014; no code adaptation.
+  `git apply --check` clean. Config `SOUNDWIRE_QCOM=m`.
+* `0026-pinctrl-qcom-sm8650-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
+  — patchwork
+  `20261112-lpass-lpi-system-sleep-v1-1-438cb997e0e9@oss.qualcomm.com`
+  (Gopi Chandra Sekhar Reddy Kanala). v1, SM8650 only, under review.
+  Konrad Dybcio asked about the other SoC drivers; v2 not posted.
+  linux-7.2 hunk is identical. Config `PINCTRL_SM8650_LPASS_LPI` is
+  **not set** on Thor (file not built); kept to match upstream.
+  `git apply --check` clean.
+* `0027-pinctrl-qcom-sm8550-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
+  — **local extrapolation**, not an upstream patch. Same one-line
+  `SYSTEM_SLEEP_PM_OPS` as 0026 on `pinctrl-sm8550-lpass-lpi.c`.
+  Thor config `PINCTRL_SM8550_LPASS_LPI=m`. Drop when upstream v2
+  shares `dev_pm_ops`.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -244,7 +290,7 @@ with `scripts/config`, then `make olddefconfig`:
 | Option | Value | Why |
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
-| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy` / off | release `7.2.0-thor-omarchy+` |
+| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-s2idle` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-s2idle` (main stays `-thor-omarchy`) |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |
 | `RD_ZSTD`, `RD_GZIP` | y | mkinitcpio zstd initramfs |

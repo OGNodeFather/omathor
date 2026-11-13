@@ -1,0 +1,74 @@
+From: Prashanth K <prashanth.k@oss.qualcomm.com>
+Date: Fri, 13 Nov 2026 16:01:11 +0530
+Subject: [PATCH v2 2/2] phy: qcom: qmp-combo: Add PM suspend/resume callbacks
+
+Currently when we perform system suspend, the phy clocks aren't
+turned off leading to power leakage. Prevent this by adding PM
+suspend/resume callbacks for the qmp-combo-phy which toggles
+clocks on/off correspondingly.
+
+While at it, add mutex guard in runtime_suspend/resume in order
+to prevent any race between RT operations and phy_init/exit(),
+as it can lead to unclocked register access crash, underflowing
+the clock enable counts.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt
+backport of patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261113103111.156476-3-prashanth.k@oss.qualcomm.com/
+(Message-ID 20261113103111.156476-3-prashanth.k@oss.qualcomm.com;
+cover 20261113103111.156476-1, series v2 2/2; fetched via
+lore.kernel.org/all/.../raw). v2, under review, not merged as of
+2026-11-13. Independent of 0023 at the source level (different
+file) but kept as the rest of the same series. 7.2 already has
+qmp->phy_mutex, qmp->phy_mode, and guard(mutex) elsewhere in this
+file, so the mutex hunks needed no rewrite. Hunk line numbers
+refreshed (runtime_suspend 4072 vs upstream 4717); no code
+adaptation. git apply --check clean. Thor USB-C is the QMP combo
+PHY (USB3+DP); config PHY_QCOM_QMP_COMBO=y. Untested on Thor
+hardware.]
+
+Signed-off-by: Prashanth K <prashanth.k@oss.qualcomm.com>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -4072,6 +4072,8 @@ static int __maybe_unused qmp_combo_runtime_suspend(struct device *dev)
+ 
+ 	dev_vdbg(dev, "Suspending QMP phy, mode:%d\n", qmp->phy_mode);
+ 
++	guard(mutex)(&qmp->phy_mutex);
++
+ 	if (!qmp->init_count) {
+ 		dev_vdbg(dev, "PHY not initialized, bailing out\n");
+ 		return 0;
+@@ -4092,6 +4094,8 @@ static int __maybe_unused qmp_combo_runtime_resume(struct device *dev)
+ 
+ 	dev_vdbg(dev, "Resuming QMP phy, mode:%d\n", qmp->phy_mode);
+ 
++	guard(mutex)(&qmp->phy_mutex);
++
+ 	if (!qmp->init_count) {
+ 		dev_vdbg(dev, "PHY not initialized, bailing out\n");
+ 		return 0;
+@@ -4116,6 +4120,7 @@ static int __maybe_unused qmp_combo_runtime_resume(struct device *dev)
+ static const struct dev_pm_ops qmp_combo_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(qmp_combo_runtime_suspend,
+ 			   qmp_combo_runtime_resume, NULL)
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ };
+ 
+ static int qmp_combo_reset_init(struct qmp_combo *qmp)
+@@ -5056,7 +5061,7 @@ static struct platform_driver qmp_combo_driver = {
+ 	.probe		= qmp_combo_probe,
+ 	.driver = {
+ 		.name	= "qcom-qmp-combo-phy",
+-		.pm	= &qmp_combo_pm_ops,
++		.pm	= pm_ptr(&qmp_combo_pm_ops),
+ 		.of_match_table = qmp_combo_of_match_table,
+ 	},
+ };
+-- 
+2.34.1
