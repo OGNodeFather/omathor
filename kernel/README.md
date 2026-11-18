@@ -205,11 +205,11 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
-**EXPERIMENTAL s2idle test series (0023–0027) — do not merge.** Numbered
-from 0023 so a parallel PR can take 0022 for an ath12k fix without
-colliding. `LOCALVERSION` on this branch is `-thor-omarchy-s2idle`
-(uname `7.2.0-thor-omarchy-s2idle`). Does not include a qcom_battmgr
-charge-limit patch. Untested on Thor hardware.
+**EXPERIMENTAL s2idle + ADSP recovery test series (0023–0032) — do not
+merge.** Numbered from 0023 so a parallel PR can take 0022 for an ath12k
+fix without colliding. `LOCALVERSION` on this branch is
+`-thor-omarchy-s2idle` (uname `7.2.0-thor-omarchy-s2idle`). Does not
+include a qcom_battmgr charge-limit patch. Untested on Thor hardware.
 
 * `0023-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
   — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
@@ -250,6 +250,41 @@ charge-limit patch. Untested on Thor hardware.
   `SYSTEM_SLEEP_PM_OPS` as 0026 on `pinctrl-sm8550-lpass-lpi.c`.
   Thor config `PINCTRL_SM8550_LPASS_LPI=m`. Drop when upstream v2
   shares `dev_pm_ops`.
+
+**ADSP recovery group (0028–0032)** — so the sound card can rebind after
+an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
+guessed). `git apply --check` and `quilt push --fuzz=0` clean on
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0027. Does **not**
+include qcom_battmgr series 1212056.
+
+* `0028-ASoC-soc-core-copy-the-DAI-link-names-into-the-card.patch`
+  — mainline `33a130f6ed8c75ed59b12889a417a57fb80d0abf` (sound-7.4-rc3,
+  Tyler Baker). Copies DAI names onto the card device so they survive
+  component unbind. Hunk line numbers only; no code adaptation.
+* `0029-ASoC-qcom-q6apm-Wait-for-SPF-to-be-ready-before-registering.patch`
+  — patchwork series 1211656 1/3
+  (`20261115032027.414953-2-shengchao.guo@oss.qualcomm.com`, Shawn Guo).
+  v1, under review. Polls GET_SPF_STATE with a 100 ms timeout before
+  `snd_soc_register_component`. 7.2 adaptation: omitted
+  `audioreach_gpr_dest_domain()` (not in 7.2);
+  `audioreach_alloc_apm_cmd_pkt()` already sets `GPR_DOMAIN_ID_ADSP`.
+* `0030-ASoC-qcom-q6dsp-lpass-clocks-Restore-clocks-after-a-DSP-restart.patch`
+  — series 1211656 2/3
+  (`20261115032027.414953-3-shengchao.guo@oss.qualcomm.com`). v1.
+  `q6dsp_clock_dsp_down/up` plus mutex. No code adaptation.
+* `0031-ASoC-qcom-q6prm-Keep-the-clock-controller-across-DSP-restarts.patch`
+  — series 1211656 3/3
+  (`20261115032027.414953-4-shengchao.guo@oss.qualcomm.com`). v1.
+  Keeps the LPASS clock controller under the remoteproc platform
+  device. Context refreshed: 7.2 `prm_probe` still uses
+  `devm_kzalloc()`, not `devm_kzalloc_obj()`.
+* `0032-remoteproc-qcom-pas-Request-stop-before-tearing-down-GLINK-and-SMD.patch`
+  — patchwork series 1206290
+  (`20261109175752.793130-1-jure.rebernik@luxonis.com`, Jure Rebernik).
+  v1, under review, Cc: stable. Adds a `stop_subdev` so
+  `qcom_q6v5_request_stop()` runs while GLINK/SMD are still up.
+  Context refreshed: linux-7.2.0 has no `pas->bam_dmux`. Touches
+  `drivers/remoteproc/qcom_q6v5_pas.c`.
 
 Dropped (does not apply cleanly on this tree; not forced):
 

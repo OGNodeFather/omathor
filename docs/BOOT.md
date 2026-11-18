@@ -313,7 +313,7 @@ staying off.
   Omarchy tests (`/usr/bin/omarchy-sleep-disabled`), so the menu hides Suspend.
 * **Sleep (this EXPERIMENTAL s2idle branch only — do not merge):** Suspend is allowed
   (`omarchy-sleep-s2idle-exp.conf`, `AllowSuspend=yes`) so `systemctl suspend` can
-  exercise kernel quilt 0023–0027. Hibernation stays off. Lid-close still does not
+  exercise kernel quilt 0023–0032 (s2idle + ADSP recovery). Hibernation stays off. Lid-close still does not
   suspend. Kernel `LOCALVERSION` is `-thor-omarchy-s2idle`. **Untested on Thor.**
   `kernel/patches/0005` and `0006` backport the mainline a6xx GMU-wrapper resume
   fixes (`8128ae7af6b4`, `e2f57c576f14`): OPP put-after-set, and checked
