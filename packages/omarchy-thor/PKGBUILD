@@ -16,7 +16,7 @@ options=('!debug' '!strip')
 source=("omarchy-thor-$pkgver.tar.gz"
         "extra-firmware-${_fwcommit:0:8}.tar.gz::https://github.com/ROCKNIX/extra-firmware/archive/$_fwcommit.tar.gz"
         "thor-extra-firmware.README")
-sha256sums=('f4ea65da423e33b177dddebbf9ab642156ee4931d1bb73ba780631cccfbce480'  # omarchy-thor-src
+sha256sums=('83c4d0107c5f9573114199ebeb14d72439ac427fed66475c5733f0c121967f20'  # omarchy-thor-src
             '1b253d1a79ed9dc6fb6389be804197bb27f11097b0e7146065d0141ea99b2d25'
             'cf8cd2a2c97f5d5b689125043bf4671c5be5262de288ab0115bb9ba79bce85eb')
 
@@ -89,6 +89,7 @@ package_omarchy-thor() {
   chmod 755 "$pkgdir/usr/bin/thor-kernel-notice"
   chmod 755 "$pkgdir/usr/local/bin/omarchy-kernel"     # PATH stub ahead of Update > Kernel
   chmod 755 "$pkgdir/usr/bin/thor-dp-diag"             # DP / Type-C diagnostics (read-only)
+  chmod 755 "$pkgdir/usr/lib/systemd/system-sleep/thor-audio-sleep"  # ROCKNIX #3636 audio pre/post sleep
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

@@ -1,0 +1,29 @@
+From: Jacob Cook <jacobmcook1984@gmail.com>
+Subject: [PATCH] clk: qcom: gcc-sm8550: let the PCIe 0 GDSC collapse in suspend
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. GPL-2.0.
+Quilt of ROCKNIX PR #3636
+https://github.com/ROCKNIX/distribution/pull/3636
+("SM8550: suspend with SoC deep sleep", merged 2026-11-17,
+merge 3255db623bb64cf4fd154309872f958e7dff2e07, head
+a8bb71adcf67439f596d606e11ee31deef3f4336). Source path
+projects/ROCKNIX/devices/SM8550/patches/linux/0123-clk-qcom-gcc-sm8550-let-the-pcie-0-gdsc-collapse-in-suspend.patch
+(Jacob Cook; ROCKNIX credits Armada and Noahcdls / Kettle Linux).
+linux-7.2 hunk is identical (pcie_0_gdsc at 3003). Changes PWRSTS_RET_ON
+to PWRSTS_OFF_ON so the PCIe 0 GDSC can collapse once pcieport takes
+the link down (cmdline pcie_port_pm=force). git apply --check --fuzz=0.
+Untested on Thor hardware.]
+
+---
+diff --git a/drivers/clk/qcom/gcc-sm8550.c b/drivers/clk/qcom/gcc-sm8550.c
+--- a/drivers/clk/qcom/gcc-sm8550.c
++++ b/drivers/clk/qcom/gcc-sm8550.c
+@@ -3003,7 +3003,7 @@ static struct gdsc pcie_0_gdsc = {
+ 	.pd = {
+ 		.name = "pcie_0_gdsc",
+ 	},
+-	.pwrsts = PWRSTS_RET_ON,
++	.pwrsts = PWRSTS_OFF_ON,
+ 	.flags = VOTABLE | POLL_CFG_GDSCR | RETAIN_FF_ENABLE,
+ };
+ 

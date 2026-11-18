@@ -67,7 +67,7 @@ ESP_MIB=${ESP_MIB:-1024}
 #    to U-Boot's console on the top screen, splitting a hang before ExitBootServices from one
 #    after it, and the kernel prints the EFI memory map to dmesg (EFI_DBG).
 #    libstub/efi-stub-helper.c:103-104, drivers/firmware/efi/efi.c:109-110.
-CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb keep_bootcon loglevel=7 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
+CMDLINE="audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1 pcie_port_pm=force irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off earlycon=efifb keep_bootcon loglevel=7 console=tty0 fbcon=rotate:1 root=PARTUUID=${P2_UUID} rootfstype=ext4"
 
 [[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
 rm -rf "$W"; mkdir -p "$W" "$OMATHOR_OUT"

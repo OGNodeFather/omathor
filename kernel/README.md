@@ -205,11 +205,12 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
-**EXPERIMENTAL s2idle + ADSP recovery test series (0023–0032) — do not
-merge.** Numbered from 0023 so a parallel PR can take 0022 for an ath12k
-fix without colliding. `LOCALVERSION` on this branch is
-`-thor-omarchy-s2idle` (uname `7.2.0-thor-omarchy-s2idle`). Does not
-include a qcom_battmgr charge-limit patch. Untested on Thor hardware.
+**EXPERIMENTAL s2idle + ADSP recovery + ROCKNIX #3636 test series
+(0023–0025, 0028–0036) — do not merge.** Numbered from 0023 so a
+parallel PR can take 0022 for an ath12k fix without colliding.
+`LOCALVERSION` on this branch is `-thor-omarchy-s2idle` (uname
+`7.2.0-thor-omarchy-s2idle`). Does not include a qcom_battmgr
+charge-limit patch. Untested on Thor hardware.
 
 * `0023-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
   — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
@@ -237,24 +238,41 @@ include a qcom_battmgr charge-limit patch. Untested on Thor hardware.
   pm_runtime_force_suspend, pm_runtime_force_resume)`. Hunk line
   numbers refreshed after 0014; no code adaptation.
   `git apply --check` clean. Config `SOUNDWIRE_QCOM=m`.
-* `0026-pinctrl-qcom-sm8650-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
-  — patchwork
-  `20261112-lpass-lpi-system-sleep-v1-1-438cb997e0e9@oss.qualcomm.com`
-  (Gopi Chandra Sekhar Reddy Kanala). v1, SM8650 only, under review.
-  Konrad Dybcio asked about the other SoC drivers; v2 not posted.
-  linux-7.2 hunk is identical. Config `PINCTRL_SM8650_LPASS_LPI` is
-  **not set** on Thor (file not built); kept to match upstream.
-  `git apply --check` clean.
-* `0027-pinctrl-qcom-sm8550-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
-  — **local extrapolation**, not an upstream patch. Same one-line
-  `SYSTEM_SLEEP_PM_OPS` as 0026 on `pinctrl-sm8550-lpass-lpi.c`.
-  Thor config `PINCTRL_SM8550_LPASS_LPI=m`. Drop when upstream v2
-  shares `dev_pm_ops`.
+  Overlaps ROCKNIX PR #3636 `0808` (clock-stop-gated custom
+  `swrm_suspend`/`swrm_resume`); 0025 is kept (Qualcomm v1,
+  unconditional). Thor already decides clock-stop in 0014.
+
+**LPASS LPI v2 (0033–0034)** — replaces deleted 0026 (SM8650-only v1)
+and 0027 (local SM8550 one-liner). The common driver now owns
+`lpi_pinctrl_pm_ops`. Fetched from lore (not guessed).
+
+* `0033-pinctrl-qcom-lpass-lpi-Move-dev_pm_ops-to-the-common-driver.patch`
+  — lore `20261118-lpass-lpi-system-sleep-v2-1-a6ec7f2ba424@oss.qualcomm.com`
+  (Gopi Chandra Sekhar Reddy Kanala). v2 1/2, under review as of
+  2026-11-18. `EXPORT_GPL_DEV_PM_OPS(lpi_pinctrl_pm_ops)` in
+  `pinctrl-lpass-lpi.c`. Dropped the `pinctrl-hawi-lpass-lpi.c` hunk
+  (file not in linux-7.2). Remaining SoC drivers apply with fuzz 0.
+* `0034-pinctrl-qcom-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
+  — lore `20261118-lpass-lpi-system-sleep-v2-2-a6ec7f2ba424@oss.qualcomm.com`.
+  v2 2/2. One-line `SYSTEM_SLEEP_PM_OPS` on the common ops from 0033.
+  Thor `PINCTRL_SM8550_LPASS_LPI=m`.
+
+**ROCKNIX #3636 SM8550 suspend (0035–0036 + dts 0003)** — GPL-2.0.
+https://github.com/ROCKNIX/distribution/pull/3636 merged 2026-11-17
+(`3255db623bb64cf4fd154309872f958e7dff2e07`, head `a8bb71ad`).
+
+* `0035-ASoC-codecs-lpass-macro-force-runtime-suspend-across-system-sleep.patch`
+  — ROCKNIX `0807` (Armada / Pocknix). `SYSTEM_SLEEP_PM_OPS` on
+  lpass rx/tx/va/wsa macros. Hunk lines refreshed for 7.2.
+* `0036-clk-qcom-gcc-sm8550-let-the-PCIe-0-GDSC-collapse-in-suspend.patch`
+  — ROCKNIX `0123` (Jacob Cook). `pcie_0_gdsc` `PWRSTS_RET_ON` →
+  `PWRSTS_OFF_ON`. Needs cmdline `pcie_port_pm=force` (replaces
+  `pcie_ports=compat`) and `CONFIG_HOTPLUG_PCI_PCIE=y`.
 
 **ADSP recovery group (0028–0032)** — so the sound card can rebind after
 an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
 guessed). `git apply --check` and `quilt push --fuzz=0` clean on
-linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0027. Does **not**
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0025. Does **not**
 include qcom_battmgr series 1212056.
 
 * `0028-ASoC-soc-core-copy-the-DAI-link-names-into-the-card.patch`
@@ -285,6 +303,26 @@ include qcom_battmgr series 1212056.
   `qcom_q6v5_request_stop()` runs while GLINK/SMD are still up.
   Context refreshed: linux-7.2.0 has no `pas->bam_dmux`. Touches
   `drivers/remoteproc/qcom_q6v5_pas.c`.
+
+Dropped (ROCKNIX #3636 / LPI v1, with reason):
+
+* omathor `0026` (SM8650 LPI v1) and `0027` (local SM8550 LPI one-liner) —
+  superseded by Qualcomm v2 0033+0034 which put `SYSTEM_SLEEP_PM_OPS` in
+  the common LPI driver.
+* ROCKNIX `0808` SoundWire force-suspend — overlaps 0025. 0808 is
+  clock-stop-gated (`swrm_suspend`/`swrm_resume` + `sleep_suspended`);
+  0025 is Qualcomm v1 unconditional `SET_SYSTEM_SLEEP_PM_OPS`. Thor
+  already evaluates clock-stop in 0014. Kept 0025.
+* ROCKNIX `pinctrl-hawi-lpass-lpi.c` hunk of v2 1/2 — file not in 7.2.
+* ROCKNIX `1030` UFS lane-clock APIs — owner: no UFS changes.
+* ROCKNIX PCIe `wake-gpios` ACTIVE_LOW — 7.3 PCI core arms WAKE# as a
+  level IRQ; 7.2 does not need the polarity flip.
+* ROCKNIX crypto-node disable — 7.3 interconnect `sync_state` / QCE
+  BROKEN; 7.2 still has the driver and does not hold INT_MAX that way.
+* ROCKNIX geni UART IRQ mask (`0037`), rsinput resume (`1006`), Pocket
+  EVO fan tach, AYANEO pocket dts, `HandlePowerKey=suspend` /
+  `suspendmode mem` — not Thor / would change lid-close lock or power
+  policy. Lid-close stays `HandleLidSwitch=ignore` + Hyprland lock.
 
 Dropped (does not apply cleanly on this tree; not forced):
 
@@ -326,6 +364,7 @@ with `scripts/config`, then `make olddefconfig`:
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
 | `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-s2idle` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-s2idle` (main stays `-thor-omarchy`) |
+| `HOTPLUG_PCI_PCIE` | y (was unset) | ROCKNIX #3636: pcieport binds under ACPI so `pcie_port_pm=force` can take the Wi-Fi link down |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |
 | `RD_ZSTD`, `RD_GZIP` | y | mkinitcpio zstd initramfs |

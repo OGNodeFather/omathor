@@ -74,10 +74,14 @@ $C --module DRM_MSM
 # PAN tethering needs BNEP ("kernel lacks bnep-protocol support", l.1389). Same as Arch/ALARM:
 # BT_RFCOMM=m, BT_RFCOMM_TTY=y, BT_BNEP=m, BT_BNEP_MC_FILTER=y, BT_BNEP_PROTO_FILTER=y.
 $C --module BT_RFCOMM --enable BT_RFCOMM_TTY --module BT_BNEP --enable BT_BNEP_MC_FILTER --enable BT_BNEP_PROTO_FILTER
+# ROCKNIX PR #3636: pcieport needs HOTPLUG_PCI_PCIE here because ACPI is on;
+# with pcie_port_pm=force (assemble-image.sh) the port driver takes the Wi-Fi
+# link down so the PCIe 0 GDSC (0036) can collapse in s2idle.
+$C --enable HOTPLUG_PCI_PCIE
 make ARCH=arm64 CROSS_COMPILE="$KCROSS" O="$OUT" olddefconfig
 grep -qx "CONFIG_DRM_MSM=m" "$OUT/.config" || { echo "CONFIG_DRM_MSM is not m"; exit 1; }
 for o in BT_RFCOMM BT_BNEP; do grep -qx "CONFIG_$o=m" "$OUT/.config" || { echo "CONFIG_$o is not m"; exit 1; }; done
-for o in EFI_STUB EFI_GENERIC_STUB; do grep -qx "CONFIG_$o=y" "$OUT/.config" || { echo "CONFIG_$o is not y"; exit 1; }; done
+for o in EFI_STUB EFI_GENERIC_STUB HOTPLUG_PCI_PCIE; do grep -qx "CONFIG_$o=y" "$OUT/.config" || { echo "CONFIG_$o is not y"; exit 1; }; done
 for o in EFI_CAPSULE_LOADER QCOM_QSEECOM_UEFISECAPP EFI_BOOTLOADER_CONTROL; do
   ! grep -Eq "^CONFIG_$o=(y|m)" "$OUT/.config" || { echo "CONFIG_$o must be off"; exit 1; }; done
 DTBS=$(cd "$RK/linux/dts" && find qcom -maxdepth 1 -name 'qcs8550-*.dts' | sed 's/\.dts$/.dtb/' | sort | tr '\n' ' ')
