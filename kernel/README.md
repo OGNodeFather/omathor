@@ -152,6 +152,24 @@ Thor hardware):
   `drivers/net/wireless/ath/ath12k/*.o` compile-tested with the repo
   config.
 
+UCSI connector pointer before notifications (linux-7.2 + ROCKNIX
+SM8550 20261001 + 0001-0019; hunk line numbers only — no code
+adaptation; untested on Thor hardware):
+
+* `0020-usb-typec-ucsi-Set-ucsi-connector-before-enabling-notifications.patch`
+  — mainline `5b4b83c2ffe8740f6f3e54ea4d4962a62c063ef1` (Uttkarsh
+  Aggarwal; merged via usb-7.3-rc4, 2026-11-17). Sets
+  `ucsi->connector` after ports are registered and before
+  `UCSI_SET_NOTIFICATION_ENABLE`, and clears it on the
+  `err_unregister` path, so a connector-change IRQ during init cannot
+  dereference NULL. Numbered **0020** after 0019 (ath12k). Does not
+  overlap 0016 (`ucsi_partner_change` at 1356). Upstream hunks 2134 /
+  2141 / 2155; this tree 2122 / 2129 / 2143. Thor
+  `qcs8550-ayn-common.dtsi` is `qcom,sm8550-pmic-glink` UCSI; config
+  `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
+  arm64 `drivers/usb/typec/ucsi/*.o` compile-tested with the repo
+  config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
