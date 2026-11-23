@@ -135,6 +135,23 @@ hardware):
   `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
   arm64 `drivers/usb/dwc3/*.o` compile-tested with the repo config.
 
+WCN7850 EHT-MCS15 TX abort (linux-7.2 + ROCKNIX SM8550 20261001 +
+0001-0018; hunk line numbers only — no code adaptation; untested on
+Thor hardware):
+
+* `0019-wifi-ath12k-dont-advertise-EHT-MCS15-to-firmware-unless-we-support-it.patch`
+  — mainline `83d689bbe8f90ce39961bcc3a64f2ca2ec184019` (Baochen Qiang;
+  merged via 7.4-rc3). Intersects the peer's EHT-MCS15 PHY capability
+  bits with our own before the WMI peer assoc command, so firmware
+  rate control cannot pick MCS15 on chips that cannot transmit it
+  (WCN7850). Kernel bugzilla 222136: upload stalls for minutes on
+  Wi-Fi 7 APs that advertise MCS15. Upstream hunks 3359 / 3409;
+  ROCKNIX `0501` MAC-from-serial shifts them to 3445 / 3495. Thor
+  `pcieport0` `wifi@0` is `pci17cb,1107` / WCN7850; config
+  `ATH12K=m`. `git apply --check` clean. arm64
+  `drivers/net/wireless/ath/ath12k/*.o` compile-tested with the repo
+  config.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
