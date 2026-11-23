@@ -54,7 +54,7 @@ Fixed IDs: p1 PARTUUID `6a7d6b2e-5f0c-4d8e-9b3a-2c1f0e9d8a71`, p2 PARTUUID
 
 ```
 audit=0 rw rootwait rootdelay=15 allow_mismatched_32bit_el0 fw_devlink.strict=1
-pcie_ports=compat irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
+pcie_port_pm=force irqaffinity=0-2 cgroup.memory=nokmem,nosocket nosoftlockup
 usbcore.interrupt_interval_override=045e:028e:2 mem_sleep_default=s2idle
 ufshcd_core.uic_cmd_timeout=3000 clk_ignore_unused pd_ignore_unused arm64.nopauth
 efi=noruntime efi=debug log_buf_len=4M printk.devkmsg=on video=efifb:off
@@ -308,10 +308,18 @@ staying off.
 
 ## Sleep, lid and sticks (fixes-7)
 
-* **Sleep is off**, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so
-  we'll disable it."). This kernel has none of Thorch's SM8550 s2idle/wake patches.
-  `/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf` sets all `Allow*=no`. The file name is the one
+* **Sleep (main):** off, as on ROCKNIX (`quirks/platforms/SM8550/030-suspend_mode`: "Sleep is currently broken, so
+  we'll disable it."). `/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf` sets all `Allow*=no`. The file name is the one
   Omarchy tests (`/usr/bin/omarchy-sleep-disabled`), so the menu hides Suspend.
+* **Sleep (this EXPERIMENTAL s2idle branch only — do not merge):** Suspend is allowed
+  (`omarchy-sleep-s2idle-exp.conf`, `AllowSuspend=yes`) so `systemctl suspend` can
+  exercise kernel quilt 0025–0038 (s2idle + ADSP + ROCKNIX #3636 + SMMU vote).
+  Hibernation stays off. Lid-close still does not suspend. Kernel `LOCALVERSION`
+  is `-thor-omarchy-s2idle`. Cmdline uses `pcie_port_pm=force` instead of
+  `pcie_ports=compat` so pcieport can take the Wi-Fi link down (`CONFIG_HOTPLUG_PCI_PCIE=y`).
+  `/usr/lib/systemd/system-sleep/thor-audio-sleep` (ROCKNIX #3636 pre/post 003-audio,
+  GPL-2.0) turns PipeWire card profiles off before suspend and back after.
+  **Untested on Thor.**
   `kernel/patches/0005` and `0006` backport the mainline a6xx GMU-wrapper resume
   fixes (`8128ae7af6b4`, `e2f57c576f14`): OPP put-after-set, and checked
   `pm_runtime_resume_and_get` with ordered unwind. They do not enable sleep.
@@ -320,7 +328,9 @@ staying off.
   `switch:*:Lid Switch` binds never fire. `omarchy-thor-sync` adds `switch:on:gpio-keys-lid` ->
   `omarchy-system-lid-close` and `switch:off:gpio-keys-lid` -> `omarchy-hyprland-monitor-clamshell` to its
   managed block in `~/.config/hypr/bindings.lua`. The boot logs record `hyprctl devices`. Closing the lid
-  still locks when no external monitor is connected (unchanged).
+  still locks when no external monitor is connected (unchanged). dts-patches/0003 (ROCKNIX #3636 /
+  virtudude) sets `wakeup-event-action = <EV_ACT_DEASSERTED>` so a sleeping Thor wakes on lid
+  **open** only; that is not lid-close suspend and does not change the lock bind.
 * **Power key (long press, untested on Thor)**: `/etc/systemd/logind.conf.d/31-thor-power.conf` sets
   `HandlePowerKeyLongPress=poweroff` and `PowerKeyIgnoreInhibited=yes`. Holding Power about 5 s
   (logind's long-press duration) should cleanly power off even at the lock screen. Short press is

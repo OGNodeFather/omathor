@@ -128,9 +128,9 @@ logged in a release notes file. They are in this tag.
 
 ### Not in this release
 
-- Draft **`#60`** — experimental s2idle suspend image (quilt 0023+ on
-  that branch, `LOCALVERSION=-thor-omarchy-s2idle`, sleep enabled).
-  **Do not merge.**
+- Draft **`#60`** — experimental s2idle suspend image (quilt **0025–0038**
+  on that branch after rebase onto this tag, `LOCALVERSION=-thor-omarchy-s2idle`,
+  sleep enabled). **Do not merge.**
 
 ### Quilt series on this tag (0001–0024)
 

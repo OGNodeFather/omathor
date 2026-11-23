@@ -1,0 +1,60 @@
+From: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+Date: Thu, 12 Nov 2026 16:17:42 +0530
+Subject: [PATCH] soundwire: qcom: force runtime suspend across system sleep
+
+The controller only implements runtime PM callbacks and relies on
+runtime suspend to stop the bus clock, gate hclk and arm the wake IRQ.
+That is not enough across system suspend: from the prepare phase until
+the complete phase the PM core holds a runtime PM usage count on every
+device, so a controller that is runtime active at that point stays
+active until the system resumes. This happens when suspend is entered
+within the 3 second autosuspend delay after bus activity, or when a
+peripheral driver resumes its device from its own system suspend
+callback, as the SDCA class function driver does to quiesce its
+interrupts.
+
+The bus clock then keeps running and hclk stays enabled for the whole
+suspend. On Qualcomm platforms the LPASS clock votes behind it are held
+as well, which keeps CX and DDR from collapsing in s2idle.
+
+Use pm_runtime_force_suspend() and pm_runtime_force_resume() as the
+system sleep callbacks, so the runtime suspend path always runs at
+system suspend and is undone on resume. Peripherals are children of the
+bus, so they are suspended before the controller and resumed after it.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt
+backport of patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261112-qcom-swr-system-sleep-v1-1-a61a83f6475d@oss.qualcomm.com/
+(Message-ID 20261112-qcom-swr-system-sleep-v1-1-a61a83f6475d@oss.qualcomm.com;
+fetched via lore.kernel.org/all/.../raw). v1, under review, not
+merged as of 2026-11-13 (base-commit 793807ca13bf, change-id
+20261112-qcom-swr-system-sleep-e42144d69ecb). Tested by the author
+on Glymur CRD with next-20261110. Hunk line numbers refreshed for
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001-0018 (pm_ops
+1825 vs upstream 1902; 0014 already moved clock-stop evaluation
+into runtime_suspend). No code adaptation. git apply --check clean.
+Config SOUNDWIRE_QCOM=m. Untested on Thor hardware.]
+
+Signed-off-by: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+---
+Tested on Glymur CRD (WSA884x speakers on two controllers) with
+next-20261110. When s2idle is entered within the autosuspend delay
+after playback, both controllers now stop the bus clock and gate hclk
+during suspend, and playback works after resume.
+---
+ drivers/soundwire/qcom.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1823,6 +1823,7 @@ static int __maybe_unused swrm_runtime_suspend(struct device *dev)
+ }
+ 
+ static const struct dev_pm_ops swrm_dev_pm_ops = {
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	SET_RUNTIME_PM_OPS(swrm_runtime_suspend, swrm_runtime_resume, NULL)
+ };
+ 
+-- 
+2.34.1
