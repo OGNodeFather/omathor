@@ -1,0 +1,52 @@
+From: Alexandru Andrieș <alex.andries.aa@gmail.com>
+Date: Thu, 19 Nov 2026 00:16:50 +0100
+Subject: [PATCH 1/3] power: supply: qcom_battmgr: set mAh unit for SM8350
+ and SM8550
+
+battmgr->unit is only populated by BATTMGR_BAT_INFO on SC8280XP and
+X1E80100, remaining QCOM_BATTMGR_UNIT_mWh (0) on SM8350 and SM8550 where
+firmware reports BATT_CHG_FULL and BATT_CHG_FULL_DESIGN in uAh via
+BATTMGR_BAT_PROPERTY_GET. Consequently, charge_full and
+charge_full_design always return -ENODATA, preventing UPower from
+computing battery energy and health.
+
+Set battmgr->unit to QCOM_BATTMGR_UNIT_mAh when probing SM8350 and
+SM8550.
+
+Tested on a Xiaomi MIX 4 (SM8350): charge_full (4256000) and
+charge_full_design (4360000) are now reported. SM8550 shares the same
+property path and was not tested.
+
+[omathor: quilt backport of patchwork series
+https://patchwork.kernel.org/series/1215491/ (v1 1/3). Fetched from
+lore.kernel.org (Message-ID
+20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com);
+not guessed. Same code; hunk line numbers only. Upstream hunk at 1717;
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001-0020 is 1690.
+git apply --check clean. Thor qcs8550-ayn-common.dtsi is
+qcom,sm8550-pmic-glink (qcom_battmgr SM8550 variant);
+CONFIG_QCOM_BATTMGR=m. Untested on Thor hardware.]
+
+Fixes: 29e8142b5623 ("power: supply: Introduce Qualcomm PMIC GLINK power supply")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexandru Andrieș <alex.andries.aa@gmail.com>
+Link: https://lore.kernel.org/r/20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com
+Link: https://patchwork.kernel.org/series/1215491/
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/power/supply/qcom_battmgr.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
+index 92a9729e9..3d1366adc 100644
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -1690,6 +1690,8 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+ 			return dev_err_probe(dev, PTR_ERR(battmgr->wls_psy),
+ 					     "failed to register wireless charing power supply\n");
+ 	} else {
++		battmgr->unit = QCOM_BATTMGR_UNIT_mAh;
++
+ 		if (battmgr->variant == QCOM_BATTMGR_SM8550)
+ 			psy_desc = &sm8550_bat_psy_desc;
+ 		else

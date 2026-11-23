@@ -170,6 +170,41 @@ adaptation; untested on Thor hardware):
   arm64 `drivers/usb/typec/ucsi/*.o` compile-tested with the repo
   config.
 
+qcom_battmgr SM8350/SM8550 units, acks, and signed temperature
+(linux-7.2 + ROCKNIX SM8550 20261001 + 0001-0020; hunk line numbers
+only — no code adaptation; untested on Thor hardware):
+
+* `0021-power-supply-qcom_battmgr-set-mAh-unit-for-SM8350-and-SM8550.patch`
+  — patchwork series `1215491` 1/3 (Alexandru Andrieș; v1). Sets
+  `battmgr->unit = QCOM_BATTMGR_UNIT_mAh` on the SM8350/SM8550 probe
+  path so `charge_full` / `charge_full_design` stop returning
+  `-ENODATA`. Upstream hunk 1717; this tree 1690.
+* `0022-power-supply-qcom_battmgr-complete-ack-on-callback-payload-errors.patch`
+  — series 1215491 2/3. Completes `&battmgr->ack` with `-ENODATA` on
+  odd/short payloads instead of stalling 1s with `-ETIMEDOUT`.
+* `0023-power-supply-qcom_battmgr-fix-negative-temperature-values.patch`
+  — series 1215491 3/3. `status.temperature` and the SC8280XP convert
+  helper are signed; SM8350 `BATT_TEMP` is cast to `s32` before
+  dividing. Fetched from lore (cover
+  `20261119-upstream-qcom-battmgr-fixes-v1-v1-0-ca83700c08c1@gmail.com`).
+  Thor `qcom,sm8550-pmic-glink`; config `QCOM_BATTMGR=m`. `git apply
+  --check` clean.
+
+Bluetooth hci_serdev flush vs TX worker (linux-7.2 + ROCKNIX SM8550
+20261001 + 0001-0023; 7.2 control-flow kept; untested on Thor
+hardware):
+
+* `0024-Bluetooth-hci_serdev-serialize-flush-with-transmit-work.patch`
+  — mainline `ee43bade37c4578b52a76cf0cdb199d3c0019506` (Zhao Li;
+  `Cc: stable` "needs adjustments for <= 7.4"). Stops `write_work`
+  before `hci_uart_flush()` frees `hu->tx_skb` (UAF / double-free).
+  7.2 always `serdev_device_write_flush()`s and only gates
+  `proto->flush` on `HCI_UART_PROTO_READY`; later trees early-return
+  before the serdev flush. Adaptation: wrap the 7.2 body with
+  `disable_work_sync` / hold `HCI_UART_SENDING` / `enable_work` +
+  replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
+  `BT_HCIUART=m`. `git apply --check` clean.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
