@@ -18,7 +18,7 @@ https://patchwork.kernel.org/project/linux-arm-msm/patch/20261113103111.156476-3
 (Message-ID 20261113103111.156476-3-prashanth.k@oss.qualcomm.com;
 cover 20261113103111.156476-1, series v2 2/2; fetched via
 lore.kernel.org/all/.../raw). v2, under review, not merged as of
-2026-11-13. Independent of 0023 at the source level (different
+2026-11-13. Independent of 0025 at the source level (different
 file) but kept as the rest of the same series. 7.2 already has
 qmp->phy_mutex, qmp->phy_mode, and guard(mutex) elsewhere in this
 file, so the mutex hunks needed no rewrite. Hunk line numbers

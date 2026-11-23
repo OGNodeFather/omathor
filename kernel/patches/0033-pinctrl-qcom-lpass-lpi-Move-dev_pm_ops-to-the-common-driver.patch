@@ -22,8 +22,9 @@ backport of lore Message-ID
 patchwork
 https://patchwork.kernel.org/project/linux-arm-msm/patch/20261118-lpass-lpi-system-sleep-v2-1-a6ec7f2ba424@oss.qualcomm.com/;
 fetched via lore.kernel.org/all/.../raw). v2 1/2, under review, not
-merged as of 2026-11-18. Supersedes omathor 0026 (SM8650-only v1) and
-0027 (local SM8550 one-liner). Dropped the pinctrl-hawi-lpass-lpi.c
+merged as of 2026-11-18. Supersedes the deleted SM8650-only LPI v1
+and local SM8550 one-liner (old quilt 0026/0027 before rebase onto
+main 0021-0024). Dropped the pinctrl-hawi-lpass-lpi.c
 hunk: that file is not in linux-7.2 (added later). Remaining SoC
 drivers in 7.2 apply with git apply --check --fuzz=0. Untested on Thor
 hardware.]

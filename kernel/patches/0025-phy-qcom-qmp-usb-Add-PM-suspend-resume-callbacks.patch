@@ -16,8 +16,8 @@ via lore.kernel.org/all/.../raw because patchwork.kernel.org serves
 Anubis). v2, under review, not merged as of 2026-11-13 (no matching
 commit in torvalds/linux). Cover letter: clocks left on in system
 suspend leak power; v2 uses pm_runtime_force_suspend/resume. Combo
-(0024) does not depend on this file, but they are one series so both
-are kept. Numbered 0023 to leave 0022 for a parallel ath12k PR.
+(0026) does not depend on this file, but they are one series so both
+are kept. Numbered 0025 after main's 0001-0024 (PR #62 / pkgrel 43).
 Hunk line numbers refreshed for linux-7.2 + ROCKNIX SM8550 20261001
 + omathor 0001-0018 + dts-patches (pm_ops 2145 vs upstream 2129);
 no code adaptation. git apply --check clean. Config PHY_QCOM_QMP_USB=y.

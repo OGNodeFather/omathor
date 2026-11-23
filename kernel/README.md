@@ -205,23 +205,25 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
-**EXPERIMENTAL s2idle + ADSP recovery + ROCKNIX #3636 test series
-(0023–0025, 0028–0036) — do not merge.** Numbered from 0023 so a
-parallel PR can take 0022 for an ath12k fix without colliding.
-`LOCALVERSION` on this branch is `-thor-omarchy-s2idle` (uname
+**EXPERIMENTAL s2idle + ADSP recovery + ROCKNIX #3636 + SMMU vote
+(0025–0038) — do not merge.** Rebased onto main `fbd7d52` (pkgrel 43,
+quilt 0001–0024 including battmgr 0021–0023 and hci_serdev 0024).
+Experimental patches start at **0025** so they do not collide with
+main. `LOCALVERSION` is `-thor-omarchy-s2idle` (uname
 `7.2.0-thor-omarchy-s2idle`). Does not include a qcom_battmgr
-charge-limit patch. Untested on Thor hardware.
+charge-limit patch (series 1212056); main's battmgr 0021–0023 are
+units/acks/signed-temp only. Untested on Thor hardware.
 
-* `0023-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
+* `0025-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
   — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
   (Prashanth K). v2 1/2, cover
   `20261113103111.156476-1-prashanth.k@oss.qualcomm.com`. Under
   review, not merged as of 2026-11-13. System-sleep
   `pm_runtime_force_suspend/resume` on the USB-only QMP PHY, plus
-  `pm_ptr()`. Combo (0024) does not depend on this file; both kept
+  `pm_ptr()`. Combo (0026) does not depend on this file; both kept
   as one series. Hunk line numbers refreshed for 7.2; no code
   adaptation. `git apply --check` clean. Config `PHY_QCOM_QMP_USB=y`.
-* `0024-phy-qcom-qmp-combo-Add-PM-suspend-resume-callbacks.patch`
+* `0026-phy-qcom-qmp-combo-Add-PM-suspend-resume-callbacks.patch`
   — patchwork `20261113103111.156476-3-prashanth.k@oss.qualcomm.com`
   (Prashanth K). v2 2/2. Under review, not merged as of 2026-11-13.
   Same system-sleep ops on the USB3+DP combo PHY, plus
@@ -230,7 +232,7 @@ charge-limit patch. Untested on Thor hardware.
   file. Hunk line numbers refreshed; no code adaptation.
   `git apply --check` clean. Thor USB-C is this PHY; config
   `PHY_QCOM_QMP_COMBO=y`.
-* `0025-soundwire-qcom-force-runtime-suspend-across-system-sleep.patch`
+* `0027-soundwire-qcom-force-runtime-suspend-across-system-sleep.patch`
   — patchwork
   `20261112-qcom-swr-system-sleep-v1-1-a61a83f6475d@oss.qualcomm.com`
   (Gopi Chandra Sekhar Reddy Kanala). v1, under review, not merged
@@ -239,11 +241,12 @@ charge-limit patch. Untested on Thor hardware.
   numbers refreshed after 0014; no code adaptation.
   `git apply --check` clean. Config `SOUNDWIRE_QCOM=m`.
   Overlaps ROCKNIX PR #3636 `0808` (clock-stop-gated custom
-  `swrm_suspend`/`swrm_resume`); 0025 is kept (Qualcomm v1,
+  `swrm_suspend`/`swrm_resume`); 0027 is kept (Qualcomm v1,
   unconditional). Thor already decides clock-stop in 0014.
 
-**LPASS LPI v2 (0033–0034)** — replaces deleted 0026 (SM8650-only v1)
-and 0027 (local SM8550 one-liner). The common driver now owns
+**LPASS LPI v2 (0033–0034)** — replaces deleted SM8650-only v1 and
+local SM8550 LPI one-liners (old quilt 0026/0027 before the rebase
+onto main 0021–0024). The common driver now owns
 `lpi_pinctrl_pm_ops`. Fetched from lore (not guessed).
 
 * `0033-pinctrl-qcom-lpass-lpi-Move-dev_pm_ops-to-the-common-driver.patch`
@@ -297,8 +300,9 @@ include dt-bindings 01/20 or other-SoC DTS 03–12 / 14–20.
 **ADSP recovery group (0028–0032)** — so the sound card can rebind after
 an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
 guessed). `git apply --check` and `quilt push --fuzz=0` clean on
-linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0025. Does **not**
-include qcom_battmgr series 1212056.
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0027. Does **not**
+include qcom_battmgr charge-limit series 1212056 (main's 0021–0023
+are units/acks/signed-temp).
 
 * `0028-ASoC-soc-core-copy-the-DAI-link-names-into-the-card.patch`
   — mainline `33a130f6ed8c75ed59b12889a417a57fb80d0abf` (sound-7.4-rc3,
@@ -331,13 +335,14 @@ include qcom_battmgr series 1212056.
 
 Dropped (ROCKNIX #3636 / LPI v1, with reason):
 
-* omathor `0026` (SM8650 LPI v1) and `0027` (local SM8550 LPI one-liner) —
-  superseded by Qualcomm v2 0033+0034 which put `SYSTEM_SLEEP_PM_OPS` in
-  the common LPI driver.
-* ROCKNIX `0808` SoundWire force-suspend — overlaps 0025. 0808 is
+* SM8650 LPI v1 and local SM8550 LPI one-liners (old quilt 0026/0027
+  before rebase onto main) — superseded by Qualcomm v2 0033+0034 which
+  put `SYSTEM_SLEEP_PM_OPS` in the common LPI driver. 0026/0027 are now
+  qmp-combo and SoundWire.
+* ROCKNIX `0808` SoundWire force-suspend — overlaps 0027. 0808 is
   clock-stop-gated (`swrm_suspend`/`swrm_resume` + `sleep_suspended`);
-  0025 is Qualcomm v1 unconditional `SET_SYSTEM_SLEEP_PM_OPS`. Thor
-  already evaluates clock-stop in 0014. Kept 0025.
+  0027 is Qualcomm v1 unconditional `SET_SYSTEM_SLEEP_PM_OPS`. Thor
+  already evaluates clock-stop in 0014. Kept 0027.
 * ROCKNIX `pinctrl-hawi-lpass-lpi.c` hunk of v2 1/2 — file not in 7.2.
 * ROCKNIX `1030` UFS lane-clock APIs — owner: no UFS changes.
 * ROCKNIX PCIe `wake-gpios` ACTIVE_LOW — 7.3 PCI core arms WAKE# as a
