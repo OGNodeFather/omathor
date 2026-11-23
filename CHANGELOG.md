@@ -163,18 +163,30 @@ logged in a release notes file. They are in this tag.
 
 Plus `kernel/dts-patches/0001` (gamepad axis range) and `0002` (lowest GPU OPP).
 
-### Build (owner)
+### Build-verified (this environment; not Thor hardware)
 
-Kernel-only validation for this tag used:
+`aarch64-linux-gnu-gcc` 13.3.0. `scripts/fetch-inputs.sh` then
+`scripts/build-kernel.sh` on linux-7.2 tarball `f9fef3d14c0d…9402b3` +
+ROCKNIX SM8550 `c445081a` + omathor 0001–0024 + dts-patches 0001–0002.
+
+- omathor 0001–0024 and both dts-patches: `git apply --whitespace=nowarn`
+  clean (no fuzz). ROCKNIX C patches: mix of `git apply` and existing
+  fuzz fallback (unchanged).
+- **KERNEL BUILD OK** `7.2.0-thor-omarchy+`
+- `Image` 33044992 bytes (ARM64 boot Image)
+- Thor DTB `qcs8550-ayn-thor.dtb` 194836 bytes (model "AYN Thor"); also
+  the other `qcs8550-*.dtb` from the ROCKNIX dts rsync
+- Affected drivers: `ath12k.ko` (mac.o 825976; staged 657560),
+  `ucsi.o` 170760 + `ucsi_glink.o` 53960 (`TYPEC_UCSI=y`,
+  `UCSI_PMIC_GLINK=y`), `qcom_battmgr.ko` (`BATTERY_QCOM_BATTMGR=m`;
+  `qcom_battmgr.o` 83096; staged 23808), `hci_uart.ko` (hci_serdev.o
+  89080; unstripped .ko 722544; staged 147360). `BT_HCIUART=m`,
+  `SERIAL_DEV_BUS=y`.
+- No SD image in this environment. Owner image build:
 
 ```sh
 export OMATHOR_WORK=$PWD/work OMATHOR_OUT=$PWD/out
 bash scripts/fetch-inputs.sh
 bash scripts/build-kernel.sh
-```
-
-Full SD image (as root, after the kernel build):
-
-```sh
 sudo -E OMATHOR_ACCEPT_UNVERIFIED_BOOTSTRAP=1 bash scripts/build-all.sh
 ```

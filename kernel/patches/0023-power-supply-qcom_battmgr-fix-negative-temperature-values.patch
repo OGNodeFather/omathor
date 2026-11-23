@@ -22,7 +22,7 @@ lore.kernel.org (Message-ID
 20261119-upstream-qcom-battmgr-fixes-v1-v1-3-ca83700c08c1@gmail.com);
 not guessed. Same code; hunk line numbers only. Upstream hunks 278 /
 1250 / 1467; this tree 277 / 1248 / 1439. git apply --check clean.
-CONFIG_QCOM_BATTMGR=m. Untested on Thor hardware.]
+CONFIG_BATTERY_QCOM_BATTMGR=m. Untested on Thor hardware.]
 
 Fixes: 29e8142b5623 ("power: supply: Introduce Qualcomm PMIC GLINK power supply")
 Cc: stable@vger.kernel.org

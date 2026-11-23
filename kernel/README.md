@@ -187,7 +187,7 @@ only — no code adaptation; untested on Thor hardware):
   helper are signed; SM8350 `BATT_TEMP` is cast to `s32` before
   dividing. Fetched from lore (cover
   `20261119-upstream-qcom-battmgr-fixes-v1-v1-0-ca83700c08c1@gmail.com`).
-  Thor `qcom,sm8550-pmic-glink`; config `QCOM_BATTMGR=m`. `git apply
+  Thor `qcom,sm8550-pmic-glink`; config `BATTERY_QCOM_BATTMGR=m`. `git apply
   --check` clean.
 
 Bluetooth hci_serdev flush vs TX worker (linux-7.2 + ROCKNIX SM8550

@@ -25,7 +25,7 @@ not guessed. Same code; hunk line numbers only. Upstream hunk at 1717;
 linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001-0020 is 1690.
 git apply --check clean. Thor qcs8550-ayn-common.dtsi is
 qcom,sm8550-pmic-glink (qcom_battmgr SM8550 variant);
-CONFIG_QCOM_BATTMGR=m. Untested on Thor hardware.]
+CONFIG_BATTERY_QCOM_BATTMGR=m. Untested on Thor hardware.]
 
 Fixes: 29e8142b5623 ("power: supply: Introduce Qualcomm PMIC GLINK power supply")
 Cc: stable@vger.kernel.org
