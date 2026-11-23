@@ -269,6 +269,31 @@ https://github.com/ROCKNIX/distribution/pull/3636 merged 2026-11-17
   `PWRSTS_OFF_ON`. Needs cmdline `pcie_port_pm=force` (replaces
   `pcie_ports=compat`) and `CONFIG_HOTPLUG_PCI_PCIE=y`.
 
+**arm-smmu interconnect vote (0037–0038)** — so Adreno SMMU-500 keeps a
+GEM_NOC/DDR vote across s2idle when the GPU data path is idle. Quilt of
+patchwork [series 1217230](https://patchwork.kernel.org/series/1217230/)
+v4 (Bibek Kumar Patro; cover
+`20261120-smmu_interconnect_addition-v4-0-cab8ee8be0b3@oss.qualcomm.com`).
+Fetched from lore (not guessed). **v4, under review.** Does **not**
+include dt-bindings 01/20 or other-SoC DTS 03–12 / 14–20.
+
+* `0037-iommu-arm-smmu-Add-interconnect-bandwidth-voting-support.patch`
+  — series 1217230 v4 02/20
+  (`20261120-smmu_interconnect_addition-v4-2-cab8ee8be0b3@oss.qualcomm.com`).
+  Optional `devm_of_icc_get(NULL)` + 1 kBps keep-alive vote in
+  `arm-smmu` / `arm-smmu-qcom`. Tested-by Val Packett (sm7325-motorola-dubai)
+  kept. Code applied verbatim; hunk lines only (probe 2188 vs 2183;
+  `qcom_adreno_smmu_500_impl` 655 vs 659). No C adaptation.
+  `CONFIG_ARM_SMMU_QCOM=y`, `CONFIG_INTERCONNECT_QCOM_SM8550=y`.
+* `0038-arm64-dts-qcom-sm8550-Add-GEM_NOC-interconnect-for-adreno-SMMU.patch`
+  — series 1217230 v4 13/20
+  (`20261120-smmu_interconnect_addition-v4-13-cab8ee8be0b3@oss.qualcomm.com`).
+  `adreno_smmu@3da0000` `MASTER_GPU_TCU` → `SLAVE_EBI1` `TAG_ALWAYS`.
+  Also deletes GPU `interconnect-names = "gfx-mem"` (verbatim v4 hunk;
+  a6xx does not `of_icc_get("gfx-mem")`). `MASTER_GPU_TCU` is already
+  in 7.2 `include/dt-bindings/interconnect/qcom,sm8550-rpmh.h`. Hunk
+  lines only (gpu 2863 vs 2898, adreno_smmu 3049 vs 3073).
+
 **ADSP recovery group (0028–0032)** — so the sound card can rebind after
 an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
 guessed). `git apply --check` and `quilt push --fuzz=0` clean on
@@ -319,10 +344,17 @@ Dropped (ROCKNIX #3636 / LPI v1, with reason):
   level IRQ; 7.2 does not need the polarity flip.
 * ROCKNIX crypto-node disable — 7.3 interconnect `sync_state` / QCE
   BROKEN; 7.2 still has the driver and does not hold INT_MAX that way.
-* ROCKNIX geni UART IRQ mask (`0037`), rsinput resume (`1006`), Pocket
-  EVO fan tach, AYANEO pocket dts, `HandlePowerKey=suspend` /
-  `suspendmode mem` — not Thor / would change lid-close lock or power
-  policy. Lid-close stays `HandleLidSwitch=ignore` + Hyprland lock.
+* ROCKNIX geni UART IRQ mask (ROCKNIX `0037`, not omathor 0037),
+  rsinput resume (`1006`), Pocket EVO fan tach, AYANEO pocket dts,
+  `HandlePowerKey=suspend` / `suspendmode mem` — not Thor / would
+  change lid-close lock or power policy. Lid-close stays
+  `HandleLidSwitch=ignore` + Hyprland lock.
+* patchwork series 1217230 v4 **01/20** (dt-bindings `interconnects`
+  on `arm,smmu-v2`) — schema-only; driver compiles without it. Not
+  requested.
+* patchwork series 1217230 v4 **03–12** and **14–20** — other SoC
+  `*.dtsi` Adreno SMMU votes (sm8150 through x1e80100). Thor is
+  SM8550; only 13/20 is needed.
 
 Dropped (does not apply cleanly on this tree; not forced):
 
