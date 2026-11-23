@@ -135,6 +135,76 @@ hardware):
   `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
   arm64 `drivers/usb/dwc3/*.o` compile-tested with the repo config.
 
+WCN7850 EHT-MCS15 TX abort (linux-7.2 + ROCKNIX SM8550 20261001 +
+0001-0018; hunk line numbers only — no code adaptation; untested on
+Thor hardware):
+
+* `0019-wifi-ath12k-dont-advertise-EHT-MCS15-to-firmware-unless-we-support-it.patch`
+  — mainline `83d689bbe8f90ce39961bcc3a64f2ca2ec184019` (Baochen Qiang;
+  merged via 7.4-rc3). Intersects the peer's EHT-MCS15 PHY capability
+  bits with our own before the WMI peer assoc command, so firmware
+  rate control cannot pick MCS15 on chips that cannot transmit it
+  (WCN7850). Kernel bugzilla 222136: upload stalls for minutes on
+  Wi-Fi 7 APs that advertise MCS15. Upstream hunks 3359 / 3409;
+  ROCKNIX `0501` MAC-from-serial shifts them to 3445 / 3495. Thor
+  `pcieport0` `wifi@0` is `pci17cb,1107` / WCN7850; config
+  `ATH12K=m`. `git apply --check` clean. arm64
+  `drivers/net/wireless/ath/ath12k/*.o` compile-tested with the repo
+  config.
+
+UCSI connector pointer before notifications (linux-7.2 + ROCKNIX
+SM8550 20261001 + 0001-0019; hunk line numbers only — no code
+adaptation; untested on Thor hardware):
+
+* `0020-usb-typec-ucsi-Set-ucsi-connector-before-enabling-notifications.patch`
+  — mainline `5b4b83c2ffe8740f6f3e54ea4d4962a62c063ef1` (Uttkarsh
+  Aggarwal; merged via usb-7.3-rc4, 2026-11-17). Sets
+  `ucsi->connector` after ports are registered and before
+  `UCSI_SET_NOTIFICATION_ENABLE`, and clears it on the
+  `err_unregister` path, so a connector-change IRQ during init cannot
+  dereference NULL. Numbered **0020** after 0019 (ath12k). Does not
+  overlap 0016 (`ucsi_partner_change` at 1356). Upstream hunks 2134 /
+  2141 / 2155; this tree 2122 / 2129 / 2143. Thor
+  `qcs8550-ayn-common.dtsi` is `qcom,sm8550-pmic-glink` UCSI; config
+  `TYPEC_UCSI=y`, `UCSI_PMIC_GLINK=y`. `git apply --check` clean.
+  arm64 `drivers/usb/typec/ucsi/*.o` compile-tested with the repo
+  config.
+
+qcom_battmgr SM8350/SM8550 units, acks, and signed temperature
+(linux-7.2 + ROCKNIX SM8550 20261001 + 0001-0020; hunk line numbers
+only — no code adaptation; untested on Thor hardware):
+
+* `0021-power-supply-qcom_battmgr-set-mAh-unit-for-SM8350-and-SM8550.patch`
+  — patchwork series `1215491` 1/3 (Alexandru Andrieș; v1). Sets
+  `battmgr->unit = QCOM_BATTMGR_UNIT_mAh` on the SM8350/SM8550 probe
+  path so `charge_full` / `charge_full_design` stop returning
+  `-ENODATA`. Upstream hunk 1717; this tree 1690.
+* `0022-power-supply-qcom_battmgr-complete-ack-on-callback-payload-errors.patch`
+  — series 1215491 2/3. Completes `&battmgr->ack` with `-ENODATA` on
+  odd/short payloads instead of stalling 1s with `-ETIMEDOUT`.
+* `0023-power-supply-qcom_battmgr-fix-negative-temperature-values.patch`
+  — series 1215491 3/3. `status.temperature` and the SC8280XP convert
+  helper are signed; SM8350 `BATT_TEMP` is cast to `s32` before
+  dividing. Fetched from lore (cover
+  `20261119-upstream-qcom-battmgr-fixes-v1-v1-0-ca83700c08c1@gmail.com`).
+  Thor `qcom,sm8550-pmic-glink`; config `BATTERY_QCOM_BATTMGR=m`. `git apply
+  --check` clean.
+
+Bluetooth hci_serdev flush vs TX worker (linux-7.2 + ROCKNIX SM8550
+20261001 + 0001-0023; 7.2 control-flow kept; untested on Thor
+hardware):
+
+* `0024-Bluetooth-hci_serdev-serialize-flush-with-transmit-work.patch`
+  — mainline `ee43bade37c4578b52a76cf0cdb199d3c0019506` (Zhao Li;
+  `Cc: stable` "needs adjustments for <= 7.4"). Stops `write_work`
+  before `hci_uart_flush()` frees `hu->tx_skb` (UAF / double-free).
+  7.2 always `serdev_device_write_flush()`s and only gates
+  `proto->flush` on `HCI_UART_PROTO_READY`; later trees early-return
+  before the serdev flush. Adaptation: wrap the 7.2 body with
+  `disable_work_sync` / hold `HCI_UART_SENDING` / `enable_work` +
+  replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
+  `BT_HCIUART=m`. `git apply --check` clean.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork

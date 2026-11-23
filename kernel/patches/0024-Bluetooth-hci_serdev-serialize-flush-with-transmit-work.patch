@@ -1,0 +1,71 @@
+From ee43bade37c4578b52a76cf0cdb199d3c0019506 Mon Sep 17 00:00:00 2001
+From: Zhao Li <enderaoelyther@gmail.com>
+Date: Mon, 16 Nov 2026 16:05:38 +0800
+Subject: [PATCH] Bluetooth: hci_serdev: serialize flush with transmit work
+
+hci_uart_flush() runs on HCI close and reset and frees hu->tx_skb while
+write_work may still be sending the same partial frame. The worker can
+then resume with a freed skb, or both paths can free the frame.
+
+The tty flush has stopped write_work before freeing the partial frame
+since commit 1b0d946d6f08 ("Bluetooth: hci_uart: clear HCI_UART_SENDING
+when write_work is canceled"). Do the same in the serdev flush: disable
+and drain write_work before releasing the frame, and hold
+HCI_UART_SENDING meanwhile so that hci_uart_tx_wakeup() only records
+HCI_UART_TX_WAKEUP. Then re-enable the work, release SENDING and replay
+a wakeup that arrived in between.
+
+AI assistance was used.
+
+[omathor: quilt backport of mainline ee43bade37c4578b52a76cf0cdb199d3c0019506
+(bluetooth-next / torvalds/linux; fetched from github.com/torvalds/linux
+commit patch, SHA confirmed). Cc: stable said "needs adjustments for
+<= 7.4". linux-7.2 hci_uart_flush() always calls serdev_device_write_flush()
+and only gates proto->flush on HCI_UART_PROTO_READY; later trees early-
+return before the serdev flush when !PROTO_READY. Adaptation: keep the
+7.2 control flow (always flush the serdev port; proto flush if ready)
+and add the stop-worker-before-free / resume-TX sequence around it.
+disable_work_sync / enable_work already exist in 7.2 (hci_ldisc.c uses
+the same pattern). No other code change. git apply --check clean. Thor
+uart14 bluetooth is qcom,wcn7850-bt (hci_serdev); CONFIG_BT_HCIUART=m,
+CONFIG_SERIAL_DEV_BUS=y. Untested on Thor hardware.]
+
+Fixes: 82f5169bf3d3 ("Bluetooth: hci_uart: add serdev driver support library")
+Cc: stable@vger.kernel.org # needs adjustments for <= 7.4
+Signed-off-by: Zhao Li <enderaoelyther@gmail.com>
+Signed-off-by: Luiz Augusto von Dentz <luiz.von.dentz@intel.com>
+Link: https://git.kernel.org/linus/ee43bade37c4578b52a76cf0cdb199d3c0019506
+Link: https://lore.kernel.org/r/20261116080538.66575-1-enderaoelyther@gmail.com
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/bluetooth/hci_serdev.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_serdev.c b/drivers/bluetooth/hci_serdev.c
+index 593d9cefb..a91b868a3 100644
+--- a/drivers/bluetooth/hci_serdev.c
++++ b/drivers/bluetooth/hci_serdev.c
+@@ -97,6 +97,10 @@ static int hci_uart_flush(struct hci_dev *hdev)
+ 
+ 	BT_DBG("hdev %p serdev %p", hdev, hu->serdev);
+ 
++	/* Stop write_work and hold SENDING so wakeups only set TX_WAKEUP. */
++	disable_work_sync(&hu->write_work);
++	set_bit(HCI_UART_SENDING, &hu->tx_state);
++
+ 	if (hu->tx_skb) {
+ 		kfree_skb(hu->tx_skb); hu->tx_skb = NULL;
+ 	}
+@@ -107,6 +111,12 @@ static int hci_uart_flush(struct hci_dev *hdev)
+ 	if (test_bit(HCI_UART_PROTO_READY, &hu->flags))
+ 		hu->proto->flush(hu);
+ 
++	/* Resume TX and replay a wakeup recorded while it was stopped. */
++	enable_work(&hu->write_work);
++	clear_bit(HCI_UART_SENDING, &hu->tx_state);
++	if (test_bit(HCI_UART_TX_WAKEUP, &hu->tx_state))
++		hci_uart_tx_wakeup(hu);
++
+ 	return 0;
+ }
+ 
