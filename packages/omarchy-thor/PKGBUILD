@@ -6,7 +6,8 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=43
+# EXPERIMENTAL audio test image — do not merge. Distinguishing rel vs main 43 / #60's 44.
+pkgrel=45
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"
