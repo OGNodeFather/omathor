@@ -249,6 +249,19 @@ suspend changes from #60. Untested on Thor hardware.
   `snd_pcm_period_elapsed_under_stream_lock`, and
   `guard(pcm_stream_lock_irq)`. Same code; `git apply --check` clean.
 
+Build-verified (this environment; **not Thor hardware**):
+`aarch64-linux-gnu-gcc` 13.3.0. `scripts/fetch-inputs.sh` then
+`scripts/build-kernel.sh` on linux-7.2 tarball `f9fef3d14c0d…9402b3` +
+ROCKNIX SM8550 `c445081a` + omathor 0001–0029 + dts-patches 0001–0002.
+omathor 0001–0029 and both dts-patches: `git apply --whitespace=nowarn`
+clean (no fuzz). **KERNEL BUILD OK** `7.2.0-thor-omarchy-audio+`.
+`Image` 33044992 bytes; Thor DTB `qcs8550-ayn-thor.dtb` 194836 bytes
+(model "AYN Thor"). Affected objects: `q6apm-dai.o` 101816 /
+`q6apm-dai.ko` (staged 24152; `q6apm_dai_queue_playback`,
+`q6apm_dai_ioctl`), `q6dsp-lpass-clocks.o` 23680 (in
+`snd-q6dsp-common.ko`, staged 54880), `audioreach.o` 87864 and
+`topology.o` 74760 (in `snd-q6apm.ko`, staged 59320).
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
