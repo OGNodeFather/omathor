@@ -131,7 +131,7 @@ logged in a release notes file. They are in this tag.
 - Draft **`#60`** — experimental s2idle suspend image (quilt **0025–0038**
   on that branch after rebase onto this tag, `LOCALVERSION=-thor-omarchy-s2idle`,
   sleep enabled). **Do not merge.**
-- Experimental **audio** test image (quilt **0025–0029** on its own
+- Experimental **audio** test image (quilt **0025–0031** on its own
   branch, `LOCALVERSION=-thor-omarchy-audio`, pkgrel 45). **Do not
   merge.** Separate from #60; no suspend changes.
 
