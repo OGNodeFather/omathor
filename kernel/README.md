@@ -205,6 +205,84 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
+**EXPERIMENTAL audio ADSP / mixer / 24-bit / q6apm-dai / SoundWire
+(0025–0031) — do not merge.** Separate from draft #60 (s2idle). Based
+on main `fbd7d52` (tag `v2026.10.23-43`, pkgrel 43, quilt 0001–0024).
+`LOCALVERSION` is `-thor-omarchy-audio` (uname `7.2.0-thor-omarchy-audio+`).
+Package **pkgrel=45** (main 43, #60 uses 44). SD-only; no ABL / OpenABL
+/ bootloader / UFS changes; lid-close still locks; no auto-login; no
+suspend changes from #60. Untested on Thor hardware.
+
+* `0025-ASoC-qcom-q6dsp-lpass-clocks-Set-driver-data-before-registering-clocks.patch`
+  — mainline `bd6e011c8121c909daf51c78b56bb3bf7f467889` (yzddMr6;
+  merged via 7.4-rc4; fetched from git.kernel.org). Sets q6dsp clock
+  driver data before registering clocks so LPASS LPI pinctrl deferred
+  probe cannot NULL-deref `clk_vote_q6dsp_block`. Same code; `git apply
+  --check` clean. `PINCTRL_SM8550_LPASS_LPI=m`,
+  `SND_SOC_QDSP6_PRM_LPASS_CLOCKS=m`.
+* `0026-ASoC-qcom-audioreach-use-a-32-bit-container-for-S24_LE-PCM.patch`
+  — mainline `feb416ba626e95b12fc238587f8fee93cae66c9c` (Marc Herrero;
+  merged via 7.4-rc4). `bits_per_sample = 32` for 24-bit PCM so S24_LE
+  does not crash the ADSP. **7.2 hunk-context only:**
+  `audioreach_pcm_set_media_format` still `memcpy`s `channel_mapping`
+  (7.4 converted that to a logical-mapping loop). Same fix code.
+  `SND_SOC_QDSP6_APM_DAI=m`.
+* `0027-ASoC-qcom-audioreach-only-disconnect-the-route-a-mixer-control-owns.patch`
+  — mainline `562b2cc2aa88e039790248b5f1014c4850a7e528` (Marc Herrero;
+  merged via 7.4-rc4). Mixer put only clears the FE↔BE link that
+  control owns, so alsactl restore / UCM cannot drop DP or headphone
+  audio. Same code; `git apply --check` clean (hunk at 1116, offset
+  -124). Touches `sound/soc/qcom/qdsp6/topology.c`.
+* `0028-ASoC-qcom-q6apm-dai-queue-playback-buffers-only-while-the-graph-runs.patch`
+  — lore v1 1/2 (Perry Dale; Message-ID
+  `LV5PR84MB40260AD8BB8842BA97269B9DA7782@LV5PR84MB4026.NAMPRD84.PROD.OUTLOOK.COM`).
+  Patchwork Anubis-blocked; fetched from lore mbox, not guessed. Bounds
+  `q6apm_dai_ack()` writes after trigger stop so the ADSP does not run
+  out of GPR/glink slots. v1, under review, `Cc: stable`. Same code;
+  `git apply --check` clean.
+* `0029-ASoC-qcom-q6apm-dai-keep-a-playback-stream-running-across-a-PCM-reset.patch`
+  — lore v1 2/2 (depends on 0028; Message-ID
+  `LV5PR84MB4026E23CD27421FEF1D8B373A7782@LV5PR84MB4026.NAMPRD84.PROD.OUTLOOK.COM`).
+  Carries a running stream across `SNDRV_PCM_IOCTL_RESET`. v1, under
+  review, not for stable. 7.2 already has
+  `scoped_guard(pcm_stream_lock_irqsave)`,
+  `snd_pcm_period_elapsed_under_stream_lock`, and
+  `guard(pcm_stream_lock_irq)`. Same code; `git apply --check` clean.
+* `0030-soundwire-qcom-always-set-master-port_params.num.patch`
+  — lore v1 1/4 of patchwork series 1221942 (Srinivas Kandagatla;
+  Message-ID `20261125103825.936939-2-srinivas.kandagatla@oss.qualcomm.com`).
+  Always set master `port_params.num` / flow / data mode; skip the
+  DPn_BLOCK_CTRL_1 write when word-length is `0xff` so the driver does
+  not write `bps - 1 = 0xffffffff` past the DPn register range.
+  v1, under review, not yet applied, `Cc: stable`. **Minimal 7.2
+  context:** keep `ctrl->reg_write` (no `qcom_swrm_port_reg_write`
+  from the skipped multi-master patches 3/4–4/4). Same fix code.
+* `0031-soundwire-qcom-skip-offset2-write-when-unset.patch`
+  — lore v1 2/4 of series 1221942 (Ravi Hothi, posted by Srinivas
+  Kandagatla; Message-ID
+  `20261125103825.936939-3-srinivas.kandagatla@oss.qualcomm.com`).
+  Skip programming offset2 when the DT value is `0xff`
+  (`SWR_INVALID_PARAM`). `sm8550.dtsi` uses `0xff` on many ports.
+  v1, under review, not yet applied, `Cc: stable`. **Minimal 7.2
+  context:** trailing `ctrl->reg_write`. Same fix code. Skip 3/4 and
+  4/4 (multi-master only).
+
+Build-verified (this environment; **not Thor hardware**):
+`aarch64-linux-gnu-gcc` 13.3.0. `scripts/fetch-inputs.sh` then
+`scripts/build-kernel.sh` on linux-7.2 tarball `f9fef3d14c0d…9402b3` +
+ROCKNIX SM8550 `c445081a` + omathor 0001–0031 + dts-patches 0001–0002.
+omathor 0001–0031 and both dts-patches: `git apply --whitespace=nowarn`
+clean (no fuzz). **KERNEL BUILD OK** `7.2.0-thor-omarchy-audio+`.
+`Image` 33044992 bytes; Thor DTB `qcs8550-ayn-thor.dtb` 194836 bytes
+(model "AYN Thor"). Affected objects: `q6apm-dai.o` 101816 /
+`q6apm-dai.ko` (staged 24152; `q6apm_dai_queue_playback`,
+`q6apm_dai_ioctl`), `q6dsp-lpass-clocks.o` 23680 (in
+`snd-q6dsp-common.ko`, staged 54880), `audioreach.o` 87864 and
+`topology.o` 74760 (in `snd-q6apm.ko`, staged 59320),
+`drivers/soundwire/qcom.o` 147384 / `soundwire-qcom.ko` (unstripped
+172440, staged 41264; `CONFIG_SOUNDWIRE_QCOM=m`; no new compiler
+warnings on `qcom.c`).
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -244,7 +322,7 @@ with `scripts/config`, then `make olddefconfig`:
 | Option | Value | Why |
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
-| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy` / off | release `7.2.0-thor-omarchy+` |
+| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-audio` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-audio+` (main stays `-thor-omarchy`) |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |
 | `RD_ZSTD`, `RD_GZIP` | y | mkinitcpio zstd initramfs |
