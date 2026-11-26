@@ -43,7 +43,7 @@ This file covers the **source repository**. The notice installed into the image 
 | Thorch (importer and reference) | 82e7472e | GPL-2.0-or-later |
 | ROCKNIX extra-firmware (`SM8550/`) | 88b363e6 | proprietary Qualcomm/AYN binaries. ROCKNIX marks them `PKG_LICENSE="proprietary"` and ships no license text. **Never commit them.** |
 | Arch Linux ARM rootfs and packages, incl. `linux-firmware*` | see manifest | various (per package, in `/usr/share/licenses`) |
-| Omarchy 4.5.0rc1 | pacman, `pkgs.omarchy.org` | MIT |
+| Omarchy 4.5.0-3 | pacman, `pkgs.omarchy.org` | MIT |
 | GPcal | 2077e7af | MIT |
 | hyprgraphics 0.5.1 + hyprtoolkit 0.6.0 (rebuilt for Hyprland 0.56 sonames, `packages/thor-hypr56/`) | 482d4b7e / f8cbaf42 | BSD-3-Clause |
 | wvkbd 0.20 (AUR @97e85576) | | GPL-3.0 + MIT-style (Weston). The image ships its license and source tarball. |

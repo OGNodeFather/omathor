@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Full build, in order. Run as root (fetch + kernel are run as $SUDO_USER when available).
 # Result: $OMATHOR_OUT/$NAME.img + .sha256 (raw, uncompressed; flash with Etcher).
-# IMAGE_B=1 (default) includes finalize-rootfs-4.sh (on-screen keyboard).
+# Default output is the UEFI UKI image (historically "image c"): GPT + ESP with
+# EFI/BOOT/BOOTAA64.EFI, omarchy-thor + thor-extra-firmware via finalize-rootfs-5.sh.
+# IMAGE_B=1 (default) still includes finalize-rootfs-4.sh (on-screen keyboard;
+# historically "image b"). IMAGE_B=0 skips that step only; finalize-5 and UKI
+# assembly still run. Behavior of IMAGE_B is unchanged.
 # Works on x86_64 (cross kernel + qemu-user chroot) and natively on aarch64 (build-mac.sh VM).
 set -euo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
