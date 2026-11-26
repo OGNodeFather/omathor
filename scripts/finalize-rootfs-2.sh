@@ -12,7 +12,8 @@ rm -rf "$R/etc/repart.d" "$R/usr/local/lib/thor/thor-fand" "$R/etc/systemd/syste
 
 # GPcal (MIT) from https://github.com/cdeletre/GPcal @2077e7af, installed the way Thorch's
 # thorch-gamepadcalibration PKGBUILD does (retroid -> rsinput sysfs path), minus its
-# "systemctl restart inputplumber" insertion (InputPlumber is not used on this image),
+# "systemctl restart inputplumber" insertion (InputPlumber *is* used: this script
+# enables inputplumber + thor-inputplumber-guard; GPcal install must not bounce it),
 # and with the save path moved from ~/.config/autostart/GPcal.sh (never run on Omarchy)
 # to /etc/thor/gpcal.sh, applied at boot by thor-gpcal-apply.service.
 G=$(mktemp -d); tar -xzf $B/dl/GPcal-2077e7af.tar.gz -C "$G"
@@ -56,7 +57,8 @@ for p in sys.argv[1:]:
 PY
 chown -R 1000:1000 "$R/home/omarchy"
 
-# First-boot autologin until the placeholder password is changed (see BUILD.md)
+# First-boot autologin until the placeholder password is changed (README.md:
+# user omarchy / placeholder omarchy; autologin is removed after the change)
 mkdir -p "$R/etc/sddm.conf.d" "$R/var/lib/thor"
 printf '[Autologin]\nUser=omarchy\nSession=omarchy.desktop\n' >"$R/etc/sddm.conf.d/thor-autologin.conf"
 $CH bash -c 'getent shadow omarchy | cut -d: -f2 > /var/lib/thor/placeholder.shadow; chmod 600 /var/lib/thor/placeholder.shadow'

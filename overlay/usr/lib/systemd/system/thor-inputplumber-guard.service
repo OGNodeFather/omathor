@@ -8,7 +8,7 @@ Type=oneshot
 RemainAfterExit=yes
 # Bound the boot job (was infinite for Type=oneshot -> "no limit" on the console).
 TimeoutStartSec=60s
-ExecStart=/usr/local/lib/thor/inputplumber-guard
+ExecStart=/usr/lib/thor/inputplumber-guard
 
 [Install]
 WantedBy=multi-user.target

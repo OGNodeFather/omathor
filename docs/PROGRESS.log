@@ -1,3 +1,4 @@
+# Historical 2026-10-23 build diary (images a/b/c). Not current status; see README.md and CHANGELOG.md.
 2026-10-23 02:57:10 CDT phase2 start: SD image build
 2026-10-23 03:01:46 CDT downloaded+verified ROCKNIX SM8550 20261001 image (sha256 ok), linux-7.2, extra-firmware@88b363e6
 2026-10-23 03:06:08 CDT kernel build started (linux-7.2 + ROCKNIX 20261001 patches 7.2/mainline/SM8550 all applied; sha256 linux-7.2 OK, extra-firmware OK)

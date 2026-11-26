@@ -10,8 +10,8 @@ bootloader, or UFS. Lid-close still locks (`HandleLidSwitch*=ignore`;
 Hyprland `omarchy-system-lid-close`). There is no auto-login after the
 placeholder password is changed.
 
-Draft PR **#60** (experimental s2idle suspend image) is **not** in this
-release and must not be merged.
+Draft PRs **#60** (experimental s2idle) and **#63** (experimental audio)
+are **not** in this release and must not be merged.
 
 There was no previous git tag or `CHANGELOG.md`. Items already on `main`
 since the Omarchy 4.5.0-3 pin (`#48`, pkgrel 42) are listed under
@@ -128,9 +128,11 @@ logged in a release notes file. They are in this tag.
 
 ### Not in this release
 
-- Draft **`#60`** — experimental s2idle suspend image (quilt 0023+ on
+- Draft **`#60`** — experimental s2idle suspend image (quilt 0025–0038 on
   that branch, `LOCALVERSION=-thor-omarchy-s2idle`, sleep enabled).
   **Do not merge.**
+- Draft **`#63`** — experimental audio/ADSP test image (quilt 0025–0031,
+  `LOCALVERSION=-thor-omarchy-audio`, `pkgrel=45`). **Do not merge.**
 
 ### Quilt series on this tag (0001–0024)
 

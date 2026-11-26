@@ -6,13 +6,23 @@
 # Changes for this image:
 #  - renamed thorch-* -> thor-*, config /etc/thorch -> /etc/thor
 #  - manual override: if /var/lib/thor-fan/mode is "manual N" (N = 0-100 %, written by
-#    `thor-fan set N`, group thorfan) that duty is used, but ONLY while the control
+#    `thor-fan set N` / thor-ctl, group thor) that duty is used, but ONLY while the control
 #    temperature is below min(profile max temp, 85 C); above it the curve applies.
 #  - on daemon exit the fan is left at max_speed with pwm1_enable=1 instead of
 #    pwm1_enable=0 (Thorch/ROCKNIX), which switches PWM *and* the fan regulator off;
 #    a stopped/crashed daemon must not leave a hot SoC without airflow.
-#  - omathor kernel cooling-maps: if a thermal zone cdev is pwm-fan, exit 0
-#    without writing pwm1_enable=1 (THOR_FAN_FORCE_USERSPACE=1 overrides).
+#  - omathor fixes-19: (a) only cpu*/gpuss* thermal zones by default, as ROCKNIX SM8550
+#    quirks/platforms/SM8550/005-thermal_path @3421d7d (THORCH_FAN_SENSORS=all for the old
+#    every-zone set); (b) the speed only drops after THORCH_FAN_HOLD_SECONDS (15) without a
+#    reading that needs the higher speed, so one-tick spikes no longer give 3 s blips;
+#    (c) starting from a stopped fan, a low duty is preceded by 1 s at full duty so the
+#    motor actually starts (THORCH_FAN_KICK_SECONDS, 0 = off).
+#  - omathor panel UX: SIGUSR1 forces apply_current_pwm immediately so thor-ctl
+#    fan-mode can drive pwm1 on tap instead of waiting for the next poll.
+#  - omathor kernel cooling-maps: if a thermal zone cdev is pwm-fan, the
+#    kernel step_wise governor owns the fan. daemon/once/apply exit 0
+#    without writing pwm1_enable=1 so userspace does not fight thermal.
+#    THOR_FAN_FORCE_USERSPACE=1 overrides (tests / emergency).
 # Temperature profiles and SM8550 sensor filtering are adapted from ROCKNIX
 # commit 524d0c9941452da4d29a635b31de11cb2bf82312.
 set -euo pipefail
@@ -21,8 +31,9 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   thor-fancontrol status
-  thor-fancontrol once
+  thor-fancontrol once|apply
   thor-fancontrol daemon
+  thor-fancontrol kernel-owned
 EOF
 }
 
@@ -56,6 +67,11 @@ speed5=153
 speed6=204
 max_speed=255
 last_bucket=""
+sensor_set="cpu-gpu"
+hold_seconds=15
+kick_seconds=1
+last_speed=0
+hold_until=0
 
 die() {
   printf 'thor-fancontrol: %s\n' "$*" >&2
@@ -107,6 +123,9 @@ load_config() {
   fan_pwm_path="${THORCH_FAN_PWM_PATH:-${DEVICE_PWM_FAN:-}}"
   temp_sensor_words="${THORCH_FAN_TEMP_SENSORS:-${THORCH_DEVICE_TEMP_SENSOR:-${DEVICE_TEMP_SENSOR:-}}}"
   temp_sensor_mode="${THORCH_FAN_SENSOR_MODE:-${THORCH_FAN_TEMP_MODE:-${temp_sensor_mode}}}"
+  sensor_set="${THORCH_FAN_SENSORS:-${sensor_set}}"
+  hold_seconds="${THORCH_FAN_HOLD_SECONDS:-${hold_seconds}}"
+  kick_seconds="${THORCH_FAN_KICK_SECONDS:-${kick_seconds}}"
 
   case "${profile}" in
     auto|quiet|moderate|aggressive|custom) ;;
@@ -119,6 +138,12 @@ load_config() {
 
   require_uint_range "THORCH_FAN_POLL_SECONDS" "${poll_seconds}" 1 3600
   require_uint_range "THORCH_FAN_WAIT_SECONDS" "${wait_seconds}" 0 300
+  require_uint_range "THORCH_FAN_HOLD_SECONDS" "${hold_seconds}" 0 600
+  require_uint_range "THORCH_FAN_KICK_SECONDS" "${kick_seconds}" 0 5
+  case "${sensor_set}" in
+    cpu-gpu|all) ;;
+    *) die "THORCH_FAN_SENSORS must be cpu-gpu or all" ;;
+  esac
 }
 
 set_profile_thresholds() {
@@ -200,7 +225,7 @@ resolve_pwm_path() {
 }
 
 detect_temp_sensors() {
-  local zones=() zone type sensors=()
+  local zones=() zone type sensors=() socs=()
 
   shopt -s nullglob
   zones=("${thermal_root}"/thermal_zone*)
@@ -213,10 +238,15 @@ detect_temp_sensors() {
       pm8550-thermal|pm8550b-thermal|pm8550ve-thermal|battery)
         continue
         ;;
+      cpu*|gpuss*)
+        socs+=("${zone}/temp")
+        ;;
     esac
     sensors+=("${zone}/temp")
   done
 
+  # CPU and GPU zones only unless THORCH_FAN_SENSORS=all (or none of them exist).
+  [[ "${sensor_set}" == cpu-gpu && ${#socs[@]} -gt 0 ]] && sensors=("${socs[@]}")
   ((${#sensors[@]} > 0)) || return 1
   printf '%s\n' "${sensors[@]}"
 }
@@ -240,10 +270,15 @@ resolve_temp_sensors() {
   ((${#temp_sensors[@]} > 0))
 }
 
+# Kernel thermal owns pwm-fan when a zone cooling-map binds it (DT cooling-maps).
+# pwm-fan still registers a cooling_device whenever #cooling-cells is set, so a
+# type match on cooling_device* alone is not enough — require a zone cdev* link.
 kernel_owns_pwm_fan() {
   local zone cdev typ
   local thermal_class="${THORCH_FAN_THERMAL_CLASS:-${sysfs_root}/class/thermal}"
+
   [[ "${THOR_FAN_FORCE_USERSPACE:-0}" == 1 ]] && return 1
+
   shopt -s nullglob
   for zone in "${thermal_class}"/thermal_zone*; do
     for cdev in "${zone}"/cdev[0-9]*; do
@@ -257,6 +292,10 @@ kernel_owns_pwm_fan() {
   done
   shopt -u nullglob
   return 1
+}
+
+leave_fan_to_kernel() {
+  log "kernel thermal cooling-maps own pwm-fan; not writing pwm1"
 }
 
 prepare_runtime() {
@@ -358,10 +397,26 @@ apply_current_pwm() {
   read -r bucket speed < <(fan_speed_for_temp "${temp}")
   apply_manual_override
 
+  # Hold: slow down only after hold_seconds with no reading that needed the current speed.
+  # A manual speed applies at once.
+  if [[ "${bucket}" != manual-* && "${last_bucket}" != manual-* ]] && ((speed < last_speed)); then
+    if ((SECONDS < hold_until)); then
+      speed="${last_speed}"; bucket="${last_bucket}"
+    fi
+  else
+    hold_until=$((SECONDS + hold_seconds))
+  fi
+
   if [[ "${force}" == "1" || "${bucket}" != "${last_bucket}" ]]; then
+    # Kick-start: a stopped fan may not spin up on a low duty.
+    if ((last_speed == 0 && speed > 0 && speed < 128 && kick_seconds > 0)); then
+      write_pwm "${max_speed}"
+      sleep "${kick_seconds}"
+    fi
     write_pwm "${speed}"
     last_bucket="${bucket}"
-    log "temperature ${temp} mC, setting fan PWM ${speed}"
+    last_speed="${speed}"
+    log "temperature ${temp} mC (${temp_source}), setting fan PWM ${speed}"
   fi
 }
 
@@ -369,6 +424,11 @@ print_status() {
   local temp temp_source bucket speed enable_value
 
   load_config
+  if kernel_owns_pwm_fan; then
+    printf 'controller: kernel-thermal\n'
+  else
+    printf 'controller: userspace\n'
+  fi
   prepare_runtime || die "fan PWM or thermal sensors not available"
   read -r temp temp_source < <(read_control_temp) || die "no readable fan temperature sensors"
   read -r bucket speed < <(fan_speed_for_temp "${temp}")
@@ -390,7 +450,7 @@ print_status() {
 run_once() {
   load_config
   if kernel_owns_pwm_fan; then
-    log "kernel thermal cooling-maps own pwm-fan; not writing pwm1"
+    leave_fan_to_kernel
     return 0
   fi
   prepare_runtime || die "fan PWM or thermal sensors not available"
@@ -405,16 +465,26 @@ cleanup_daemon() {
 
 run_daemon() {
   load_config
+  # Wait for either kernel cooling-maps (cdev bound) or userspace sysfs.
+  # pwm-fan can appear after this unit's first ConditionPathExistsGlob.
+  local waited=0
+  until kernel_owns_pwm_fan || prepare_runtime; do
+    ((waited >= wait_seconds)) && die "fan PWM, thermal sensors, or kernel cooling-maps not available"
+    sleep 1
+    waited=$((waited + 1))
+  done
   if kernel_owns_pwm_fan; then
-    log "kernel thermal cooling-maps own pwm-fan; not writing pwm1"
+    leave_fan_to_kernel
     return 0
   fi
-  prepare_runtime_with_wait || die "fan PWM or thermal sensors not available"
   set_control 1 || die "failed to enable manual fan control"
   trap cleanup_daemon EXIT
   trap 'exit 0' HUP INT QUIT ABRT TERM
 
   log "starting ${profile} fan profile"
+  # thor-ctl fan-mode writes /var/lib/thor-fan/mode then signals USR1 so a
+  # tap applies pwm1 now. Sleep is interrupted; the loop then waits again.
+  trap 'apply_current_pwm 1' USR1
   while true; do
     apply_current_pwm
     sleep "${poll_seconds}"
@@ -423,8 +493,12 @@ run_daemon() {
 
 case "${1:-status}" in
   status) print_status ;;
-  once) run_once ;;
+  once|apply) run_once ;;
   daemon) run_daemon ;;
+  kernel-owned)
+    load_config
+    kernel_owns_pwm_fan
+    ;;
   -h|--help)
     usage
     exit 0
