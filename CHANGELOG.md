@@ -133,6 +133,10 @@ logged in a release notes file. They are in this tag.
   **Do not merge.**
 - Draft **`#63`** — experimental audio/ADSP test image (quilt 0025–0031,
   `LOCALVERSION=-thor-omarchy-audio`, `pkgrel=45`). **Do not merge.**
+- This branch — experimental s2idle + SoundWire/GPU test image (quilt
+  0025–0049, `LOCALVERSION=-thor-omarchy-s2idle-test`, `pkgrel=46`).
+  Base is #60 `b0f4b78` merged with main `e418a8b` (TLC #64) locally;
+  #60's branch was not rewritten. **Do not merge.**
 
 ### Quilt series on this tag (0001–0024)
 

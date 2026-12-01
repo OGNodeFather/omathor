@@ -1,0 +1,48 @@
+From: Vladyslav Tymoshchuk <tvlad744@gmail.com>
+Date: Sun, 29 Nov 2026 15:44:40 +0200
+Subject: [PATCH] usb: typec: ucsi: glink: Wake up the system on connector changes
+
+Enable wakeup on the device, so that pmic_glink reports the UCSI
+notifications as wakeup events: plugging a cable in or out brings the
+system out of suspend-to-idle. User space can change it through
+power/wakeup.
+
+Jishnu Prakash proposed the same [1], with the event reported from the
+callback, which now runs only after the system has resumed.
+
+Link: https://lore.kernel.org/all/20260722-ucsi_glink_wakeup-v2-1-b43dee56df24@oss.qualcomm.com/ [1]
+Link: https://lore.kernel.org/all/20261129134442.579-5-tvlad744@gmail.com/
+Link: https://patchwork.kernel.org/project/linux-arm-msm/list/?series=1225741
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt backport of
+  pmic_glink suspend series v2 4/5, patchwork 1225741. Uses 7.2's
+  existing devm_device_init_wakeup(); no DT wakeup-source on
+  SM8550/Thor. Enables UCSI wakeup by default (userspace can change
+  power/wakeup). No code adaptation. git apply --check clean.]
+
+Signed-off-by: Vladyslav Tymoshchuk <tvlad744@gmail.com>
+---
+diff --git a/drivers/usb/typec/ucsi/ucsi_glink.c b/drivers/usb/typec/ucsi/ucsi_glink.c
+index 053571027182..a0e28ec715bd 100644
+--- a/drivers/usb/typec/ucsi/ucsi_glink.c
++++ b/drivers/usb/typec/ucsi/ucsi_glink.c
+@@ -7,6 +7,7 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of_device.h>
++#include <linux/pm_wakeup.h>
+ #include <linux/property.h>
+ #include <linux/soc/qcom/pdr.h>
+ #include <linux/usb/typec_mux.h>
+@@ -462,6 +463,11 @@ static int pmic_glink_ucsi_probe(struct auxiliary_device *adev,
+ 		ucsi->port_orientation[port] = desc;
+ 	}
+ 
++	/* pmic_glink reports the notifications as wakeup events */
++	ret = devm_device_init_wakeup(dev);
++	if (ret)
++		return ret;
++
+ 	ucsi->client = devm_pmic_glink_client_alloc(dev, PMIC_GLINK_OWNER_USBC,
+ 						    pmic_glink_ucsi_callback,
+ 						    pmic_glink_ucsi_pdr_notify,
+

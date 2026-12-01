@@ -313,9 +313,10 @@ staying off.
   Omarchy tests (`/usr/bin/omarchy-sleep-disabled`), so the menu hides Suspend.
 * **Sleep (this EXPERIMENTAL s2idle branch only — do not merge):** Suspend is allowed
   (`omarchy-sleep-s2idle-exp.conf`, `AllowSuspend=yes`) so `systemctl suspend` can
-  exercise kernel quilt 0025–0038 (s2idle + ADSP + ROCKNIX #3636 + SMMU vote).
-  Hibernation stays off. Lid-close still does not suspend. Kernel `LOCALVERSION`
-  is `-thor-omarchy-s2idle`. Cmdline uses `pcie_port_pm=force` instead of
+  exercise kernel quilt 0025–0049 (s2idle + SoundWire clock-stop trio + a6xx
+  7.4-rc5 GPU fixes + pmic_glink suspend v2). Hibernation stays off. Lid-close
+  still does not suspend. Kernel `LOCALVERSION` is `-thor-omarchy-s2idle-test`
+  (`pkgrel=46`). Cmdline uses `pcie_port_pm=force` instead of
   `pcie_ports=compat` so pcieport can take the Wi-Fi link down (`CONFIG_HOTPLUG_PCI_PCIE=y`).
   `/usr/lib/systemd/system-sleep/thor-audio-sleep` (ROCKNIX #3636 pre/post 003-audio,
   GPL-2.0) turns PipeWire card profiles off before suspend and back after.

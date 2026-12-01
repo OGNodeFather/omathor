@@ -206,13 +206,14 @@ hardware):
   `BT_HCIUART=m`. `git apply --check` clean.
 
 **EXPERIMENTAL s2idle + ADSP recovery + ROCKNIX #3636 + SMMU vote
-(0025–0038) — do not merge.** Rebased onto main `fbd7d52` (pkgrel 43,
-quilt 0001–0024 including battmgr 0021–0023 and hci_serdev 0024).
-Experimental patches start at **0025** so they do not collide with
-main. `LOCALVERSION` is `-thor-omarchy-s2idle` (uname
-`7.2.0-thor-omarchy-s2idle`). Does not include a qcom_battmgr
-charge-limit patch (series 1212056); main's battmgr 0021–0023 are
-units/acks/signed-temp only. Untested on Thor hardware.
+(0025–0038) — do not merge.** From draft #60 (`b0f4b78`). This branch
+keeps that series and adds 0039–0049. Base is #60 merged with main
+`e418a8b` (TLC #64) locally; #60's branch was not rewritten.
+`LOCALVERSION` is `-thor-omarchy-s2idle-test` (uname
+`7.2.0-thor-omarchy-s2idle-test`), `pkgrel=46`. Does not include a
+qcom_battmgr charge-limit patch (series 1212056 / 1224947); main's
+battmgr 0021–0023 are units/acks/signed-temp only. Untested on Thor
+hardware.
 
 * `0025-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
   — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
@@ -296,6 +297,46 @@ include dt-bindings 01/20 or other-SoC DTS 03–12 / 14–20.
   a6xx does not `of_icc_get("gfx-mem")`). `MASTER_GPU_TCU` is already
   in 7.2 `include/dt-bindings/interconnect/qcom,sm8550-rpmh.h`. Hunk
   lines only (gpu 2863 vs 2898, adreno_smmu 3049 vs 3073).
+
+**EXPERIMENTAL SoundWire clock-stop trio + a6xx 7.4-rc5 + pmic_glink
+suspend v2 (0039–0049) — do not merge.** On top of #60's 0025–0038.
+0014 (clock-stop-on-runtime-suspend) and 0013 (altmode freezable wq)
+are kept. No DT added (UCSI wakeup is `devm_device_init_wakeup`;
+battmgr wakeup is capable but off by default). Not imported: battmgr
+charge-limit 1224947, DP 1226078, drm/msm/dp v2 1224281.
+
+* `0039-soundwire-qcom-disable-the-interrupt-before-gating-the-clock.patch`
+  — mainline `6c067677192f` (Oleg Keri; merged in v7.4-rc5). Disables
+  the controller IRQ before gating hclk. Must land with 0040 and 0041;
+  never 6c067677 alone. No code adaptation. `git apply --check` clean.
+* `0040-soundwire-qcom-re-arm-the-controller-interrupt-after-gating-the-clock.patch`
+  — patchwork series 1225037 (Gopi Chandra Sekhar Reddy Kanala). Under
+  review. Re-arms the IRQ after clock-stop so headset plug while idle
+  is detected. No code adaptation. `git apply --check` clean.
+* `0041-soundwire-qcom-wait-for-the-link-to-stop-before-gating-the-clock.patch`
+  — patchwork series 1226031 v2 (Luke Macken). Under review. Waits for
+  the frame generator to stop before cutting the clock (silent speakers).
+  7.2 already has `SWRM_REG_FRAME_GEN_ENABLED` / `ctrl->reg_layout`.
+  No code adaptation. `git apply --check` clean.
+* `0042-drm-msm-a6xx-Reset-preemption-records-across-suspend.patch`
+  — mainline `034b2e10481f` (Akhil P Oommen; v7.4-rc5). Resets
+  preemption records across suspend. `a8xx_preempt.c` is in this 7.2
+  tree; hunk kept. Not a duplicate of 0005/0006. `git apply --check`
+  clean.
+* `0043-drm-msm-a6xx-Fix-GMU-shutdown-idle-check.patch`
+  — mainline `575c09d24b6b` (Jie Zhang; v7.4-rc5). Uses
+  `CXGXCPUBUSYIGNAHB` and a 100ms timeout. `git apply --check` clean.
+* `0044-drm-msm-a6xx-Fix-stale-boot-up-BW-vote.patch`
+  — mainline `0989920b0904` (Jie Zhang; v7.4-rc5). Drops the stale
+  boot bandwidth vote when the GMU scales BW. Skipped unrequested
+  7.4-rc5 adreno commits `5933d231` (BX vote index) and `1c3ce33b`
+  (CLX enable). `git apply --check` clean.
+* `0045-usb-typec-ucsi_glink-Handle-a-remote-restart.patch` through
+  `0049-power-supply-qcom_battmgr-Make-charger-wakeup-capable.patch`
+  — pmic_glink suspend series v2, patchwork 1225741 (Vladyslav
+  Tymoshchuk; 5 patches; under review; tested upstream on SM8750
+  only). 0049 probe context adapted (no charge-limit `if (ret)` in
+  7.2). No DT. `git apply --check` clean.
 
 **ADSP recovery group (0028–0032)** — so the sound card can rebind after
 an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
@@ -400,7 +441,7 @@ with `scripts/config`, then `make olddefconfig`:
 | Option | Value | Why |
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
-| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-s2idle` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-s2idle` (main stays `-thor-omarchy`) |
+| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-s2idle-test` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-s2idle-test` (main stays `-thor-omarchy`; #60 is `-thor-omarchy-s2idle`; #63 is `-thor-omarchy-audio`) |
 | `HOTPLUG_PCI_PCIE` | y (was unset) | ROCKNIX #3636: pcieport binds under ACPI so `pcie_port_pm=force` can take the Wi-Fi link down |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |

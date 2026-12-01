@@ -6,8 +6,9 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-# EXPERIMENTAL s2idle test image — do not merge. Distinguishing rel vs main 43.
-pkgrel=44
+# EXPERIMENTAL s2idle + SoundWire/GPU test image — do not merge.
+# Distinguishing rel vs main 43, #60 44, #63 45.
+pkgrel=46
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"

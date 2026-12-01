@@ -1,0 +1,70 @@
+From: Vladyslav Tymoshchuk <tvlad744@gmail.com>
+Date: Sun, 29 Nov 2026 15:44:37 +0200
+Subject: [PATCH] usb: typec: ucsi: glink: Handle a restart of the remote before the work runs
+
+When the remote service goes down and comes back up before the register
+work runs, the work finds the service running and UCSI registered, and
+does nothing. The restarted firmware is then never initialized, and no
+longer reports connector changes.
+
+Remember that the service went down, and register UCSI anew.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt backport of
+  pmic_glink suspend series v2 1/5, patchwork 1225741 (under review;
+  cover 20261129134442.579-1-tvlad744@gmail.com). Tested upstream on
+  SM8750 only. No code adaptation. git apply --check clean.]
+
+Fixes: 62b5412b1f4a ("usb: typec: ucsi: add PMIC Glink UCSI driver")
+Link: https://lore.kernel.org/all/20261129134442.579-2-tvlad744@gmail.com/
+Link: https://patchwork.kernel.org/project/linux-arm-msm/list/?series=1225741
+Signed-off-by: Vladyslav Tymoshchuk <tvlad744@gmail.com>
+---
+diff --git a/drivers/usb/typec/ucsi/ucsi_glink.c b/drivers/usb/typec/ucsi/ucsi_glink.c
+index 2696e0b978f6..053571027182 100644
+--- a/drivers/usb/typec/ucsi/ucsi_glink.c
++++ b/drivers/usb/typec/ucsi/ucsi_glink.c
+@@ -77,6 +77,7 @@ struct pmic_glink_ucsi {
+ 	spinlock_t state_lock;
+ 	bool ucsi_registered;
+ 	bool pd_running;
++	bool pd_restarted;
+ 
+ 	u8 read_buf[UCSI_BUF_V2_SIZE];
+ };
+@@ -314,18 +315,22 @@ static void pmic_glink_ucsi_register(struct work_struct *work)
+ {
+ 	struct pmic_glink_ucsi *ucsi = container_of(work, struct pmic_glink_ucsi, register_work);
+ 	unsigned long flags;
+-	bool pd_running;
++	bool pd_running, pd_restarted;
+ 
+ 	spin_lock_irqsave(&ucsi->state_lock, flags);
+ 	pd_running = ucsi->pd_running;
++	pd_restarted = ucsi->pd_restarted;
++	ucsi->pd_restarted = false;
+ 	spin_unlock_irqrestore(&ucsi->state_lock, flags);
+ 
++	if (ucsi->ucsi_registered && (pd_restarted || !pd_running)) {
++		ucsi_unregister(ucsi->ucsi);
++		ucsi->ucsi_registered = false;
++	}
++
+ 	if (!ucsi->ucsi_registered && pd_running) {
+ 		ucsi_register(ucsi->ucsi);
+ 		ucsi->ucsi_registered = true;
+-	} else if (ucsi->ucsi_registered && !pd_running) {
+-		ucsi_unregister(ucsi->ucsi);
+-		ucsi->ucsi_registered = false;
+ 	}
+ }
+ 
+@@ -354,6 +359,8 @@ static void pmic_glink_ucsi_pdr_notify(void *priv, int state)
+ 
+ 	spin_lock_irqsave(&ucsi->state_lock, flags);
+ 	ucsi->pd_running = (state == SERVREG_SERVICE_STATE_UP);
++	if (!ucsi->pd_running)
++		ucsi->pd_restarted = true;
+ 	spin_unlock_irqrestore(&ucsi->state_lock, flags);
+ 	schedule_work(&ucsi->register_work);
+ }
+
