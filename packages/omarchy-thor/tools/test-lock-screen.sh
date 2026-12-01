@@ -128,6 +128,28 @@ fi
 grep -q 'rm -f "$dropin"' "$GUARD" && ok "placeholder-guard still removes autologin after password change" \
   || bad "placeholder-guard autologin removal missing"
 
+echo "=== ROCKNIX #3636 audio sleep hook (lid lock unchanged) ==="
+HOOK=$SRC/usr/lib/systemd/system-sleep/thor-audio-sleep
+[[ -x $HOOK ]] && ok "thor-audio-sleep is executable" || bad "thor-audio-sleep missing/not executable"
+if [[ -f $HOOK ]]; then
+  grep -q 'SPDX-License-Identifier: GPL-2.0' "$HOOK" && ok "sleep hook SPDX GPL-2.0" || bad "sleep hook license"
+  grep -q 'ROCKNIX/distribution/pull/3636' "$HOOK" && ok "sleep hook credits ROCKNIX #3636" || bad "sleep hook attribution"
+  grep -q 'sleep.d/pre/003-audio' "$HOOK" && ok "sleep hook names ROCKNIX source path" || bad "sleep hook source path"
+  if grep -vE '^\s*#' "$HOOK" | grep -qE 'HandleLidSwitch|autologin|HandlePowerKey=suspend'; then
+    bad "sleep hook must not change lid/autologin/power-key policy"
+  else
+    ok "sleep hook does not touch lid/autologin/power-key"
+  fi
+  bash -n "$HOOK" && ok "bash -n thor-audio-sleep" || bad "bash -n thor-audio-sleep"
+fi
+DTS3=$(cd "$ROOT/../.." && pwd)/kernel/dts-patches/0003-arm64-dts-qcom-qcs8550-ayn-thor-wake-on-lid-open-only.patch
+if [[ -f $DTS3 ]]; then
+  grep -q 'wakeup-event-action = <EV_ACT_DEASSERTED>' "$DTS3" \
+    && ok "dts-patches/0003 wakes on lid open only" || bad "dts-patches/0003 missing EV_ACT_DEASSERTED"
+else
+  bad "dts-patches/0003 missing"
+fi
+
 echo "=== packaging picks up 31-thor-power.conf ==="
 # PKGBUILD copies src/ wholesale; the source tarball is src renamed.
 grep -q 'cp -a --no-preserve=ownership \. "\$pkgdir/"' "$ROOT/PKGBUILD" \
@@ -142,6 +164,9 @@ if [[ -x $ROOT/make-source.sh ]]; then
   grep -F 'usr/share/omarchy-thor/hypr/thor.lua' <<<"$list" >/dev/null \
     && ok "source tarball contains thor.lua" \
     || bad "source tarball missing thor.lua"
+  grep -F 'usr/lib/systemd/system-sleep/thor-audio-sleep' <<<"$list" >/dev/null \
+    && ok "source tarball contains thor-audio-sleep" \
+    || bad "source tarball missing thor-audio-sleep"
 else
   bad "make-source.sh missing"
 fi

@@ -1,0 +1,44 @@
+From: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+Date: Wed, 18 Nov 2026 19:07:31 +0530
+Subject: [PATCH v2 2/2] pinctrl: qcom: lpass-lpi: Force runtime suspend on
+ system sleep
+
+The LPASS LPI pin controllers vote for their LPASS clocks through pm_clk
+and only implement runtime PM callbacks. Their consumers, such as the
+SoundWire controllers, keep them runtime active through their device
+links. If a consumer is active when system suspend starts, or is resumed
+during it, the runtime PM usage count the PM core holds from the prepare
+phase keeps the pin controller from runtime suspending, and its clock
+votes are held for the whole suspend. On Glymur CRD this keeps CX and
+DDR from collapsing in s2idle.
+
+Use pm_runtime_force_suspend() and pm_runtime_force_resume() as the
+system sleep callbacks in the common dev_pm_ops, so the clocks are
+always released at system suspend for all the SoC-specific drivers.
+Consumers are suspended before their suppliers, so the pin controller
+goes down after them and comes back before them.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. Quilt
+backport of lore Message-ID
+20261118-lpass-lpi-system-sleep-v2-2-a6ec7f2ba424@oss.qualcomm.com
+(patchwork
+https://patchwork.kernel.org/project/linux-arm-msm/patch/20261118-lpass-lpi-system-sleep-v2-2-a6ec7f2ba424@oss.qualcomm.com/;
+fetched via lore.kernel.org/all/.../raw). v2 2/2, under review, not
+merged as of 2026-11-18. One-line SYSTEM_SLEEP_PM_OPS in the common
+ops introduced by 0033. git apply --check --fuzz=0 on linux-7.2 +
+ROCKNIX SM8550 20261001. Config PINCTRL_SM8550_LPASS_LPI=m. Untested
+on Thor hardware.]
+
+Signed-off-by: Gopi Chandra Sekhar Reddy Kanala <gopi.kanala@oss.qualcomm.com>
+---
+diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
+--- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
+@@ -612,6 +612,7 @@ void lpi_pinctrl_remove(struct platform_device *pdev)
+ EXPORT_SYMBOL_GPL(lpi_pinctrl_remove);
+ 
+ EXPORT_GPL_DEV_PM_OPS(lpi_pinctrl_pm_ops) = {
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
+ };
+ 

@@ -205,6 +205,203 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
+**EXPERIMENTAL s2idle + ADSP recovery + ROCKNIX #3636 + SMMU vote
+(0025–0038) — do not merge.** From draft #60 (`b0f4b78`). This branch
+keeps that series and adds 0039–0049. Base is #60 merged with main
+`e418a8b` (TLC #64) locally; #60's branch was not rewritten.
+`LOCALVERSION` is `-thor-omarchy-s2idle-test` (uname
+`7.2.0-thor-omarchy-s2idle-test`), `pkgrel=46`. Does not include a
+qcom_battmgr charge-limit patch (series 1212056 / 1224947); main's
+battmgr 0021–0023 are units/acks/signed-temp only. Untested on Thor
+hardware.
+
+* `0025-phy-qcom-qmp-usb-Add-PM-suspend-resume-callbacks.patch`
+  — patchwork `20261113103111.156476-2-prashanth.k@oss.qualcomm.com`
+  (Prashanth K). v2 1/2, cover
+  `20261113103111.156476-1-prashanth.k@oss.qualcomm.com`. Under
+  review, not merged as of 2026-11-13. System-sleep
+  `pm_runtime_force_suspend/resume` on the USB-only QMP PHY, plus
+  `pm_ptr()`. Combo (0026) does not depend on this file; both kept
+  as one series. Hunk line numbers refreshed for 7.2; no code
+  adaptation. `git apply --check` clean. Config `PHY_QCOM_QMP_USB=y`.
+* `0026-phy-qcom-qmp-combo-Add-PM-suspend-resume-callbacks.patch`
+  — patchwork `20261113103111.156476-3-prashanth.k@oss.qualcomm.com`
+  (Prashanth K). v2 2/2. Under review, not merged as of 2026-11-13.
+  Same system-sleep ops on the USB3+DP combo PHY, plus
+  `guard(mutex)(&qmp->phy_mutex)` in runtime suspend/resume. 7.2
+  already has `phy_mutex` / `phy_mode` / `guard(mutex)` in this
+  file. Hunk line numbers refreshed; no code adaptation.
+  `git apply --check` clean. Thor USB-C is this PHY; config
+  `PHY_QCOM_QMP_COMBO=y`.
+* `0027-soundwire-qcom-force-runtime-suspend-across-system-sleep.patch`
+  — patchwork
+  `20261112-qcom-swr-system-sleep-v1-1-a61a83f6475d@oss.qualcomm.com`
+  (Gopi Chandra Sekhar Reddy Kanala). v1, under review, not merged
+  as of 2026-11-13. One-line `SET_SYSTEM_SLEEP_PM_OPS(
+  pm_runtime_force_suspend, pm_runtime_force_resume)`. Hunk line
+  numbers refreshed after 0014; no code adaptation.
+  `git apply --check` clean. Config `SOUNDWIRE_QCOM=m`.
+  Overlaps ROCKNIX PR #3636 `0808` (clock-stop-gated custom
+  `swrm_suspend`/`swrm_resume`); 0027 is kept (Qualcomm v1,
+  unconditional). Thor already decides clock-stop in 0014.
+
+**LPASS LPI v2 (0033–0034)** — replaces deleted SM8650-only v1 and
+local SM8550 LPI one-liners (old quilt 0026/0027 before the rebase
+onto main 0021–0024). The common driver now owns
+`lpi_pinctrl_pm_ops`. Fetched from lore (not guessed).
+
+* `0033-pinctrl-qcom-lpass-lpi-Move-dev_pm_ops-to-the-common-driver.patch`
+  — lore `20261118-lpass-lpi-system-sleep-v2-1-a6ec7f2ba424@oss.qualcomm.com`
+  (Gopi Chandra Sekhar Reddy Kanala). v2 1/2, under review as of
+  2026-11-18. `EXPORT_GPL_DEV_PM_OPS(lpi_pinctrl_pm_ops)` in
+  `pinctrl-lpass-lpi.c`. Dropped the `pinctrl-hawi-lpass-lpi.c` hunk
+  (file not in linux-7.2). Remaining SoC drivers apply with fuzz 0.
+* `0034-pinctrl-qcom-lpass-lpi-Force-runtime-suspend-on-system-sleep.patch`
+  — lore `20261118-lpass-lpi-system-sleep-v2-2-a6ec7f2ba424@oss.qualcomm.com`.
+  v2 2/2. One-line `SYSTEM_SLEEP_PM_OPS` on the common ops from 0033.
+  Thor `PINCTRL_SM8550_LPASS_LPI=m`.
+
+**ROCKNIX #3636 SM8550 suspend (0035–0036 + dts 0003)** — GPL-2.0.
+https://github.com/ROCKNIX/distribution/pull/3636 merged 2026-11-17
+(`3255db623bb64cf4fd154309872f958e7dff2e07`, head `a8bb71ad`).
+
+* `0035-ASoC-codecs-lpass-macro-force-runtime-suspend-across-system-sleep.patch`
+  — ROCKNIX `0807` (Armada / Pocknix). `SYSTEM_SLEEP_PM_OPS` on
+  lpass rx/tx/va/wsa macros. Hunk lines refreshed for 7.2.
+* `0036-clk-qcom-gcc-sm8550-let-the-PCIe-0-GDSC-collapse-in-suspend.patch`
+  — ROCKNIX `0123` (Jacob Cook). `pcie_0_gdsc` `PWRSTS_RET_ON` →
+  `PWRSTS_OFF_ON`. Needs cmdline `pcie_port_pm=force` (replaces
+  `pcie_ports=compat`) and `CONFIG_HOTPLUG_PCI_PCIE=y`.
+
+**arm-smmu interconnect vote (0037–0038)** — so Adreno SMMU-500 keeps a
+GEM_NOC/DDR vote across s2idle when the GPU data path is idle. Quilt of
+patchwork [series 1217230](https://patchwork.kernel.org/series/1217230/)
+v4 (Bibek Kumar Patro; cover
+`20261120-smmu_interconnect_addition-v4-0-cab8ee8be0b3@oss.qualcomm.com`).
+Fetched from lore (not guessed). **v4, under review.** Does **not**
+include dt-bindings 01/20 or other-SoC DTS 03–12 / 14–20.
+
+* `0037-iommu-arm-smmu-Add-interconnect-bandwidth-voting-support.patch`
+  — series 1217230 v4 02/20
+  (`20261120-smmu_interconnect_addition-v4-2-cab8ee8be0b3@oss.qualcomm.com`).
+  Optional `devm_of_icc_get(NULL)` + 1 kBps keep-alive vote in
+  `arm-smmu` / `arm-smmu-qcom`. Tested-by Val Packett (sm7325-motorola-dubai)
+  kept. Code applied verbatim; hunk lines only (probe 2188 vs 2183;
+  `qcom_adreno_smmu_500_impl` 655 vs 659). No C adaptation.
+  `CONFIG_ARM_SMMU_QCOM=y`, `CONFIG_INTERCONNECT_QCOM_SM8550=y`.
+* `0038-arm64-dts-qcom-sm8550-Add-GEM_NOC-interconnect-for-adreno-SMMU.patch`
+  — series 1217230 v4 13/20
+  (`20261120-smmu_interconnect_addition-v4-13-cab8ee8be0b3@oss.qualcomm.com`).
+  `adreno_smmu@3da0000` `MASTER_GPU_TCU` → `SLAVE_EBI1` `TAG_ALWAYS`.
+  Also deletes GPU `interconnect-names = "gfx-mem"` (verbatim v4 hunk;
+  a6xx does not `of_icc_get("gfx-mem")`). `MASTER_GPU_TCU` is already
+  in 7.2 `include/dt-bindings/interconnect/qcom,sm8550-rpmh.h`. Hunk
+  lines only (gpu 2863 vs 2898, adreno_smmu 3049 vs 3073).
+
+**EXPERIMENTAL SoundWire clock-stop trio + a6xx 7.4-rc5 + pmic_glink
+suspend v2 (0039–0049) — do not merge.** On top of #60's 0025–0038.
+0014 (clock-stop-on-runtime-suspend) and 0013 (altmode freezable wq)
+are kept. No DT added (UCSI wakeup is `devm_device_init_wakeup`;
+battmgr wakeup is capable but off by default). Not imported: battmgr
+charge-limit 1224947, DP 1226078, drm/msm/dp v2 1224281.
+
+* `0039-soundwire-qcom-disable-the-interrupt-before-gating-the-clock.patch`
+  — mainline `6c067677192f` (Oleg Keri; merged in v7.4-rc5). Disables
+  the controller IRQ before gating hclk. Must land with 0040 and 0041;
+  never 6c067677 alone. No code adaptation. `git apply --check` clean.
+* `0040-soundwire-qcom-re-arm-the-controller-interrupt-after-gating-the-clock.patch`
+  — patchwork series 1225037 (Gopi Chandra Sekhar Reddy Kanala). Under
+  review. Re-arms the IRQ after clock-stop so headset plug while idle
+  is detected. No code adaptation. `git apply --check` clean.
+* `0041-soundwire-qcom-wait-for-the-link-to-stop-before-gating-the-clock.patch`
+  — patchwork series 1226031 v2 (Luke Macken). Under review. Waits for
+  the frame generator to stop before cutting the clock (silent speakers).
+  7.2 already has `SWRM_REG_FRAME_GEN_ENABLED` / `ctrl->reg_layout`.
+  No code adaptation. `git apply --check` clean.
+* `0042-drm-msm-a6xx-Reset-preemption-records-across-suspend.patch`
+  — mainline `034b2e10481f` (Akhil P Oommen; v7.4-rc5). Resets
+  preemption records across suspend. `a8xx_preempt.c` is in this 7.2
+  tree; hunk kept. Not a duplicate of 0005/0006. `git apply --check`
+  clean.
+* `0043-drm-msm-a6xx-Fix-GMU-shutdown-idle-check.patch`
+  — mainline `575c09d24b6b` (Jie Zhang; v7.4-rc5). Uses
+  `CXGXCPUBUSYIGNAHB` and a 100ms timeout. `git apply --check` clean.
+* `0044-drm-msm-a6xx-Fix-stale-boot-up-BW-vote.patch`
+  — mainline `0989920b0904` (Jie Zhang; v7.4-rc5). Drops the stale
+  boot bandwidth vote when the GMU scales BW. Skipped unrequested
+  7.4-rc5 adreno commits `5933d231` (BX vote index) and `1c3ce33b`
+  (CLX enable). `git apply --check` clean.
+* `0045-usb-typec-ucsi_glink-Handle-a-remote-restart.patch` through
+  `0049-power-supply-qcom_battmgr-Make-charger-wakeup-capable.patch`
+  — pmic_glink suspend series v2, patchwork 1225741 (Vladyslav
+  Tymoshchuk; 5 patches; under review; tested upstream on SM8750
+  only). 0049 probe context adapted (no charge-limit `if (ret)` in
+  7.2). No DT. `git apply --check` clean.
+
+**ADSP recovery group (0028–0032)** — so the sound card can rebind after
+an ADSP crash/restart. Fetched from git.kernel.org / lore mboxes (not
+guessed). `git apply --check` and `quilt push --fuzz=0` clean on
+linux-7.2 + ROCKNIX SM8550 20261001 + omathor 0001–0027. Does **not**
+include qcom_battmgr charge-limit series 1212056 (main's 0021–0023
+are units/acks/signed-temp).
+
+* `0028-ASoC-soc-core-copy-the-DAI-link-names-into-the-card.patch`
+  — mainline `33a130f6ed8c75ed59b12889a417a57fb80d0abf` (sound-7.4-rc3,
+  Tyler Baker). Copies DAI names onto the card device so they survive
+  component unbind. Hunk line numbers only; no code adaptation.
+* `0029-ASoC-qcom-q6apm-Wait-for-SPF-to-be-ready-before-registering.patch`
+  — patchwork series 1211656 1/3
+  (`20261115032027.414953-2-shengchao.guo@oss.qualcomm.com`, Shawn Guo).
+  v1, under review. Polls GET_SPF_STATE with a 100 ms timeout before
+  `snd_soc_register_component`. 7.2 adaptation: omitted
+  `audioreach_gpr_dest_domain()` (not in 7.2);
+  `audioreach_alloc_apm_cmd_pkt()` already sets `GPR_DOMAIN_ID_ADSP`.
+* `0030-ASoC-qcom-q6dsp-lpass-clocks-Restore-clocks-after-a-DSP-restart.patch`
+  — series 1211656 2/3
+  (`20261115032027.414953-3-shengchao.guo@oss.qualcomm.com`). v1.
+  `q6dsp_clock_dsp_down/up` plus mutex. No code adaptation.
+* `0031-ASoC-qcom-q6prm-Keep-the-clock-controller-across-DSP-restarts.patch`
+  — series 1211656 3/3
+  (`20261115032027.414953-4-shengchao.guo@oss.qualcomm.com`). v1.
+  Keeps the LPASS clock controller under the remoteproc platform
+  device. Context refreshed: 7.2 `prm_probe` still uses
+  `devm_kzalloc()`, not `devm_kzalloc_obj()`.
+* `0032-remoteproc-qcom-pas-Request-stop-before-tearing-down-GLINK-and-SMD.patch`
+  — patchwork series 1206290
+  (`20261109175752.793130-1-jure.rebernik@luxonis.com`, Jure Rebernik).
+  v1, under review, Cc: stable. Adds a `stop_subdev` so
+  `qcom_q6v5_request_stop()` runs while GLINK/SMD are still up.
+  Context refreshed: linux-7.2.0 has no `pas->bam_dmux`. Touches
+  `drivers/remoteproc/qcom_q6v5_pas.c`.
+
+Dropped (ROCKNIX #3636 / LPI v1, with reason):
+
+* SM8650 LPI v1 and local SM8550 LPI one-liners (old quilt 0026/0027
+  before rebase onto main) — superseded by Qualcomm v2 0033+0034 which
+  put `SYSTEM_SLEEP_PM_OPS` in the common LPI driver. 0026/0027 are now
+  qmp-combo and SoundWire.
+* ROCKNIX `0808` SoundWire force-suspend — overlaps 0027. 0808 is
+  clock-stop-gated (`swrm_suspend`/`swrm_resume` + `sleep_suspended`);
+  0027 is Qualcomm v1 unconditional `SET_SYSTEM_SLEEP_PM_OPS`. Thor
+  already evaluates clock-stop in 0014. Kept 0027.
+* ROCKNIX `pinctrl-hawi-lpass-lpi.c` hunk of v2 1/2 — file not in 7.2.
+* ROCKNIX `1030` UFS lane-clock APIs — owner: no UFS changes.
+* ROCKNIX PCIe `wake-gpios` ACTIVE_LOW — 7.3 PCI core arms WAKE# as a
+  level IRQ; 7.2 does not need the polarity flip.
+* ROCKNIX crypto-node disable — 7.3 interconnect `sync_state` / QCE
+  BROKEN; 7.2 still has the driver and does not hold INT_MAX that way.
+* ROCKNIX geni UART IRQ mask (ROCKNIX `0037`, not omathor 0037),
+  rsinput resume (`1006`), Pocket EVO fan tach, AYANEO pocket dts,
+  `HandlePowerKey=suspend` / `suspendmode mem` — not Thor / would
+  change lid-close lock or power policy. Lid-close stays
+  `HandleLidSwitch=ignore` + Hyprland lock.
+* patchwork series 1217230 v4 **01/20** (dt-bindings `interconnects`
+  on `arm,smmu-v2`) — schema-only; driver compiles without it. Not
+  requested.
+* patchwork series 1217230 v4 **03–12** and **14–20** — other SoC
+  `*.dtsi` Adreno SMMU votes (sm8150 through x1e80100). Thor is
+  SM8550; only 13/20 is needed.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -244,7 +441,8 @@ with `scripts/config`, then `make olddefconfig`:
 | Option | Value | Why |
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
-| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy` / off | release `7.2.0-thor-omarchy+` |
+| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-s2idle-test` / off | **EXPERIMENTAL** release `7.2.0-thor-omarchy-s2idle-test` (main stays `-thor-omarchy`; #60 is `-thor-omarchy-s2idle`; #63 is `-thor-omarchy-audio`) |
+| `HOTPLUG_PCI_PCIE` | y (was unset) | ROCKNIX #3636: pcieport binds under ACPI so `pcie_port_pm=force` can take the Wi-Fi link down |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |
 | `RD_ZSTD`, `RD_GZIP` | y | mkinitcpio zstd initramfs |

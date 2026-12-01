@@ -1,0 +1,42 @@
+From: virtudude / ROCKNIX contributors
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn-thor: wake on lid open only
+
+gpio-keys wakeup-event-action = EV_ACT_DEASSERTED means the hall lid
+switch arms a wakeup only when the lid opens (deassert). Closing the
+lid still generates SW_LID for userspace (Hyprland lock) but does not
+wake the SoC and does not, by itself, request suspend.
+
+[omathor: EXPERIMENTAL s2idle test image — do not merge. GPL-2.0.
+Quilt of ROCKNIX PR #3636
+https://github.com/ROCKNIX/distribution/pull/3636
+(Thor lid hunk credited to virtudude / ROCKNIX #3126; merge
+3255db623bb64cf4fd154309872f958e7dff2e07). Source path
+projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts.
+Owner constraint: lid-close must keep locking exactly as today —
+HandleLidSwitch=ignore and omarchy-thor-sync
+switch:on:gpio-keys-lid -> omarchy-system-lid-close are unchanged.
+This DTS change is wake-on-open only; it does not enable lid-close
+suspend or auto-login. Applied by scripts/build-kernel.sh after the
+ROCKNIX dts rsync. Untested on Thor hardware.]
+
+---
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
+@@ -5,6 +5,7 @@
+ 
+ /dts-v1/;
+ 
++#include <dt-bindings/input/gpio-keys.h>
+ #include "qcs8550-ayn-common.dtsi"
+ 
+ / {
+@@ -37,6 +38,7 @@ hall-lid-sensor {
+ 			linux,input-type = <EV_SW>;
+ 			linux,code = <SW_LID>;
+ 			linux,can-disable;
++			wakeup-event-action = <EV_ACT_DEASSERTED>;
+ 			wakeup-source;
+ 		};
+ 	};
+ 

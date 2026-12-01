@@ -33,6 +33,12 @@ ROCKNIX  https://github.com/ROCKNIX/distribution
     /etc/inputplumber/capability_maps.d/ayn_mcu.yaml (one change: the AYN key targets
       KeyF24 instead of KeyHome, see header)
   (copies in /usr/share/thor/inputplumber/).
+  ROCKNIX PR #3636 (https://github.com/ROCKNIX/distribution/pull/3636,
+  merge 3255db623bb64cf4fd154309872f958e7dff2e07): kernel quilt 0035/0036
+  and dts-patches/0003 from SM8550 0807/0123 and qcs8550-ayn-thor.dts;
+  /usr/lib/systemd/system-sleep/thor-audio-sleep adapted from
+  packages/hardware/quirks/platforms/SM8550/sleep.d/{pre,post}/003-audio
+  (GPL-2.0).
 ROCKNIX extra-firmware  https://github.com/ROCKNIX/extra-firmware @88b363e6
   Proprietary vendor firmware, see /usr/share/licenses/thor-extra-firmware/README.
 
