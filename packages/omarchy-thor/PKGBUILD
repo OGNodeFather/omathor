@@ -67,29 +67,8 @@ package_omarchy-thor() {
     "$pkgdir/usr/lib/omarchy-thor/thor-touch-cursor.so"
   # Do not ship the object file next to sources (only the installed .so path is loaded).
   rm -f "$pkgdir/usr/src/omarchy-thor/thor-touch-cursor/"*.so
-  chmod 755 "$pkgdir/usr/lib/thor/bootlog"   # git may check it out 644; the service execs it
-  chmod 755 "$pkgdir/usr/bin/thor-gpu"         # new in fixes-15; a plain diff/patch creates it 644
-  chmod 755 "$pkgdir/usr/bin/thor-pad-mode"    # new in combined-16 (desktop/gamepad mode); same reason
-  chmod 755 "$pkgdir/usr/lib/thor/inputplumber-guard"   # ExecStart of thor-inputplumber-guard.service
-  chmod 755 "$pkgdir/usr/lib/thor/power-profile-follow" # new in fixes-19b; ExecStart of thor-power-profile.service
-  chmod 755 "$pkgdir/usr/bin/thor-button-guide"         # text/SSH fallback; overlay is thor-guide
-  chmod 755 "$pkgdir/usr/bin/thor-guide"
-  chmod 755 "$pkgdir/usr/bin/thor-guide-hint"
-  chmod 755 "$pkgdir/usr/bin/thor-l1-legend"           # L1 overlay (no focus steal)
-  chmod 755 "$pkgdir/usr/bin/thor-remap-menu"          # new in fixes-24b (Controller > Remap buttons)
-  chmod 755 "$pkgdir/usr/bin/thor-controls-apply"      # controls.json overlay → generated YAML
-  chmod 755 "$pkgdir/usr/bin/thor-controls"            # GTK4 remap app (Phase 4)
-  chmod 755 "$pkgdir/usr/bin/thor-panel"               # v1 bottom-screen control panel
-  chmod 755 "$pkgdir/usr/bin/thor-panel-ui"
-  chmod 755 "$pkgdir/usr/lib/thor/notif-top-only"      # stability C: keep overlays off DSI-1
-  chmod 755 "$pkgdir/usr/lib/thor/bar-top-only"
-  chmod 755 "$pkgdir/usr/lib/thor/pacman-pins"         # IgnorePkg + DisableSandboxFilesystem
-  chmod 755 "$pkgdir/usr/lib/thor/hold-hyprland"       # refuse Hyprland outside 0.56
-  chmod 755 "$pkgdir/usr/lib/thor/refuse-stock-kernel"
-  chmod 755 "$pkgdir/usr/bin/thor-kernel-notice"
-  chmod 755 "$pkgdir/usr/local/bin/omarchy-kernel"     # PATH stub ahead of Update > Kernel
-  chmod 755 "$pkgdir/usr/bin/thor-dp-diag"             # DP / Type-C diagnostics (read-only)
-  chmod 755 "$pkgdir/usr/lib/systemd/system-sleep/thor-audio-sleep"  # ROCKNIX #3636 audio pre/post sleep
+  # Executables are git 100755; make-source.sh tar + cp -a keep those bits. Do not
+  # chmod files here: a missed path would be the only thing making a script +x.
   find "$pkgdir" \( -name __pycache__ -o -name "*.pyc" \) -prune -exec rm -rf {} +   # never ship bytecode
   # directories shared with other packages keep their owners' modes
   find "$pkgdir" -type d -exec chmod 755 {} +

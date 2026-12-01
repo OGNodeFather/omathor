@@ -1,10 +1,10 @@
 [Unit]
-Description=AYN Thor: keep pacman usable without Landlock (DisableSandboxFilesystem)
+Description=AYN Thor: restore pacman DisableSandboxFilesystem and kernel IgnorePkg
 After=local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/thor/pacman-sandbox
+ExecStart=/usr/lib/thor/pacman-pins
 
 [Install]
 WantedBy=multi-user.target
