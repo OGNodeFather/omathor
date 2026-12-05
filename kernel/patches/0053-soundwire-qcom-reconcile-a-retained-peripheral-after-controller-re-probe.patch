@@ -1,0 +1,142 @@
+From: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Date: Thu, 03 Dec 2026 13:11:06 +0530
+Subject: [PATCH 4/4] soundwire: qcom: reconcile a retained peripheral after
+ controller re-probe
+
+Normal SoundWire enumeration binds a peripheral through an attach
+transition: the peripheral asserts an attach interrupt, and the
+controller assigns it a device number and binds it. A peripheral
+that keeps its previously assigned device number across a
+controller unbind/rebind, because it stayed attached throughout,
+never generates that transition, so it is left unbound even though
+it is physically present.
+
+During an ADSP restart, the controller can reprobe while the
+peripheral remains attached with its previous device number.
+Because there is no new attach transition, normal enumeration
+leaves it unbound.
+
+After the bounded enumeration wait in probe(), check each attached
+device-number slot's SCP DevID for a uniquely matching unbound
+slave, and bind it through the same device-number/status path the
+attach interrupt uses. An already-bound peripheral is left
+unchanged.
+
+Disable the status interrupt while reconciling the slot state,
+since this reads and can update the same slot-status state the
+threaded status interrupt handler writes.
+
+This applies to the default and primary roles, the only roles that
+register a bus and reach this point in probe(); the dependent role
+returns earlier and never reaches it.
+
+[omathor: quilt of lore v1 4/4 of patchwork series 1230278. Message-ID
+20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-4-046ce68c8b0e@oss.qualcomm.com.
+v1, under review, untested on SM8550 / Thor. Same helper and the
+same probe insert after wait_for_completion_timeout. 7.2 already
+has qcom_swrm_cmd_fifo_rd_cmd, qcom_swrm_set_slave_dev_num,
+qcom_swrm_get_device_status, sdw_handle_slave_status, bus->msg_lock,
+SDW_NUM_DEV_ID_REGISTERS, SDW_SCP_DEVID_0. No multi-master role
+gating (7.2 has a single probe path). Hunk after enumerate at 684
+vs upstream 772. git apply --check clean.]
+
+Co-developed-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Link: https://lore.kernel.org/r/20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-4-046ce68c8b0e@oss.qualcomm.com
+Link: https://patchwork.kernel.org/series/1230278/
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/soundwire/qcom.c | 71 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -684,6 +684,73 @@ static int qcom_swrm_enumerate(struct sdw_bus *bus)
+ 	return 0;
+ }
+ 
++/* Caller must disable the status IRQ while updating slot state. */
++static void swrm_reconcile_slaves(struct qcom_swrm_ctrl *ctrl)
++{
++	struct sdw_bus *bus = &ctrl->bus;
++	u32 slv_status_raw = 0;
++	int i;
++
++	ctrl->reg_read(ctrl, SWRM_MCP_SLV_STATUS, &slv_status_raw);
++
++	for (i = 1; i <= SDW_MAX_DEVICES; i++) {
++		u32 slot_status = (slv_status_raw >> (i * SWRM_MCP_SLV_STATUS_SZ)) &
++				  SWRM_MCP_SLV_STATUS_MASK;
++		u8 buf[SDW_NUM_DEV_ID_REGISTERS] = {0};
++		struct sdw_slave *slave, *match = NULL;
++		struct sdw_slave_id id;
++		int nmatch = 0, n, all_ok = 1;
++		u32 recheck_raw = 0, recheck_slot;
++		u64 addr;
++
++		if (slot_status != SDW_SLAVE_ATTACHED)
++			continue;
++
++		mutex_lock(&bus->msg_lock);
++		for (n = 0; n < SDW_NUM_DEV_ID_REGISTERS; n++) {
++			if (qcom_swrm_cmd_fifo_rd_cmd(ctrl, i, SDW_SCP_DEVID_0 + n,
++						      1, &buf[n]) != SDW_CMD_OK)
++				all_ok = 0;
++		}
++		mutex_unlock(&bus->msg_lock);
++		if (!all_ok)
++			continue;
++
++		/* Match the DevID byte order used by the generic enumerator. */
++		addr = buf[5] | (buf[4] << 8) | (buf[3] << 16) |
++		       ((u64)buf[2] << 24) | ((u64)buf[1] << 32) |
++		       ((u64)buf[0] << 40);
++		sdw_extract_slave_id(bus, addr, &id);
++
++		/* Reconcile only a unique DevID match. */
++		list_for_each_entry(slave, &bus->slaves, node) {
++			if (sdw_compare_devid(slave, id) != 0)
++				continue;
++			nmatch++;
++			if (!match)
++				match = slave;
++		}
++		if (nmatch != 1)
++			continue;
++
++		if (!(match->dev_num == 0 && match->status == SDW_SLAVE_UNATTACHED))
++			continue;
++
++		/* Re-check the slot after the SCP reads. */
++		ctrl->reg_read(ctrl, SWRM_MCP_SLV_STATUS, &recheck_raw);
++		recheck_slot = (recheck_raw >> (i * SWRM_MCP_SLV_STATUS_SZ)) &
++			       SWRM_MCP_SLV_STATUS_MASK;
++		if (recheck_slot != SDW_SLAVE_ATTACHED ||
++		    match->dev_num != 0 ||
++		    match->status != SDW_SLAVE_UNATTACHED)
++			continue;
++
++		qcom_swrm_set_slave_dev_num(bus, match, i);
++		qcom_swrm_get_device_status(ctrl);
++		sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++	}
++}
++
+ static irqreturn_t qcom_swrm_wake_irq_handler(int irq, void *dev_id)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_id;
+@@ -1675,6 +1742,10 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	qcom_swrm_init(ctrl);
+ 	wait_for_completion_timeout(&ctrl->enumeration,
+ 				    msecs_to_jiffies(TIMEOUT_MS));
++	/* Serialize reconciliation with the status handler. */
++	disable_irq(ctrl->irq);
++	swrm_reconcile_slaves(ctrl);
++	enable_irq(ctrl->irq);
+ 	ret = qcom_swrm_register_dais(ctrl);
+ 	if (ret)
+ 		goto err_master_add;
+-- 
+2.34.1

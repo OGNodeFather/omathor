@@ -1,0 +1,88 @@
+From: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Date: Thu, 03 Dec 2026 13:11:05 +0530
+Subject: [PATCH 3/4] soundwire: qcom: dispose IRQ mappings on controller
+ unbind
+
+of_irq_get() creates an irqdomain mapping that persists until it is
+explicitly disposed; devm_request_threaded_irq() only manages the
+interrupt handler, not that mapping.
+
+During an ADSP restart, repeated controller remove/probe cycles leave
+mappings from earlier controller instances behind, on both the
+primary and wake IRQs.
+
+Add a devm_add_action_or_reset() disposal action right after each
+successful of_irq_get(), so a later probe failure or a normal
+remove() disposes the mapping exactly once.
+
+Also reject a 0 return from the primary of_irq_get(): of_irq_get()
+never returns 0 for a valid IRQ, and the code was treating it as one.
+
+[omathor: quilt of lore v1 3/4 of patchwork series 1230278. Message-ID
+20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-3-046ce68c8b0e@oss.qualcomm.com.
+v1, under review, untested on SM8550 / Thor. 7.2 has no
+qcom_swrm_multi_master_setup; helper is placed immediately before
+qcom_swrm_probe. of_irq_get / wake_irq context otherwise matches.
+IRQF_TRIGGER_RISING is left unchanged (Birk Skyum
+20261201-qcom-soundwire-rebind-fixes-v1-1 is NOT imported). git apply
+--check clean.]
+
+Co-developed-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Link: https://lore.kernel.org/r/20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-3-046ce68c8b0e@oss.qualcomm.com
+Link: https://patchwork.kernel.org/series/1230278/
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/soundwire/qcom.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1526,6 +1526,12 @@ static int swrm_reg_show(struct seq_file *s_file, void *data)
+ DEFINE_SHOW_ATTRIBUTE(swrm_reg);
+ #endif
+ 
++/* devm_request_threaded_irq() frees the handler, not this mapping. */
++static void qcom_swrm_dispose_irq_mapping(void *data)
++{
++	irq_dispose_mapping((unsigned long)data);
++}
++
+ static int qcom_swrm_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -1573,11 +1579,16 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	ctrl->irq = of_irq_get(dev->of_node, 0);
+-	if (ctrl->irq < 0) {
+-		ret = ctrl->irq;
++	if (ctrl->irq <= 0) {
++		ret = ctrl->irq ? : -EINVAL;
+ 		goto err_init;
+ 	}
+ 
++	ret = devm_add_action_or_reset(dev, qcom_swrm_dispose_irq_mapping,
++					(void *)(unsigned long)ctrl->irq);
++	if (ret)
++		goto err_init;
++
+ 	ctrl->hclk = devm_clk_get(dev, "iface");
+ 	if (IS_ERR(ctrl->hclk)) {
+ 		ret = dev_err_probe(dev, PTR_ERR(ctrl->hclk), "unable to get iface clock\n");
+@@ -1632,6 +1643,11 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 
+ 	ctrl->wake_irq = of_irq_get(dev->of_node, 1);
+ 	if (ctrl->wake_irq > 0) {
++		ret = devm_add_action_or_reset(dev, qcom_swrm_dispose_irq_mapping,
++						(void *)(unsigned long)ctrl->wake_irq);
++		if (ret)
++			goto err_clk;
++
+ 		ret = devm_request_threaded_irq(dev, ctrl->wake_irq, NULL,
+ 						qcom_swrm_wake_irq_handler,
+ 						IRQF_TRIGGER_HIGH | IRQF_ONESHOT,
+-- 
+2.34.1

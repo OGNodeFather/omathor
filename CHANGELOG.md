@@ -1,23 +1,80 @@
 # Changelog
 
 All notable omathor changes. Package version is `omarchy-thor`
-`pkgver-pkgrel` (`2026.10.23-43` for this release). Kernel identity is
-`7.2.0-thor-omarchy+` (linux-7.2 + ROCKNIX SM8550 tag `20261001` /
-`c445081a59518f37d9776e5412dd7b14910696f7` + the quilt series below).
+`pkgver-pkgrel`. **This branch is an experimental draft:** `2026.10.23-47`,
+kernel identity `7.2.0-thor-omarchy-adsp-test+` (linux-7.2 + ROCKNIX
+SM8550 tag `20261001` / `c445081a59518f37d9776e5412dd7b14910696f7` +
+quilt 0001–0024 from main plus 0050–0053). Main stays `2026.10.23-43` /
+`7.2.0-thor-omarchy+`.
+
+**EXPERIMENTAL / UNTESTED.** Do not merge. SD-card test kernel only.
 
 **SD-only.** This release does not touch ABL, OpenABL, the stock
 bootloader, or UFS. Lid-close still locks (`HandleLidSwitch*=ignore`;
 Hyprland `omarchy-system-lid-close`). There is no auto-login after the
 placeholder password is changed.
 
-Draft PRs **#60** (experimental s2idle) and **#63** (experimental audio)
-are **not** in this release and must not be merged.
+Draft PRs **#60** (experimental s2idle), **#63** (experimental audio),
+and **#65** (experimental s2idle+SoundWire/GPU) are **not** in this
+branch and must not be merged. This branch does not rewrite those PRs
+or their branches.
 
 There was no previous git tag or `CHANGELOG.md`. Items already on `main`
 since the Omarchy 4.5.0-3 pin (`#48`, pkgrel 42) are listed under
 "Already on main" so a Thor image built from this tag includes them.
 
 ---
+
+## 2026.10.23-47 — EXPERIMENTAL / UNTESTED — 2026-12-05
+
+**DRAFT. Do not merge.** Separate SD-card test kernel for Qualcomm
+SoundWire ADSP-recovery series 1230278 v1. `omarchy-thor` **pkgrel 43 →
+47**. `LOCALVERSION=-thor-omarchy-adsp-test` → `uname -r`
+`7.2.0-thor-omarchy-adsp-test+`. Quilt **0001–0024** from main (0014
+SoundWire clock-stop kept) plus **0050–0053** (numbers chosen so this
+does not collide with experimental branches' 0025–0049).
+
+Patchwork: https://patchwork.kernel.org/series/1230278/ (Ajay Kumar
+Nandam / Ravi Hothi, posted 2026-12-03). Cover Message-ID
+`20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-0-046ce68c8b0e@oss.qualcomm.com`.
+**Upstream v1, under review, untested on SM8550 / Thor.** Fetched from
+lore (patchwork serves Anubis). Original authorship / Signed-off-by
+kept.
+
+| Quilt | What | msgid | Adaptation |
+|---|---|---|---|
+| 0050 | don't touch controller registers once the iface clock provider is gone | `…-v1-1-046ce68c8b0e@oss.qualcomm.com` | 7.2 has no `mm_role`; live-clock check still at the start of resume/suspend. 0014 kept. |
+| 0051 | disable runtime PM and only drop hclk if it is still active on unbind | `…-v1-2-046ce68c8b0e@oss.qualcomm.com` | 7.2 `qcom_swrm_remove` has no dependent-role path; same PM/clock balance on the only path. |
+| 0052 | dispose `of_irq_get()` mappings on probe failure / unbind | `…-v1-3-046ce68c8b0e@oss.qualcomm.com` | helper before `qcom_swrm_probe` (no `qcom_swrm_multi_master_setup`). |
+| 0053 | re-bind a codec/amp that stayed attached across controller re-probe | `…-v1-4-046ce68c8b0e@oss.qualcomm.com` | same helper + probe insert; 7.2 already has the SCP/FIFO helpers. |
+
+**Not imported:** Birk Skyum Dec 2 rebind/IRQ-trigger series
+(`20261201-qcom-soundwire-rebind-fixes-v1-1-6c31d05f15b3@pm.me`). Owner
+chose only the Qualcomm series. 7.2 still requests the controller IRQ
+with `IRQF_TRIGGER_RISING`. If re-probe fails with an IRQ type
+mismatch, that complementary patch is the next thing to try — not
+folded in here.
+
+**0014 is not dropped.** It still decides clock-stop at runtime-suspend
+time. 0050 layers the live-clock skip in front of that path.
+
+### Build-verified (this environment; not Thor hardware)
+
+`aarch64-linux-gnu-gcc` 13.3.0. `scripts/build-kernel.sh` on linux-7.2
+tarball `f9fef3d14c0d…9402b3` + ROCKNIX SM8550 `c445081a` + omathor
+0001–0024 + **0050–0053** + dts-patches 0001–0002.
+
+- omathor 0001–0024, **0050–0053**, and both dts-patches: `git apply
+  --whitespace=nowarn` **clean, no fuzz**. ROCKNIX C patches: mix of
+  `git apply` and existing fuzz fallback (unchanged).
+- **KERNEL BUILD OK** `7.2.0-thor-omarchy-adsp-test+`
+- `Image` 33044992 bytes (ARM64 boot Image)
+- Thor DTB `qcs8550-ayn-thor.dtb` 194836 bytes (unchanged; no DTS
+  change in this series)
+- `drivers/soundwire/qcom.o` 152160; `soundwire-qcom.ko` (unstripped
+  177232, staged 42496); `CONFIG_SOUNDWIRE_QCOM=m`. **No new compiler
+  warnings** on `drivers/soundwire`.
+- No SD image in this environment.
 
 ## 2026.10.23-43 — 2026-11-23
 
@@ -133,6 +190,12 @@ logged in a release notes file. They are in this tag.
   **Do not merge.**
 - Draft **`#63`** — experimental audio/ADSP test image (quilt 0025–0031,
   `LOCALVERSION=-thor-omarchy-audio`, `pkgrel=45`). **Do not merge.**
+- Draft **`#65`** — experimental s2idle + SoundWire/GPU test image
+  (quilt 0039–0049, `LOCALVERSION=-thor-omarchy-s2idle-test`,
+  `pkgrel=46`). **Do not merge.**
+- **This branch** — experimental SoundWire ADSP-recovery test kernel
+  (quilt 0050–0053, `LOCALVERSION=-thor-omarchy-adsp-test`,
+  `pkgrel=47`). **Do not merge.**
 
 ### Quilt series on this tag (0001–0024)
 

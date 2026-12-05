@@ -205,6 +205,34 @@ hardware):
   replay `TX_WAKEUP`. Thor `uart14` `qcom,wcn7850-bt`; config
   `BT_HCIUART=m`. `git apply --check` clean.
 
+SoundWire ADSP-recovery (linux-7.2 + ROCKNIX SM8550 20261001 +
+0001–0024, **0014 kept**; experimental draft, untested on Thor
+hardware):
+
+* `0050-soundwire-qcom-dont-touch-registers-when-the-iface-clock-is-not-live.patch`
+  — patchwork series `1230278` v1 1/4 (Ajay Kumar Nandam / Ravi Hothi;
+  msgid `20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-1-046ce68c8b0e@oss.qualcomm.com`).
+  Skip runtime resume/suspend register access when `clk_get_parent(hclk)`
+  is gone. 7.2 has no `mm_role`; check is still first in both PM
+  callbacks. 0014 still evaluates `clk_stop_mode1` on every runtime
+  suspend after that check.
+* `0051-soundwire-qcom-disable-runtime-PM-on-controller-unbind.patch`
+  — series 1230278 v1 2/4. Balance `pm_runtime_enable` on remove and
+  only `clk_disable_unprepare` if the controller is not already
+  runtime-suspended.
+* `0052-soundwire-qcom-dispose-IRQ-mappings-on-controller-unbind.patch`
+  — series 1230278 v1 3/4. `devm_add_action_or_reset` +
+  `irq_dispose_mapping` after each `of_irq_get`; reject IRQ 0.
+* `0053-soundwire-qcom-reconcile-a-retained-peripheral-after-controller-re-probe.patch`
+  — series 1230278 v1 4/4. After the enumeration wait in probe, bind a
+  slave that stayed attached with its old device number.
+
+Cover: `20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-0-046ce68c8b0e@oss.qualcomm.com`.
+Numbered **0050–0053** so this does not collide with experimental
+branches' 0025–0049. Birk Skyum Dec 2 rebind/IRQ-trigger series is
+**not** imported. `git apply --check` clean. v1, under review,
+untested on SM8550.
+
 Dropped (does not apply cleanly on this tree; not forced):
 
 * ath12k RXDMA ring-size — patchwork
@@ -244,7 +272,7 @@ with `scripts/config`, then `make olddefconfig`:
 | Option | Value | Why |
 |---|---|---|
 | `INITRAMFS_SOURCE` | `""` | the real initramfs comes from mkinitcpio |
-| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy` / off | release `7.2.0-thor-omarchy+` |
+| `LOCALVERSION` / `LOCALVERSION_AUTO` | `-thor-omarchy-adsp-test` / off | experimental `7.2.0-thor-omarchy-adsp-test+` (main is `-thor-omarchy`) |
 | `DEFAULT_HOSTNAME` | `omarchy-thor` | |
 | `IKCONFIG`, `IKCONFIG_PROC` | y | `/proc/config.gz` for debugging |
 | `RD_ZSTD`, `RD_GZIP` | y | mkinitcpio zstd initramfs |
