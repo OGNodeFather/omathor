@@ -6,7 +6,7 @@
 pkgbase=omarchy-thor
 pkgname=(omarchy-thor thor-extra-firmware)
 pkgver=2026.10.23
-pkgrel=43
+pkgrel=47
 _fwcommit=88b363e67d4f730feb2c3124724d26dfaa88ce76
 arch=('aarch64')
 url="https://github.com/ROCKNIX/extra-firmware"

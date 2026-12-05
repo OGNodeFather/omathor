@@ -1,0 +1,82 @@
+From: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Date: Thu, 03 Dec 2026 13:11:03 +0530
+Subject: [PATCH 1/4] soundwire: qcom: don't touch registers when the iface
+ clock is not live
+
+swrm_runtime_resume() and swrm_runtime_suspend() enable or disable the
+interface clock before accessing controller registers. The clock's
+parent provider can go away while the controller still holds a valid
+struct clk.
+
+During an ADSP restart, this can happen when the provider disappears
+before the SoundWire controller finishes its runtime-PM transition.
+
+Check that the interface clock still has a parent before touching the
+clock or the registers it gates, and treat a missing parent as a
+no-op. Do this check before the multi-master role is handled, so it
+covers the dependent role's early-return path as well.
+
+[omathor: quilt of lore v1 1/4 of patchwork series 1230278 (Ajay Kumar
+Nandam / Ravi Hothi, posted 2026-12-03). Fetched from
+lore-kernel.gnuweeb.org mbox of Message-ID
+20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-1-046ce68c8b0e@oss.qualcomm.com
+(patchwork Anubis-blocked; not guessed). Cover 0/4:
+"soundwire: qcom: controller lifecycle fixes on unbind/reprobe"
+(Message-ID
+20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-0-046ce68c8b0e@oss.qualcomm.com).
+v1, under review, untested on SM8550 / Thor. linux-7.2 + ROCKNIX SM8550
+20261001 + omathor 0001-0024 has no mm_role / QCOM_SWRM_MM_DEPENDENT
+(those come from the skipped multi-master follow-ups). Same live-clock
+check at the start of resume and suspend; mm_role context dropped.
+0014 is kept: it still evaluates clk_stop_mode1 on every runtime
+suspend. The live-clock check runs first so fifo-wait and clock-stop
+do not poke registers after the provider is gone. Helper sits after
+qcom_swrm_remove (7.2 1697 vs upstream 2076). git apply --check
+clean.]
+
+Co-developed-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Link: https://lore.kernel.org/r/20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-1-046ce68c8b0e@oss.qualcomm.com
+Link: https://patchwork.kernel.org/series/1230278/
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/soundwire/qcom.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1697,11 +1697,20 @@ static void qcom_swrm_remove(struct platform_device *pdev)
+ 	clk_disable_unprepare(ctrl->hclk);
+ }
+ 
++/* Check that the interface clock provider is still present. */
++static bool swrm_iface_clk_live(struct qcom_swrm_ctrl *ctrl)
++{
++	return !IS_ERR_OR_NULL(clk_get_parent(ctrl->hclk));
++}
++
+ static int __maybe_unused swrm_runtime_resume(struct device *dev)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (!swrm_iface_clk_live(ctrl))
++		return 0;
++
+ 	if (ctrl->wake_irq > 0) {
+ 		if (!irqd_irq_disabled(irq_get_irq_data(ctrl->wake_irq)))
+ 			disable_irq_nosync(ctrl->wake_irq);
+@@ -1779,6 +1788,9 @@ static int __maybe_unused swrm_runtime_suspend(struct device *dev)
+ 	struct qcom_swrm_ctrl *ctrl = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (!swrm_iface_clk_live(ctrl))
++		return 0;
++
+ 	swrm_wait_for_wr_fifo_done(ctrl);
+ 
+ 	/*
+-- 
+2.34.1

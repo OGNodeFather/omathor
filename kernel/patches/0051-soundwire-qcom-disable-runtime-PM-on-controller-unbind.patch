@@ -1,0 +1,59 @@
+From: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Date: Thu, 03 Dec 2026 13:11:04 +0530
+Subject: [PATCH 2/4] soundwire: qcom: disable runtime PM on controller
+ unbind
+
+qcom_swrm_remove() does not balance the pm_runtime_enable() done in
+probe() for the default and primary roles. It also disables the
+interface clock even when runtime suspend already disabled it.
+
+During an ADSP restart, the controller can be removed while runtime
+suspended. This can leave runtime PM enabled for the old controller
+instance, or disable the interface clock twice.
+
+The dependent remove path already handles both cases. Do the same
+for the default and primary paths by disabling runtime PM before
+tearing down the bus, and only releasing the clock when it is still
+active.
+
+[omathor: quilt of lore v1 2/4 of patchwork series 1230278. Message-ID
+20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-2-046ce68c8b0e@oss.qualcomm.com.
+v1, under review, untested on SM8550 / Thor. 7.2 qcom_swrm_remove has
+no mm_role dependent early-return and no peer_ctrl. Same functional
+change on the only remove path: pm_runtime_disable +
+dont_use_autosuspend before sdw_bus_master_delete, and
+clk_disable_unprepare only when not runtime-suspended. Birk Skyum
+20261201-qcom-soundwire-rebind-fixes-v1-2 (same idea) is NOT imported;
+owner chose only this Qualcomm series. git apply --check clean.]
+
+Co-developed-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+Signed-off-by: Ajay Kumar Nandam <ajay.nandam@oss.qualcomm.com>
+Link: https://lore.kernel.org/r/20261203-ak-gt-soundwire-qcom-mmrole-rework-v1-2-046ce68c8b0e@oss.qualcomm.com
+Link: https://patchwork.kernel.org/series/1230278/
+Backported-by: Node Father <dunedreamer@proton.me>
+---
+ drivers/soundwire/qcom.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1693,8 +1693,14 @@ static void qcom_swrm_remove(struct platform_device *pdev)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_get_drvdata(&pdev->dev);
+ 
++	/* Balance probe()'s pm_runtime_enable() before tearing the bus down. */
++	pm_runtime_disable(&pdev->dev);
++	pm_runtime_dont_use_autosuspend(&pdev->dev);
++
+ 	sdw_bus_master_delete(&ctrl->bus);
+-	clk_disable_unprepare(ctrl->hclk);
++	/* Skip if runtime suspend already dropped the clock. */
++	if (!pm_runtime_status_suspended(&pdev->dev))
++		clk_disable_unprepare(ctrl->hclk);
+ }
+ 
+ /* Check that the interface clock provider is still present. */
+-- 
+2.34.1
